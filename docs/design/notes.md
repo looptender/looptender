@@ -72,30 +72,65 @@ folders, in subfolders, and notes created before the setup are never listed or r
 Whether Notes answers while its window is closed, and how soon a note written on the phone reaches the Mac,
 are **unverified**.
 
+### When a goal is ready: the ready phrase
+
+One rule for both sources, a note and a text file: **a goal is ready when its last non-empty line is the
+ready phrase alone.** The default phrase is "build it". Case does not matter; a list or checklist mark in
+front of it and a full stop or exclamation mark after it are ignored. The review then goes out at once, with
+no quiet wait. The phrase line is not part of the goal the agent gets, and Looptender leaves it in the note.
+
+A person may change the phrase at setup. Proposed choices:
+
+| Phrase | For | Against |
+| --- | --- | --- |
+| **build it** (recommended) | Two plain words, quick on a phone, unlikely to be a real last step | English only |
+| go looptender | Cannot be typed by accident | Longer; reads like a command |
+| ready | Shortest | The likeliest of the three to be typed as a real last line or by accident |
+
+**A note moved into the folder** after being written elsewhere is also ready at once: moving it there is
+the act. Whether a move can be told apart cannot be known for certain, because Looptender never sees the
+other folders. What it can see is a note that appears in the listing for the first time with a creation date
+well before that moment. A note written in the folder on a phone that was offline, or while the Mac slept,
+looks the same. The proposed test is therefore narrow: the watch was running and had just listed the folder
+without that note, and the note was created more than ten minutes earlier. A note that fails the test is not
+lost; it falls under the other two rules. A wrong guess sends a review early, and the next edit voids it.
+Whether a move changes a note's id or its modification date, and how late a phone's note can arrive, are
+**unverified**.
+
+The order: the ready phrase on the last line, or a move into the folder, gives a review at once; otherwise
+one "Looks ready?" after the quiet time below.
+
+Fallbacks, so a forgotten phrase does not fail silently:
+
+- A goal without the phrase gets **one** "Looks ready?" review after ten minutes without an edit, with Start
+  and Not yet. Not yet, or no answer before it expires, ends it: that note is offered again only when the
+  phrase is added.
+- Any edit after a review was prepared voids that review, with or without the phrase. Start then answers
+  "the note changed", and the note is judged again from its new last line.
+
+From the Mac's Share menu the phrase is not needed; if it is there it is left out of the goal.
+
 ### What is read before a person confirms
 
-Only when a note is ready (next section) Looptender reads, of that one note: **locked, shared, and its plain
-text**, once for that review. A locked or shared note is skipped and its text is not read. From the text it
-keeps the title and the steps, in its own files, until the review is tapped or expires; an expired review's
-title and steps are deleted. The review sent to Telegram carries the project's name, the route, the limits
-and the goal (whole when short; see "Who can offer a goal"). That text leaves the device to Telegram; setup
-says so.
+The phrase is in the note, so finding it means reading the note. When a listed note's modification date has
+changed, and it is neither locked nor shared, Looptender reads its **plain text**, at most once per change,
+to look at the last line. If the note is not ready it keeps nothing of the text, only the note's id, its
+modification date and the fact that it was looked at. If it is ready it keeps the title and the steps, in
+its own files, until the review is tapped or expires; then they are deleted.
 
-### A note that is still being written
+Reading the last line prepares a review and never starts anything: nothing is sent to an agent, no session
+is opened and no loop exists until a person confirms. The tap still decides.
 
-The review must not fire on half a note. Three rules were considered:
+The review sent to Telegram carries the project's name, the route, the limits and the goal (whole when
+short; see "Who can offer a goal"). That text leaves the device to Telegram; setup says so.
 
-| Rule | Cost to the person | What Looptender must read to apply it |
+### Other ways to say "ready" in Notes (options, not defaults)
+
+| Option | What it would take | Verdict |
 | --- | --- | --- |
-| A last line "go" | One more line each time | The text of every changing note, again and again |
-| A box the person ticks | One tap, and a box in every note | Checklist state, which AppleScript cannot read |
-| **No edit for two minutes** | Nothing; a two-minute wait | Only the modification date |
-
-Recommended: **no edit for two minutes**, with one guard. The review records the note's modification date. If
-the note changes before the tap, that review is void: Start answers "the note changed, a new review follows",
-and a new review is sent once the note has been quiet again. So a review sent too early cannot start half a
-note: the person either keeps writing, which voids it, or ignores it until it expires. A note gets at most
-three reviews; after that it is left alone until a person starts it from the Mac.
+| A final checklist item the person ticks | Reading whether an item is ticked. AppleScript has no checklist, so its state is probably not readable there (**unverified**). The Shortcuts actions know a "checked" property, but a Shortcut would have to run on every look, and whether it can be asked about one note is **unknown**. | Not now. Revisit if the tries show the state is readable cheaply. |
+| A native Notes tag, such as #build | AppleScript has no tags; a tag is expected to appear as plain "#build" in the text (**unverified**). If so it is the ready phrase with a # in front, and a person who prefers it sets the phrase to "#build". | Allowed as a phrase, if the text shows it. No separate mechanism. |
+| Looptender adds the ready item to a new note, so nothing must be remembered | Writing into a note before any start, at the moment a person is most likely typing in it, which is exactly the write most likely to collide; it also needs the ticked state above, and it needs a new permission to write into notes no loop was started from. | Not recommended. Only worth another look if the tries show both that adding at the end never disturbs typing and that a tick can be read. |
 
 ### Which project a note belongs to
 
@@ -224,7 +259,7 @@ finished step at the end of the note instead, which needs no Shortcut.
 - A step the person rewords after the start can no longer be ticked.
 - macOS with iCloud Notes only.
 - A Mac that is asleep, off or offline does nothing and says nothing.
-- From the folder, a goal starts at the earliest two minutes after the last edit, plus the sync time.
+- The ready phrase is one more line to write; without it a goal waits ten minutes for one "Looks ready?".
 
 ## Unknown
 
@@ -232,7 +267,7 @@ finished step at the end of the note instead, which needs no Shortcut.
 - How a later write names the one note to the Shortcuts actions.
 - Whether a Shortcut in the Share menu can open the review without a setting a person must turn on first.
 - Whether Notes answers a program while closed, and whether listing a folder disturbs a person using Notes.
-- Whether the two-minute rule is long enough for someone writing on a phone.
+- Whether a tag shows in a note's plain text, and whether a checklist item's state can be read.
 
 ## Proposed sentences for AGENTS.md
 
@@ -259,11 +294,12 @@ Not applied. The owner decides this text.
 
 > When a person has set it up on a device, Looptender may create one Notes folder and, while that person
 > leaves the watch on, read whether that folder is shared and the id and the creation and modification dates
-> of the notes directly in it, and nothing of any other folder, to notice a new note that has not changed for
-> two minutes. Of such a note it reads whether it is locked or shared and, if neither, its text once, to
-> offer it as a goal; it keeps the title and steps only until that offer is answered or expires. A shared
-> folder is not watched, a shared or locked note is not read, and only one device watches a folder, by a
-> person's choice.
+> of the notes directly in it, and nothing of any other folder. Of a note there that is new or has changed,
+> and is neither locked nor shared, it reads the text, once per change, to see whether its last line is the
+> ready phrase and to offer the note as a goal; a note that is not ready is not kept, and the title and steps
+> of one that is are kept only until that offer is answered or expires. Reading a note starts nothing: only a
+> person's confirmation starts a loop. A shared folder is not watched, a shared or locked note is not read,
+> and only one device watches a folder, by a person's choice.
 
 **The confirmation** (a tap in the paired Telegram) is proposed once, in `docs/design/goal-inbox.md`, for
 both sources. This design's view, passed to that one: write it as an extension of the fifth case, not a
