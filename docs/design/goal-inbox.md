@@ -40,7 +40,7 @@ A source is a small piece of code that knows one place goals come from. The core
 | --- | --- | --- |
 | 1 | **An offer.** | The source hands over: its own name, the device's name, a project key, the goal text, and an opaque reference only the source understands. The core stores the reference and never reads it, shows it, or sends it anywhere. |
 | 2 | **A button that carries only an id.** | Each review gets a random, single-use id of at least 128 bits. A button, a Studio link and a terminal command carry that id and nothing else: no path, no project, no goal text. |
-| 3 | **Voiding.** | A source may declare its open offer void, with a reason from a closed list (`changed`, `removed`, `source_off`). The review is withdrawn where it was shown, and the person is told why in the same place. A tap on a void review starts nothing and says why. |
+| 3 | **Voiding.** | A source may declare its open offer void, with a reason from a closed list (`changed`, `removed`, `source_off`; the core itself adds `project_not_enabled` and `project_stopped` when a confirmation is refused for those reasons). The review is withdrawn where it was shown, and the person is told why in the same place. A tap on a void review starts nothing and says why. |
 | 4 | **Expiry and caps.** | An unanswered review expires. One review is open per device at a time. Reviews are capped per day. The source is told when its offer expired, was voided, was declined or was started, so it can delete what it kept. |
 | 5 | **The whole goal readable before the confirmation.** | See [the review](#the-review). |
 | 6 | **The start.** | With the same review, checks and caps as a coordinator launch confirmed in Studio (only a launch confirmed there may install the loop's user service): standard preset only, one launch at a time per device, capped per day, refused while a stop or pause stands, an unknown outcome holds the loop and is never retried. |
@@ -127,7 +127,7 @@ The review is the coordinator launch review, produced as plain text so every sur
 - the goal: **whole** when it is short (up to 1,500 characters), otherwise its first lines (at most 12 whole lines within 1,500 characters), its length in lines and characters, and a way to read the rest before confirming;
 - the caps, and that an unknown outcome holds.
 
-Goal text is always shown as plain text, never as markup, links or buttons. Control characters, and the hidden marks that change the direction text is shown in, are removed for display, and the review says how many were.
+Goal text is always shown as plain text, never as markup, links or buttons. **The text shown is the text sent.** Before anything else the core makes one cleaned text: line ends become plain line ends (including the Unicode line and paragraph separators); control characters and every invisible format character are removed (zero-width characters, the byte-order mark, the soft hyphen, direction marks, the tag characters); blank lines at the start and white space at the end are dropped. That cleaned text is what the review shows, what is stored, what the digest covers and what the agent receives. The review says how many characters were removed. Removing zero-width joiners can change how some emoji and some scripts are drawn; that is accepted so that a review cannot hide text.
 
 | Surface | How the review appears | How it is confirmed | Reading the rest of a long goal |
 | --- | --- | --- | --- |
@@ -144,12 +144,26 @@ Every surface confirms the same offer with the same id, and the first valid conf
 | Cap | Proposed value | Why |
 | --- | --- | --- |
 | Open reviews per device | 1 | One thing to decide at a time; a tap can never be for the wrong goal |
-| Reviews per day per device | 12 | A folder others can write must not be able to flood the chat |
+| Reviews per day per device | 12, where a day is the last 24 hours | A folder others can write must not be able to flood the chat |
 | Reviews per goal | 3 with the phrase, 1 without, counted apart, so at most 4 in all | A goal that is declined or expires three times is left alone until a person starts it by hand. A goal without the phrase is asked about once |
 | Launches | The existing coordinator launch caps: one at a time per device, capped per day | One set of caps for every way a coordinator starts |
 | Goal size | 64 KiB | Matches Notes; a goal is a page, not a document |
 
 A cap that is used up refuses new offers until the next day and tells the person once, not once per file.
+
+### Details the core fixes
+
+These follow from the rules above and are how the core's package decides. Each has a table test.
+
+- **A goal's identity is its source and its file, not its content.** The counts per goal are kept under the source's name and the file's identity as the source gives it, so editing a goal does not reset them.
+- **Never retried holds for the goal, not only for one offer.** A goal whose start ended with an unknown outcome or failed is not offered again while its content is unchanged. After the content changes it may be offered again, and then only a person's own confirmation can start it. An unknown outcome also holds for a person. A goal that started is never offered again.
+- **A confirmed offer with no recorded outcome** (the process ended between the confirmation and the launch's result) reads as outcome unknown when it is next loaded, and never launches again.
+- **The day's count cannot be freed by the clock.** Reviews stamped in the future, or with no time, count against the day.
+- **A clock set back does not extend a review.** The review records when it opened; a confirmation at a time before that is refused.
+- **A refused confirmation does not keep the one open slot.** When the project is no longer enabled or has a standing stop, the review is void with that reason. A paused inbox leaves the review open, since a pause is lifted.
+- **Readiness is the core's own finding.** A source does not tell the core that a goal is ready; the core reads the phrase, the quiet wait and the counts itself, and refuses a phrase that is not allowed.
+- **The ready phrase** may not contain invisible format characters. Runs of spaces and a non-breaking space inside the line count as one space.
+- **Surfaces the code refuses for now.** The Telegram tap is in rule A, but what may start the new loop's supervisor after a tap is not decided, so the core refuses that surface with a fixed reason until that sentence is accepted. A click on the menu app or a notification, and the ready phrase as the confirmation under a "start without asking" switch, are proposals; the core takes the surface and the switch as inputs and refuses them until their rule text is in `AGENTS.md`.
 
 ### What a confirmation proves
 

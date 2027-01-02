@@ -26,17 +26,23 @@ const (
 	RefusedNotText    Refusal = "not_utf8"
 	RefusedEmpty      Refusal = "empty"
 	RefusedTooLarge   Refusal = "too_large"
+	RefusedBadPhrase  Refusal = "bad_phrase"
 	RefusedNotReady   Refusal = "not_ready"
 	RefusedDayCap     Refusal = "day_cap"
 )
 
 type Offer struct {
-	Source    string
-	Device    string
-	Project   string
-	Content   []byte
-	Phrase    string
-	Readiness Readiness
+	Goal                 GoalKey
+	Device               string
+	Project              string
+	Content              []byte
+	Phrase               string
+	UnchangedSince       time.Time
+	Now                  time.Time
+	ReviewsWithPhrase    int
+	ReviewsWithoutPhrase int
+	LastEnd              State
+	ChangedSinceLast     bool
 }
 
 type Settings struct {
@@ -46,45 +52,54 @@ type Settings struct {
 	ReviewsToday   int
 }
 
-func Admit(o Offer, s Settings) (goal string, refusal Refusal) {
-	if strings.TrimSpace(o.Source) == "" || strings.TrimSpace(o.Device) == "" || strings.TrimSpace(o.Project) == "" {
-		return "", RefusedIncomplete
+type Admission struct {
+	Refusal     Refusal
+	Wait        Wait
+	Goal        string
+	Removed     int
+	Readiness   Readiness
+	NeedsPerson bool
+	Held        bool
+}
+
+func Admit(o Offer, s Settings) Admission {
+	if !o.Goal.Valid() || strings.TrimSpace(o.Device) == "" || strings.TrimSpace(o.Project) == "" {
+		return Admission{Refusal: RefusedIncomplete}
 	}
 	if !s.SourceOn {
-		return "", RefusedSourceOff
+		return Admission{Refusal: RefusedSourceOff}
 	}
 	if s.Paused {
-		return "", RefusedPaused
+		return Admission{Refusal: RefusedPaused}
 	}
 	if !s.ProjectEnabled {
-		return "", RefusedProject
+		return Admission{Refusal: RefusedProject}
 	}
 	if len(o.Content) > MaxGoalBytes {
-		return "", RefusedTooLarge
+		return Admission{Refusal: RefusedTooLarge}
 	}
 	if !utf8.Valid(o.Content) {
-		return "", RefusedNotText
+		return Admission{Refusal: RefusedNotText}
 	}
-	if o.Readiness != ReadyPhrase && o.Readiness != ReadyQuiet {
-		return "", RefusedNotReady
+	r := Decide(Seen{Text: string(o.Content), Phrase: o.Phrase, UnchangedSince: o.UnchangedSince, Now: o.Now,
+		ReviewsWithPhrase: o.ReviewsWithPhrase, ReviewsWithoutPhrase: o.ReviewsWithoutPhrase, LastEnd: o.LastEnd, ChangedSinceLast: o.ChangedSinceLast})
+	switch {
+	case r.Wait == WaitBadPhrase:
+		return Admission{Refusal: RefusedBadPhrase, Wait: r.Wait}
+	case r.Wait == WaitEmpty:
+		return Admission{Refusal: RefusedEmpty, Wait: r.Wait}
+	case r.Readiness != ReadyPhrase && r.Readiness != ReadyQuiet:
+		return Admission{Refusal: RefusedNotReady, Wait: r.Wait, Held: r.Held}
+	case s.ReviewsToday >= ReviewsPerDay:
+		return Admission{Refusal: RefusedDayCap}
 	}
-	goal, has := SplitGoal(string(o.Content), o.Phrase)
-	if has != (o.Readiness == ReadyPhrase) {
-		return "", RefusedNotReady
-	}
-	if strings.TrimSpace(goal) == "" {
-		return "", RefusedEmpty
-	}
-	if s.ReviewsToday >= ReviewsPerDay {
-		return "", RefusedDayCap
-	}
-	return goal, Accepted
+	return Admission{Goal: r.Goal, Removed: r.Removed, Readiness: r.Readiness, NeedsPerson: r.NeedsPerson}
 }
 
 func ReviewsSince(opened []time.Time, now time.Time) int {
 	n := 0
 	for _, at := range opened {
-		if !at.IsZero() && !at.After(now) && now.Sub(at) < ReviewDay {
+		if at.IsZero() || at.After(now) || now.Sub(at) < ReviewDay {
 			n++
 		}
 	}
@@ -132,27 +147,34 @@ const (
 type Event string
 
 const (
-	ReviewOpened  Event = "review_opened"
-	ReviewChanged Event = "review_changed"
-	Confirm       Event = "confirm"
-	Decline       Event = "decline"
-	Expire        Event = "expire"
-	Voided        Event = "voided"
-	LaunchStarted Event = "launch_started"
-	LaunchUnknown Event = "launch_unknown"
-	LaunchFailed  Event = "launch_failed"
+	ReviewOpened   Event = "review_opened"
+	ReviewChanged  Event = "review_changed"
+	Confirm        Event = "confirm"
+	Decline        Event = "decline"
+	Expire         Event = "expire"
+	Voided         Event = "voided"
+	LaunchStarted  Event = "launch_started"
+	LaunchUnknown  Event = "launch_unknown"
+	LaunchFailed   Event = "launch_failed"
+	FoundConfirmed Event = "found_confirmed"
 )
 
 type VoidReason string
 
 const (
-	VoidChanged   VoidReason = "changed"
-	VoidRemoved   VoidReason = "removed"
-	VoidSourceOff VoidReason = "source_off"
+	VoidChanged        VoidReason = "changed"
+	VoidRemoved        VoidReason = "removed"
+	VoidSourceOff      VoidReason = "source_off"
+	VoidProjectOff     VoidReason = "project_not_enabled"
+	VoidProjectStopped VoidReason = "project_stopped"
 )
 
 func ValidVoidReason(r VoidReason) bool {
-	return r == VoidChanged || r == VoidRemoved || r == VoidSourceOff
+	switch r {
+	case VoidChanged, VoidRemoved, VoidSourceOff, VoidProjectOff, VoidProjectStopped:
+		return true
+	}
+	return false
 }
 
 var steps = map[State]map[Event]State{
@@ -168,9 +190,10 @@ var steps = map[State]map[Event]State{
 		ReviewChanged: Offered,
 	},
 	Confirmed: {
-		LaunchStarted: Started,
-		LaunchUnknown: Unknown,
-		LaunchFailed:  Failed,
+		LaunchStarted:  Started,
+		LaunchUnknown:  Unknown,
+		LaunchFailed:   Failed,
+		FoundConfirmed: Unknown,
 	},
 }
 
@@ -180,6 +203,13 @@ func Step(s State, e Event) (State, bool) {
 		return s, false
 	}
 	return next, true
+}
+
+func OnLoad(s State) State {
+	if next, ok := Step(s, FoundConfirmed); ok {
+		return next
+	}
+	return s
 }
 
 func Closed(s State) bool {
@@ -222,7 +252,7 @@ const (
 
 func SurfaceAllowed(s Surface, startWithoutAsking bool) bool {
 	switch s {
-	case SurfaceStudio, SurfaceTerminal, SurfaceTelegram:
+	case SurfaceStudio, SurfaceTerminal:
 		return true
 	}
 	return false
@@ -236,6 +266,7 @@ type Confirmation struct {
 	IDMatches          bool
 	FromAgentSession   bool
 	Now                time.Time
+	Opened             time.Time
 	Expires            time.Time
 	Paused             bool
 	SourceOn           bool
@@ -251,6 +282,7 @@ const (
 	AnswerStart          Answer = "start"
 	AnswerAgentSession   Answer = "agent_session"
 	AnswerSurface        Answer = "surface_not_allowed"
+	AnswerSurfaceWaits   Answer = "surface_waits_for_its_rule"
 	AnswerNoSuchReview   Answer = "no_such_review"
 	AnswerAlreadyClosed  Answer = "already_answered"
 	AnswerExpired        Answer = "expired"
@@ -275,13 +307,15 @@ func DecideConfirm(c Confirmation) Verdict {
 	switch {
 	case c.FromAgentSession:
 		return Verdict{Answer: AnswerAgentSession}
+	case c.Surface == SurfaceTelegram:
+		return Verdict{Answer: AnswerSurfaceWaits}
 	case !SurfaceAllowed(c.Surface, c.StartWithoutAsking):
 		return Verdict{Answer: AnswerSurface}
 	case !c.IDPresented || !c.IDMatches:
 		return Verdict{Answer: AnswerNoSuchReview}
 	case c.State != Reviewing:
 		return Verdict{Answer: AnswerAlreadyClosed}
-	case c.Now.IsZero() || c.Expires.IsZero():
+	case c.Now.IsZero() || c.Opened.IsZero() || c.Expires.IsZero() || c.Now.Before(c.Opened) || c.Expires.Before(c.Opened):
 		return Verdict{Answer: AnswerClock}
 	case !c.Now.Before(c.Expires):
 		return Verdict{Answer: AnswerExpired, Event: Expire}
@@ -290,9 +324,9 @@ func DecideConfirm(c Confirmation) Verdict {
 	case !c.SourceOn:
 		return Verdict{Answer: AnswerSourceOff, Event: Voided, Reason: VoidSourceOff}
 	case !c.ProjectEnabled:
-		return Verdict{Answer: AnswerProject}
+		return Verdict{Answer: AnswerProject, Event: Voided, Reason: VoidProjectOff}
 	case c.ProjectStopped:
-		return Verdict{Answer: AnswerProjectStopped}
+		return Verdict{Answer: AnswerProjectStopped, Event: Voided, Reason: VoidProjectStopped}
 	case c.Standing == StandsChanged:
 		return Verdict{Answer: AnswerGoalChanged, Event: Voided, Reason: VoidChanged}
 	case c.Standing == StandsRemoved:
@@ -305,6 +339,9 @@ func DecideConfirm(c Confirmation) Verdict {
 	return Verdict{Answer: AnswerStart, Event: Confirm}
 }
 
-func ReviewExpired(s State, now, expires time.Time) bool {
-	return s == Reviewing && !now.IsZero() && !expires.IsZero() && !now.Before(expires)
+func ReviewExpired(s State, now, opened, expires time.Time) bool {
+	if s != Reviewing || now.IsZero() || opened.IsZero() || expires.IsZero() || now.Before(opened) {
+		return false
+	}
+	return !now.Before(expires)
 }

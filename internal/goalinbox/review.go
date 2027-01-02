@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -13,35 +12,6 @@ const (
 	WholeGoalChars = 1500
 	FirstLines     = 12
 )
-
-func hiddenDirection(r rune) bool {
-	switch {
-	case r == 0x200E, r == 0x200F, r == 0x061C:
-		return true
-	case r >= 0x202A && r <= 0x202E:
-		return true
-	case r >= 0x2066 && r <= 0x2069:
-		return true
-	}
-	return false
-}
-
-func PlainText(goal string) (text string, removed int) {
-	goal = strings.ReplaceAll(goal, "\r\n", "\n")
-	var b strings.Builder
-	b.Grow(len(goal))
-	for _, r := range goal {
-		switch {
-		case r == '\n' || r == '\t':
-			b.WriteRune(r)
-		case r == utf8.RuneError, unicode.IsControl(r), hiddenDirection(r):
-			removed++
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String(), removed
-}
 
 type GoalView struct {
 	Whole          bool
@@ -52,10 +22,10 @@ type GoalView struct {
 	ControlRemoved int
 }
 
-func View(goal string) GoalView {
-	text, removed := PlainText(goal)
-	text = strings.TrimRightFunc(text, unicode.IsSpace)
-	v := GoalView{ControlRemoved: removed, Chars: utf8.RuneCountInString(text)}
+func View(goal string, removed int) GoalView {
+	text, more := Clean(goal)
+	text = trimGoal(text)
+	v := GoalView{ControlRemoved: removed + more, Chars: utf8.RuneCountInString(text)}
 	if text == "" {
 		v.Whole = true
 		return v
