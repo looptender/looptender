@@ -1,8 +1,8 @@
 # A folder that picks up goals
 
-Status: design for a decision. Nothing here is built or released, and `AGENTS.md` is unchanged. Findings marked **unverified** were not tried. It refers to `looptender start --goal`, which is in pull request #1788 and not merged.
+Status: **rules A, B and C accepted on 2027-01-02, as written; nothing here is built or released.** The three sentences under [sentences in AGENTS.md](#sentences-in-agentsmd) are now in `AGENTS.md`, with four existing sentences amended to agree with them. They permit what later pull requests build; they add no behaviour by themselves. The three passages the Notes design proposes (rules D, E and F, in draft pull request #1790) are separate proposals and are not decided. Findings marked **unverified** were not tried. This page refers to `looptender start --goal`, which is in pull request #1788 and not merged.
 
-The owner's words: "write anywhere and it just picks up and builds". This page designs one mechanism for that, the **goal inbox**, with two parts:
+The aim: write a goal anywhere, and Looptender picks it up and builds it. This page designs one mechanism for that, the **goal inbox**, with two parts:
 
 - **The core**, which is the same for every source: it takes an offer of a goal, shows a person a start review, takes their confirmation, and starts the loop.
 - **Sources**, which notice a goal and offer it. This page defines the **file source**: a plain folder a person chose, where they save a text file. The folder may be in iCloud Drive, Dropbox or any other synced folder, so a phone works too. The Notes source is designed separately, on the same core, in draft pull request #1790 (`docs/design/notes.md`).
@@ -49,7 +49,7 @@ A source is a small piece of code that knows one place goals come from. The core
 
 ### When a goal is ready
 
-One rule for every source, a note or a file, so a person learns it once. The owner's lean is "something in the note itself".
+One rule for every source, a note or a file, so a person learns it once. The sign that a goal is ready is in the goal itself.
 
 **The goal is ready when its last non-empty line is the ready phrase alone.** The default phrase is `build it`.
 
@@ -68,7 +68,7 @@ One rule for every source, a note or a file, so a person learns it once. The own
 
 **Any change after a review voids it.** The source checks at the confirmation, and a changed goal starts nothing.
 
-**What reading the last line means.** Looptender reads a goal's text to show it, and now also compares its last line with a phrase the person chose. That comparison decides only when a review is prepared. It never starts anything, grants anything or chooses a project, route or permission. The person's confirmation still decides. The proposed rule text says this in those words.
+**What reading the last line means.** Looptender reads a goal's text to show it, and now also compares its last line with a phrase the person chose. That comparison decides only when a review is prepared. It never starts anything, grants anything or chooses a project, route or permission. The person's confirmation still decides. Rules A and B say this in those words.
 
 ### An offer's life
 
@@ -159,7 +159,7 @@ A tap in Telegram proves that someone holding the paired Telegram account presse
 - a message older than the poller's staleness window is not acted on;
 - a confirmation from a BB thread, a supervised session or an agent's session is refused (a cooperative check).
 
-The Studio and terminal confirmations are the ones the fifth case in `AGENTS.md` already allows. The Telegram tap is new and needs the owner's word; see [the sentences](#sentences-needed-in-agentsmd).
+The Studio and terminal confirmations are the ones the fifth case in `AGENTS.md` allowed before this design. The Telegram tap is new; rule A allows it. See [the sentences](#sentences-in-agentsmd).
 
 ### Stop and pause
 
@@ -284,7 +284,7 @@ Asked for alongside the ready phrase. None was tried: this session cannot script
 | --- | --- | --- |
 | A final checklist item the person ticks | Reading whether a checklist item is ticked | **Unverified whether it can be read.** Notes gives a script a note's body as HTML, and whether a tick appears there is not known. If it does not, this option is out |
 | A native Notes tag | Reading a note's tags | **Unverified.** A tag typed in the text may simply appear as text in the body, in which case it is the ready phrase under another spelling and needs no separate rule |
-| Looptender adds the ready item to a new note, so nothing must be remembered | Writing into a person's note | **Not recommended.** It writes while the person may be typing, on a note that syncs between devices, so it can lose their words or make a conflict copy. It is also a new kind of write into a person's own content and would need its own sentence in `AGENTS.md`. The ten-minute "Looks ready?" review already covers a forgotten phrase without writing anything |
+| Looptender adds the ready item to a new note, so nothing must be remembered | Writing into a person's note | **Not recommended.** It writes while the person may be typing, on a note that syncs between devices, so it can lose their words or make a conflict copy. It is also a new kind of write into a person's own content and would need its own sentence in `AGENTS.md`, which nobody has accepted. The ten-minute "Looks ready?" review already covers a forgotten phrase without writing anything |
 
 ## Where this and the Notes design differ
 
@@ -305,30 +305,49 @@ Asked for alongside the ready phrase. None was tried: this session cannot script
 
 None of these changes what a source gets from the core.
 
-## Sentences needed in AGENTS.md
+## Sentences in AGENTS.md
 
-Not applied. The owner decides this text.
+Accepted on 2027-01-02 as written below, and added to `AGENTS.md` in the pull request that made this page say so. They are rules A, B and C. Nothing they permit is built yet.
 
-**The confirmation, for both sources.** An extension of the fifth case, not a sixth: what is created is the same coordinator, through the same path and against the same caps. What differs is who prepares the review and where it is confirmed. After the fifth case's sentence on what the review shows:
+**Rule A: the confirmation, for both sources.** An extension of the fifth case, not a sixth: what is created is the same coordinator, through the same path and against the same caps. What differs is who prepares the review and where it is confirmed. After the fifth case's sentence on what the review shows:
 
 > The review of a coordinator launch may also be prepared from a goal that a source a person turned on for that device offers: the text of one file or note, which the review shows whole or with its length and a way to read all of it first. A source offers a goal when its last non-empty line is the ready phrase the person chose, or once after ten minutes without a change; reading that line prepares a review and decides nothing else. That review may be confirmed in the person's own local Studio session, from an ordinary terminal, or by one tap in the chat the person paired with Telegram; a button carries only a random single-use id, and a tap shows possession of the paired account, not presence. Such a launch gets the standard preset and nothing more, on every surface. One review is open per device at a time, reviews are capped per day, an unanswered review expires, and a changed or removed goal voids it. A confirmation from a BB thread or a supervised session is refused (a cooperative check), and so is one while the inbox is paused or the project has a standing stop. No check, daemon or source starts a loop nobody confirmed.
 
-**The folder.** After that sentence:
+**Rule B: the folder.** After that sentence:
 
 > When a person has set it up on a device, Looptender may list one folder that person chose, outside every project, and the project subfolders they enabled in it: the names, sizes and modification times of the entries directly inside, and one marker file of its own. It reads the content of a text file there when the file is new or changed, to compare its last non-empty line with the ready phrase the person chose, and once more at the confirmation; that comparison decides only when a review is prepared, and never starts, grants or chooses anything. It keeps a copy of a goal only while its offer is open, except that a started loop keeps its goal. It reads nothing else there, follows no link, and only the device the marker names scans. When Telegram is a surface, the goal's text is sent there, and setup says so.
 
-**Writing beside the goal.** After the exceptions in the first Engineering rule. It covers the draft `start --goal --progress-beside` too, so one sentence serves both:
+**Rule C: writing beside the goal.** After the exceptions in the first Engineering rule. It covers the draft `start --goal --progress-beside` too, so one sentence serves both:
 
 > For a loop a person started from a goal file, Looptender may write that loop's one progress file beside the goal file, and in a goal folder its one marker file, from its own structured records only and never from transcript text; it never writes, moves or deletes the goal file, follows no link, and writes nothing else there.
 
-## Decisions asked of the owner
+### Sentences amended to agree
 
-1. **The Telegram tap.** Accept a tap in the paired chat as a confirmation of a first session, with the standard preset only? Without it the inbox still works from Studio and a terminal, at two acts per goal instead of one.
-2. **Goal text in Telegram.** Send the goal's text to Telegram for the review, stated at setup? The alternative is a review that shows only the file's name and length, which cannot satisfy "the whole goal readable before the tap" on a phone.
-3. **The sentences above**, as written or changed.
-4. **The ready phrase and the numbers:** `build it` as the default phrase; ten quiet minutes before the one "Looks ready?" review; 60 minutes to answer, 12 reviews a day, 3 per goal, 64 KiB.
-5. **The copy, sent.** Confirm that an inbox goal is a copy of what was reviewed, sent in the loop's own prompt, and changed only by a new confirmed start or resume.
-6. **One launch path.** Confirm that every inbox start, on every surface, goes through the Studio coordinator launch and its caps, and that `start --goal` stays the direct path for a person in their own project.
+Four existing sentences in `AGENTS.md` changed so that they do not contradict rules A to C. Nothing else in them changed.
+
+| Where | Before | After |
+| --- | --- | --- |
+| The fifth case, its first sentence | "…started only when a person confirms a review in their own local Studio session, or runs `start` from an ordinary terminal." | "…or runs `start` from an ordinary terminal, or confirms a review prepared from a goal a source offers, as described below." |
+| The fifth case, the refusal from an agent's session | "…can neither prepare nor confirm it, and `start` refuses…" | "…can neither prepare nor confirm a coordinator launch, and `start` refuses…" (rules A and B now stand between this sentence and the review it referred to) |
+| The fifth case, what a launch may create in a repository | "…and nothing else in a repository beyond Looptender's own files in a memory folder a person set aside." | "…beyond Looptender's own files in a memory folder a person set aside and the progress file the first rule of this section allows." |
+| The first Engineering rule | Rule C is added after the four exceptions. The count of exceptions is unchanged. | |
+
+One sentence was left as it is. Confirming a coordinator launch **in Studio** may install the loop's user service so it survives a restart. Rules A to C do not extend that to a launch confirmed from a terminal or by a tap, so until a separate decision such a launch installs no service, as `start --goal` does not.
+
+### Not decided: the Notes rules
+
+The Notes design (draft pull request #1790) proposes three more passages: the start from the Mac's Share menu (rule D), writing into the note (rule E) and reading one Notes folder (rule F). They are separate proposals. None is accepted, none is in `AGENTS.md`, and nothing on this page depends on them. Rule A's words "file or note" describe what a source may offer; a Notes source still needs its own accepted rules before it is built.
+
+## Decisions
+
+| # | Question | State |
+| --- | --- | --- |
+| 1 | **The Telegram tap** as a confirmation of a first session, with the standard preset only | Accepted on 2027-01-02, in rule A |
+| 2 | **Goal text in Telegram** for the review, stated at setup | Accepted on 2027-01-02, in rule B |
+| 3 | **The sentences above** | Rules A, B and C accepted on 2027-01-02, as written |
+| 4 | **The ready phrase and the numbers:** `build it` as the default phrase; ten quiet minutes before the one "Looks ready?" review; 60 minutes to answer, 12 reviews a day, 3 per goal, 64 KiB | The ready phrase rule and the ten minutes are in rule A. The other numbers are this page's proposal, used as written when the core is built |
+| 5 | **The copy, sent.** A goal from a source is a copy of what was reviewed, sent in the loop's own prompt, and changed only by a new confirmed start or resume | This page's proposal, used as written when the core is built |
+| 6 | **One launch path.** Every start from a source, on every surface, goes through the Studio coordinator launch and its caps; `start --goal` stays the direct path for a person in their own project | This page's proposal. See the sentence left as it is, above |
 
 ## Unknown
 
@@ -340,12 +359,12 @@ Not applied. The owner decides this text.
 - Whether the poller and Studio scanning the same folder need more than the one-open-review rule to avoid offering a file twice.
 - Windows: file ownership and links differ; not designed here.
 
-## Build order, if accepted
+## Build order
 
-1. The core's offer store and review, with the terminal surface only. No new sentence is needed for confirmation; the folder sentence is.
+1. The core's offer store and review, with the terminal surface only.
 2. The file source.
 3. The Studio surface.
-4. The Telegram surface, after decisions 1 and 2.
-5. The Notes source, on the same core.
+4. The Telegram surface.
+5. The Notes source, on the same core, only after its own rules are accepted.
 
 Each step is tested with offline fixtures and stand-in agents, and says so.
