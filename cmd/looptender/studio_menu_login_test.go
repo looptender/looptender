@@ -216,6 +216,28 @@ func TestStudioSettingsStartAtLoginOnAndNotNowNeedAPersonAtPrepareAndConfirm(t *
 	})
 }
 
+func TestStudioSettingsControlsOnlyRefusalTextForANonPerson(t *testing.T) {
+	m := newStudioMenuLoginWorld(t, true)
+	m.w.h.changes.controlsOnly = true
+	generic := "refused: " + m.w.h.changes.nonPersonSessionReason(m.w.session) + "\n"
+	if strings.Contains(generic, "Settings changes require") || len(generic) < 40 {
+		t.Fatalf("unexpected reason %q", generic)
+	}
+	for _, body := range []string{studioMenuLoginOnBody, studioMenuLoginNotNowBody, `{"action":"set_quiet_notifications","enabled":true}`, `{"action":"no_such_action"}`} {
+		if got := m.prepare(m.w.session, body); got.Code != http.StatusForbidden || got.Body.String() != generic {
+			t.Fatalf("prepare %s from a session without person authority: %d %q", body, got.Code, got.Body)
+		}
+	}
+	m.w.h.changes.caller = "thr_example123"
+	if got := m.prepare(m.person, studioMenuLoginOnBody); got.Code != http.StatusForbidden || got.Body.String() != "refused: "+m.w.h.changes.nonPersonSessionReason(m.person)+"\n" || strings.Contains(got.Body.String(), "Settings changes require") {
+		t.Fatalf("prepare from a BB thread's controls-only Studio: %d %q", got.Code, got.Body)
+	}
+	m.w.h.changes.caller = ""
+	if got := m.prepare(m.person, studioMenuLoginOnBody); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "--allow-changes --studio for settings changes") {
+		t.Fatalf("prepare from a person's controls-only Studio: %d %q", got.Code, got.Body)
+	}
+}
+
 func TestStudioSettingsStartAtLoginIsRefusedRemotely(t *testing.T) {
 	menuLoginWorld(t, "darwin", false)
 	menuLoginInstall(t, true)
