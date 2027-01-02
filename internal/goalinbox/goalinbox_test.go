@@ -272,7 +272,7 @@ func TestValidVoidReason(t *testing.T) {
 
 func TestDecideConfirm(t *testing.T) {
 	good := func() Confirmation {
-		return Confirmation{State: Reviewing, IDPresented: true, IDMatches: true, Now: noon, Expires: noon.Add(time.Minute), SourceOn: true, ProjectEnabled: true, Standing: Stands, DigestMatches: true}
+		return Confirmation{State: Reviewing, Surface: SurfaceTerminal, IDPresented: true, IDMatches: true, Now: noon, Expires: noon.Add(time.Minute), SourceOn: true, ProjectEnabled: true, Standing: Stands, DigestMatches: true}
 	}
 	with := func(change func(*Confirmation)) Confirmation {
 		c := good()
@@ -286,6 +286,15 @@ func TestDecideConfirm(t *testing.T) {
 	}{
 		{"everything holds", good(), Verdict{Answer: AnswerStart, Event: Confirm}},
 		{"from an agent's session", with(func(c *Confirmation) { c.FromAgentSession = true }), Verdict{Answer: AnswerAgentSession}},
+		{"confirmed in Studio", with(func(c *Confirmation) { c.Surface = SurfaceStudio }), Verdict{Answer: AnswerStart, Event: Confirm}},
+		{"confirmed by a tap in Telegram", with(func(c *Confirmation) { c.Surface = SurfaceTelegram }), Verdict{Answer: AnswerStart, Event: Confirm}},
+		{"a click in the menu is not allowed by the rules", with(func(c *Confirmation) { c.Surface = SurfaceMenu }), Verdict{Answer: AnswerSurface}},
+		{"a notification is not allowed by the rules", with(func(c *Confirmation) { c.Surface = SurfaceNotification }), Verdict{Answer: AnswerSurface}},
+		{"the ready phrase alone confirms nothing", with(func(c *Confirmation) { c.Surface = SurfaceReadyPhrase }), Verdict{Answer: AnswerSurface}},
+		{"the ready phrase with the switch on still confirms nothing", with(func(c *Confirmation) { c.Surface, c.StartWithoutAsking = SurfaceReadyPhrase, true }), Verdict{Answer: AnswerSurface}},
+		{"no surface named", with(func(c *Confirmation) { c.Surface = "" }), Verdict{Answer: AnswerSurface}},
+		{"a surface that does not exist", with(func(c *Confirmation) { c.Surface = "email" }), Verdict{Answer: AnswerSurface}},
+		{"a surface that is not allowed learns nothing about the review", with(func(c *Confirmation) { c.Surface, c.State, c.IDMatches = SurfaceMenu, Void, false }), Verdict{Answer: AnswerSurface}},
 		{"no id given", with(func(c *Confirmation) { c.IDPresented = false }), Verdict{Answer: AnswerNoSuchReview}},
 		{"another id", with(func(c *Confirmation) { c.IDMatches = false }), Verdict{Answer: AnswerNoSuchReview}},
 		{"already started", with(func(c *Confirmation) { c.State = Started }), Verdict{Answer: AnswerAlreadyClosed}},
@@ -307,7 +316,7 @@ func TestDecideConfirm(t *testing.T) {
 		{"the goal could not be read", with(func(c *Confirmation) { c.Standing = StandsUnknown }), Verdict{Answer: AnswerGoalUnread}},
 		{"the source gave no answer", with(func(c *Confirmation) { c.Standing = "" }), Verdict{Answer: AnswerGoalUnread}},
 		{"the review would differ now", with(func(c *Confirmation) { c.DigestMatches = false }), Verdict{Answer: AnswerReviewChanged, Event: ReviewChanged}},
-		{"an agent's session wins over everything", Confirmation{FromAgentSession: true, State: Reviewing, IDPresented: true, IDMatches: true, Now: noon, Expires: noon.Add(time.Minute), SourceOn: true, ProjectEnabled: true, Standing: Stands, DigestMatches: true, Paused: true}, Verdict{Answer: AnswerAgentSession}},
+		{"an agent's session wins over everything", Confirmation{FromAgentSession: true, State: Reviewing, Surface: SurfaceMenu, IDPresented: true, IDMatches: true, Now: noon, Expires: noon.Add(time.Minute), SourceOn: true, ProjectEnabled: true, Standing: Stands, DigestMatches: true, Paused: true}, Verdict{Answer: AnswerAgentSession}},
 		{"a wrong id learns nothing about the review", with(func(c *Confirmation) { c.IDMatches, c.State, c.Paused = false, Void, true }), Verdict{Answer: AnswerNoSuchReview}},
 		{"paused wins over a changed goal", with(func(c *Confirmation) { c.Paused, c.Standing = true, StandsChanged }), Verdict{Answer: AnswerPaused}},
 		{"paused wins over a source turned off", with(func(c *Confirmation) { c.Paused, c.SourceOn = true, false }), Verdict{Answer: AnswerPaused}},
@@ -333,6 +342,8 @@ func TestDecideConfirm(t *testing.T) {
 func TestOnlyOneAnswerStarts(t *testing.T) {
 	flags := []func(*Confirmation){
 		func(c *Confirmation) { c.FromAgentSession = true },
+		func(c *Confirmation) { c.Surface = SurfaceReadyPhrase },
+		func(c *Confirmation) { c.StartWithoutAsking = true },
 		func(c *Confirmation) { c.IDPresented = false },
 		func(c *Confirmation) { c.IDMatches = false },
 		func(c *Confirmation) { c.State = Offered },
@@ -345,14 +356,15 @@ func TestOnlyOneAnswerStarts(t *testing.T) {
 		func(c *Confirmation) { c.DigestMatches = false },
 	}
 	for mask := 0; mask < 1<<len(flags); mask++ {
-		c := Confirmation{State: Reviewing, IDPresented: true, IDMatches: true, Now: noon, Expires: noon.Add(time.Minute), SourceOn: true, ProjectEnabled: true, Standing: Stands, DigestMatches: true}
+		c := Confirmation{State: Reviewing, Surface: SurfaceTerminal, IDPresented: true, IDMatches: true, Now: noon, Expires: noon.Add(time.Minute), SourceOn: true, ProjectEnabled: true, Standing: Stands, DigestMatches: true}
 		for i, f := range flags {
 			if mask&(1<<i) != 0 {
 				f(&c)
 			}
 		}
 		got := DecideConfirm(c)
-		if (got.Answer == AnswerStart) != (mask == 0) || (got.Event == Confirm) != (mask == 0) {
+		starts := mask&^(1<<2) == 0
+		if (got.Answer == AnswerStart) != starts || (got.Event == Confirm) != starts {
 			t.Fatalf("mask %b: got %+v", mask, got)
 		}
 	}

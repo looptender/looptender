@@ -209,19 +209,40 @@ const (
 	StandsUnknown Standing = "unknown"
 )
 
+type Surface string
+
+const (
+	SurfaceStudio       Surface = "studio"
+	SurfaceTerminal     Surface = "terminal"
+	SurfaceTelegram     Surface = "telegram"
+	SurfaceMenu         Surface = "menu"
+	SurfaceNotification Surface = "notification"
+	SurfaceReadyPhrase  Surface = "ready_phrase"
+)
+
+func SurfaceAllowed(s Surface, startWithoutAsking bool) bool {
+	switch s {
+	case SurfaceStudio, SurfaceTerminal, SurfaceTelegram:
+		return true
+	}
+	return false
+}
+
 type Confirmation struct {
-	State            State
-	IDPresented      bool
-	IDMatches        bool
-	FromAgentSession bool
-	Now              time.Time
-	Expires          time.Time
-	Paused           bool
-	SourceOn         bool
-	ProjectEnabled   bool
-	ProjectStopped   bool
-	Standing         Standing
-	DigestMatches    bool
+	State              State
+	Surface            Surface
+	StartWithoutAsking bool
+	IDPresented        bool
+	IDMatches          bool
+	FromAgentSession   bool
+	Now                time.Time
+	Expires            time.Time
+	Paused             bool
+	SourceOn           bool
+	ProjectEnabled     bool
+	ProjectStopped     bool
+	Standing           Standing
+	DigestMatches      bool
 }
 
 type Answer string
@@ -229,6 +250,7 @@ type Answer string
 const (
 	AnswerStart          Answer = "start"
 	AnswerAgentSession   Answer = "agent_session"
+	AnswerSurface        Answer = "surface_not_allowed"
 	AnswerNoSuchReview   Answer = "no_such_review"
 	AnswerAlreadyClosed  Answer = "already_answered"
 	AnswerExpired        Answer = "expired"
@@ -253,6 +275,8 @@ func DecideConfirm(c Confirmation) Verdict {
 	switch {
 	case c.FromAgentSession:
 		return Verdict{Answer: AnswerAgentSession}
+	case !SurfaceAllowed(c.Surface, c.StartWithoutAsking):
+		return Verdict{Answer: AnswerSurface}
 	case !c.IDPresented || !c.IDMatches:
 		return Verdict{Answer: AnswerNoSuchReview}
 	case c.State != Reviewing:
