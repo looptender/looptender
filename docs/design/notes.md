@@ -367,45 +367,47 @@ with an image or any other attachment, a numbered list, a checklist or a link.
 
 ## Proposed sentences for AGENTS.md
 
-Not applied. The owner decides this text.
+Not applied. The owner decides this text. Main's `AGENTS.md` now has the goal-source rules for a folder of
+text files. They already cover, for any source: that a source a person turned on may offer "the text of one
+file or note", the ready phrase and the ten-minute rule, the review and where it may be confirmed, the
+standard preset, the caps, expiry, and a changed goal voiding its review. They do not cover anything done in
+Apple Notes: the permission to list and read is written only for "one folder that person chose" of files
+("the names, sizes and modification times of the entries", "the content of a text file there"). So both
+passages below are needed, and nothing that touches Notes is built before them.
 
-**The start from the Mac.** After the fifth case's sentence on what the review shows:
+**Reading (the Notes source).** After "only the device the marker names scans.":
 
-> The review of a coordinator launch may be prepared from one Apple Notes note that a person hands to
-> Looptender from Notes on the same device, through the Share menu or an equally direct act; Looptender reads
-> that note's text as the goal the review shows, and never reads a note to decide anything by itself; a
-> hand-over from a BB thread or a supervised session is refused (a cooperative check), and the confirmation
-> stays the review's.
+> A person may also turn on Apple Notes as a source on a Mac, from a session carrying no BB thread or
+> supervisor marker (a cooperative check). Looptender then asks the Notes app, and no other app, only about
+> the notes that person handed to it from Notes and the notes directly inside the one Notes folder it
+> created for this at setup, and about nothing else in Notes: each note's id, its creation and modification
+> dates, how many attachments it has, and whether the folder or the note is shared or locked. It reads the
+> text of such a note when the note is new or changed and is neither shared nor locked, to compare its last
+> non-empty line with the ready phrase the person chose, and once more at the confirmation; that comparison
+> decides only when a review is prepared, and never starts, grants or chooses anything. It opens no
+> attachment, does not watch a shared folder, keeps a copy of a goal only while its offer is open, except
+> that a started loop keeps its goal, and only the one Mac the person chose reads that folder.
 
-**Where Looptender writes.** After the exceptions in the first Engineering rule:
+**Writing (into the goal note, or a note beside it).** After the goal-file sentence in the first Engineering
+rule ("...and writes nothing else there."):
 
-> For a loop a person started from a note, where that person turned the Notes source on, Looptender may add
-> its own plain lines at the end of that one note, and of no other. Just before each write it checks the
-> note: if it has an attachment, a list, a checklist, a link or a table, or is locked or shared, it does not
-> write there, and instead creates one note of its own in the same folder, says so in its first line, and
-> writes only there. What it writes comes only from its structured records (the loop's controls, a limit's
-> reset time) and from a file of numbers the agent keeps in the project, never from transcript text or from
-> a note; it never deletes a person's text, and the agent gets no access to Notes.
+> For a loop a person started from a note, Looptender may add its own plain lines at the end of that one
+> note, and of no other, by reading the note's body and writing it back with those lines added, from its own
+> structured records only and never from transcript text. Just before each write it checks the note: if it
+> has an attachment, a list, a checklist, a link or a table, or is locked or shared, it does not write
+> there; it then creates one note of its own in the same folder, says so in that note's first line, and
+> writes only there for that loop. It never removes or changes a person's text, writes nothing else in
+> Notes, and the agent gets no access to Notes.
 
-**Changes and answers** (text a person adds below, after the start) need a sentence of the owner's own. The
-direction is in "Changes and answers" above; no wording is proposed here.
+Not in either passage, on purpose:
 
-**The folder.** After the sentences above, in the fifth case:
-
-> When a person has set it up on a device, Looptender may create one Notes folder and, while that person
-> leaves the watch on, read whether that folder is shared and the id and the creation and modification dates
-> of the notes directly in it, and nothing of any other folder. Of a note there that is new or has changed,
-> and is neither locked nor shared, it reads the text, once per change, to see whether its last line is the
-> ready phrase and to offer the note as a goal; a note that is not ready is not kept, and the goal
-> of one that is ready is kept only until that offer is answered or expires. Reading a note starts nothing: only a
-> person's confirmation starts a loop. A shared folder is not watched, a shared or locked note is not read,
-> and only one device watches a folder, by a person's choice.
-
-**The confirmation** (a tap in the paired Telegram) is proposed once, in `docs/design/goal-inbox.md`, for
-both sources. This design's view, passed to that one: write it as an extension of the fifth case, not a
-sixth. What is created is the same thing, a coordinator a person starts, through the same path and against
-the same caps; a sixth case would need caps of its own and would let the two drift apart. What differs is
-who prepares the review and where it is confirmed, and the sentence should say exactly that.
+- **Changes and answers** (text a person adds below, after the start). The files source needs the same
+  sentence and the owner writes it once for both.
+- **The agent's progress numbers.** This design's `.looptender/note-progress.json` is not in the approved
+  goal-file rule, which allows Looptender's own structured records only. The Notes source follows whatever
+  record the files source uses; it does not add a second one.
+- **The start from the Share menu.** "The notes that person handed to it from Notes" is what it needs; the
+  confirmation is the review the landed rules already describe.
 
 ## The trial
 
