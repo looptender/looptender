@@ -141,6 +141,13 @@ func notifyBeatLock(dir string) (*lock.Lock, error) {
 	return nil, err
 }
 
+var notifyBeatAlive = pollerProcessAlive
+
+func notifyBeatLive(beat notifyMenuBeat, now time.Time) bool {
+	age := now.Sub(beat.At)
+	return age > -time.Minute && age < notifyMenuFresh && notifyBeatAlive(beat.PID)
+}
+
 func notifyBeat(dir string, notifying bool, pid int, now time.Time) error {
 	l, err := notifyBeatLock(dir)
 	if err != nil {
@@ -149,7 +156,7 @@ func notifyBeat(dir string, notifying bool, pid int, now time.Time) error {
 	defer l.Release()
 	if !notifying && pid > 0 {
 		var cur notifyMenuBeat
-		if notifyRead(dir, notifyMenuFile, &cur) && cur.PID != 0 && cur.PID != pid {
+		if notifyRead(dir, notifyMenuFile, &cur) && cur.PID != 0 && cur.PID != pid && notifyBeatLive(cur, now) {
 			return nil
 		}
 	}

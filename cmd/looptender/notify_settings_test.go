@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,7 +93,49 @@ func TestPanelNotifyCommandWritesTheSharedFilesAndRefusesBadArguments(t *testing
 	}
 }
 
+func notifyBeatRunning(t *testing.T, pids ...int) {
+	t.Helper()
+	old := notifyBeatAlive
+	notifyBeatAlive = func(pid int) bool { return slices.Contains(pids, pid) }
+	t.Cleanup(func() { notifyBeatAlive = old })
+}
+
+func TestAMenuThatDoesNotNotifyReplacesTheBeatOfAMenuThatIsGone(t *testing.T) {
+	now := time.Date(2027, 1, 2, 15, 37, 46, 0, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		earlier  notifyMenuBeat
+		running  []int
+		replaced bool
+	}{
+		{"weeks old, its process gone", notifyMenuBeat{Version: 1, At: now.Add(-39 * 24 * time.Hour), PID: 100}, []int{200}, true},
+		{"weeks old, its process id in use again", notifyMenuBeat{Version: 1, At: now.Add(-39 * 24 * time.Hour), PID: 100}, []int{100, 200}, true},
+		{"a moment old, its process gone", notifyMenuBeat{Version: 1, At: now.Add(-time.Second), Notifying: true, PID: 100}, []int{200}, true},
+		{"just past fresh, still running", notifyMenuBeat{Version: 1, At: now.Add(-notifyMenuFresh), Notifying: true, PID: 100}, []int{100, 200}, true},
+		{"fresh and still running", notifyMenuBeat{Version: 1, At: now.Add(-time.Second), Notifying: true, PID: 100}, []int{100, 200}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			notifyBeatRunning(t, tc.running...)
+			if err := notifyWrite(dir, notifyMenuFile, tc.earlier); err != nil {
+				t.Fatal(err)
+			}
+			if err := notifyBeat(dir, false, 200, now); err != nil {
+				t.Fatal(err)
+			}
+			var got notifyMenuBeat
+			if !notifyRead(dir, notifyMenuFile, &got) {
+				t.Fatal("no beat")
+			}
+			if replaced := got.PID == 200 && got.At.Equal(now); replaced != tc.replaced {
+				t.Fatalf("%+v, want replaced %v", got, tc.replaced)
+			}
+		})
+	}
+}
+
 func TestAQuittingMenuCannotRetractTheMenuThatReplacedIt(t *testing.T) {
+	notifyBeatRunning(t, 100, 200)
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	_ = notifyBeat(dir, true, 100, now)
@@ -125,6 +168,7 @@ func TestHostIsAKindThatIsOnByDefaultAndCanBeSwitched(t *testing.T) {
 }
 
 func TestTheHeartbeatsOwnershipCheckAndWriteAreOneStepAgainstAConcurrentBeat(t *testing.T) {
+	notifyBeatRunning(t, 100, 200)
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	_ = notifyBeat(dir, true, 100, now)
