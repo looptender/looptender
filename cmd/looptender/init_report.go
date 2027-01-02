@@ -213,6 +213,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if o.withGoal {
 		r.TaskPath = filepath.Join(o.directory, "task.md")
 		r.Goal = &initGoalReport{PromptContext: true, TitleSource: "loop_name", SpecificationSource: "task_snapshot"}
+		if o.goalFile != "" {
+			r.TaskPath, r.TaskSource, r.TaskBinding, r.Goal.SpecificationSource = o.goalFile, "file", "reference", "goal_file"
+		}
 		if goal != nil {
 			summary := goal.Summary()
 			r.Goal.Record = &summary
