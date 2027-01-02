@@ -401,9 +401,11 @@ A possible later option, not part of this proposal: a person could ask for a rea
 
 The text-file case is not a lesser variant. It is one watched folder, the twin on disk of the Notes folder, with one file per conversation and the same shape in the file itself.
 
-| | One file that reads as the conversation (recommended, the default) | Goal file and a separate progress file (the fallback) |
+After [what was observed in TextEdit](#what-was-observed-in-textedit) on 2027-01-02, the default for a folder of text files is two files, and one file that reads as the conversation is something a person chooses, with a warning. Notes are not covered by those observations.
+
+| | One file that reads as the conversation (a person's explicit choice) | Goal file and a separate progress file (the default for text files) |
 | --- | --- | --- |
-| When | Always, unless the person turned appending off for the folder | When the person turned appending off |
+| When | Only where the person chose it for the folder, after a warning about stale windows and conflicting saves | Unless the person chose appending |
 | How it reads | As the worked example above | The goal file holds the person's text; the progress file beside it holds Looptender's lines |
 | What Looptender writes in the goal file | Appends at the end only | Nothing |
 
@@ -417,7 +419,7 @@ TextEdit saves rich text (`.rtf`) by default, and the accepted page reads only `
 
 ### What must be tested before this is promised
 
-None of this was tried. A person has to run these, because an agent's session cannot drive TextEdit.
+Experiments 1 to 5 were run once on 2027-01-02 with TextEdit; [what they showed](#what-was-observed-in-textedit) is below the table. Experiments 6 to 9 were not run.
 
 | # | Experiment | What it decides |
 | --- | --- | --- |
@@ -431,7 +433,29 @@ None of this was tried. A person has to run these, because an agent's session ca
 | 8 | Set up the same folder on two computers within a minute | How long the marker file takes to reach the other computer, which is the window in which both would watch |
 | 9 | Repeat 2 to 4 with one other common editor | Whether the answers are TextEdit's or general |
 
-What Looptender does whatever the answers are: it never overwrites, it reads again just before it appends, it appends a lost block once more and then holds, and a changed beginning always needs a person's confirmation. If experiment 3 or 4 shows that a person's unsaved words or Looptender's lines are lost often, the default for files becomes the fallback, two files with one writer each.
+What Looptender does whatever the answers are: it never overwrites, it reads again just before it appends, it appends a lost block once more and then holds, and a changed beginning always needs a person's confirmation.
+
+### What was observed in TextEdit
+
+Observed once on 2027-01-02, on macOS 26.4 (25E246) with TextEdit 1.20 (415), in two scratch folders with fictional content: one ordinary folder and one in iCloud Drive. A line was appended to each file from outside TextEdit while the file was open in it. These are observations on one computer with its existing TextEdit settings, not guarantees.
+
+| # | Observed | What it means |
+| --- | --- | --- |
+| 1 | The starter `.txt`, and a duplicate of it, were saved as plain text and kept the `.txt` name | The starter file works |
+| 2 | With no unsaved edits, the appended line was on disk at once, and the open window still showed the old content 6 seconds and 329 seconds later. Closing the window kept the line | An open window does not show what Looptender appends |
+| 3 | With unsaved edits, saving brought a warning that the file was changed by another application, with three choices. It came in every trial | There is no automatic merge |
+| 3, Save Anyway | The file on disk had the editor's text, without the appended line | The appended line is lost from the file |
+| 3, Revert | The file on disk and the window had the appended line, and the unsaved edit was discarded from the document | The person's unsaved words are lost from the file |
+| 3, Save As | The new file had the editor's text. The original lost the appended line as well, and its modification time went back to the value before the append | The appended line is in neither file |
+| 4 | TextEdit saved by itself about 30 seconds after an edit. A line appended after that save stayed on disk and did not appear in the window 9 and 40 seconds later. A line appended before it brought the same warning, for autosave, with the same three choices and the same results for Save Anyway and Save As | Autosave does not make the window current |
+| 4, Versions | The warning says the other text is kept as a version. The version browser showed only the current document | Recovery from Versions is not verified |
+| 5 | In the iCloud Drive folder: the same stale window, the same warning, autosave after about 30 seconds, no extra prompt and no conflict copy. The file's status was "Waiting to Upload" | The local behaviour is the same. What happens after upload, and on a second device, is **not verified** |
+| Rich text | A new TextEdit document was rich text by default and was saved as `.rtf`. A line appended to it landed after the closing brace of the formatting, and did not appear in the window | Appending to `.rtf` corrupts its structure; Looptender leaves `.rtf` files untouched, as proposed above |
+| The ready phrase | Typing `build it` at the start of a line became `Build it` | A comparison that needs lower case would miss the phrase a person typed. How the ready phrase is compared is to be decided with this in mind; the accepted pages do not settle it |
+
+Not observed: switching to another app and back, a second editor (experiment 9), and the experiments with a phone or a second computer (6 to 8).
+
+**Consequence.** For a folder of text files the default is two files with one writer each: the goal file, which only the person writes, and the progress file beside it, which only Looptender writes. Appending to the goal file itself is an explicit choice a person makes for a folder, shown with a warning that an open window goes stale and that two of TextEdit's three choices at a conflict lose Looptender's lines. The rule text is unchanged: rule C allows both, and speaks of a person turning appending off; which of the two a folder starts with is a setting, not a permission.
 
 ### iCloud Drive and two devices
 
@@ -467,7 +491,7 @@ A watched folder in iCloud Drive makes the same files reachable from the phone's
 | 6 | The home folder's default, `~/Looptender`, and `git init` by Looptender with no commit | `git init` with no commit is accepted, in the new sentence. The default name is open |
 | 7 | `Project:` as the first line, and a new project when a goal says nothing | Accepted, in rule B and the new sentence |
 | 8 | A follow-up while the loop works becomes a reply | Accepted, in rule C. Under "start without asking" it is delivered as further goal text and never as a reply (row 3b, accepted on 2027-01-02) |
-| 9 | A text file is one file that reads as the conversation; two files only when a person turns appending off | Accepted, in rule C. Whether appending stays the default depends on the experiments |
+| 9 | A text file is one file that reads as the conversation; two files only when a person turns appending off | Both are allowed by rule C. After [what was observed in TextEdit](#what-was-observed-in-textedit) on 2027-01-02, two files are the default for text files and appending to the goal file is a person's explicit choice |
 | 10 | The headings `Change` and `Answer` | A fixed heading is accepted, in rule C. On 2027-01-02 the numbered-list convention was dropped: the heading is a plain line with no started number, and a person writes ordinary text. Rule C still says the heading comes "with a started list"; those words are as accepted and are not changed here. The two heading words are this page's proposal |
 | 11 | Numbers: 5 result lines of 300 characters, one question and one answer of 1,000 characters, a 40-character folder name | Open; rule C says only that agent-supplied text is limited |
 | 12 | How the result is seen: the folder, then links the agent reports, then an opt-in page with its own design; no public tunnel | The folder's path and agent-reported links are allowed by rule C. Serving a page is open and needs its own sentence |
