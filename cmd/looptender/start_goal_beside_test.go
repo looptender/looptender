@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func newBesideFixture(t *testing.T, name string) *besideFixture {
 func (f *besideFixture) started(t *testing.T) string {
 	t.Helper()
 	code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project, progressBeside: true}, "yes\n")
-	if code != exitOK || errOut != "" && strings.Contains(errOut, "beside") {
+	if code != exitOK || strings.Contains(errOut, "beside the goal") {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
 	cfg, err := config.Load(f.cfgPath)
@@ -93,7 +94,11 @@ func TestStartGoalWritesProgressBesideTheGoalOnlyWhenAsked(t *testing.T) {
 		t.Fatal(out)
 	}
 	first := f.text(t)
-	start := "Progress of example-goal-beside\n" + progressBesideMarker + "\n"
+	rec := loadProgressRecord(f.cfg.Loop.StateDir)
+	if rec == nil || rec.Beside == nil || rec.Beside.Path != f.beside || !rec.Beside.created() || rec.Beside.Problem != "" || len(rec.Beside.Mark) != 16 {
+		t.Fatalf("record: %+v", rec)
+	}
+	start := progressBesideStart("example-goal-beside", rec.Beside.Mark)
 	if !strings.HasPrefix(first, start) || !strings.Contains(first, "Goal file: plan.txt\n") || !strings.Contains(first, "Status: NOT STARTED.") {
 		t.Fatal(first)
 	}
@@ -107,10 +112,6 @@ func TestStartGoalWritesProgressBesideTheGoalOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("the goal file changed: %q", b)
 	}
 	before, _ := os.ReadDir(f.project)
-	rec := loadProgressRecord(f.cfg.Loop.StateDir)
-	if rec == nil || rec.Beside == nil || rec.Beside.Path != f.beside || !rec.Beside.created() || rec.Beside.Problem != "" {
-		t.Fatalf("record: %+v", rec)
-	}
 	if problem := f.check(t); problem != "" {
 		t.Fatal(problem)
 	}
@@ -149,7 +150,8 @@ func TestProgressBesideRefreshesOnlyTheFileLooptenderMade(t *testing.T) {
 		t.Fatal(problem)
 	}
 	kept := f.text(t)
-	start := "Progress of example-goal-owned\n" + progressBesideMarker + "\n"
+	start := progressBesideStart("example-goal-owned", loadProgressRecord(f.cfg.Loop.StateDir).Beside.Mark)
+	unmarked := progressBesideStart("example-goal-owned", "")
 
 	moved := f.project + "-moved"
 	if err := os.Rename(f.project, moved); err != nil {
@@ -188,6 +190,15 @@ func TestProgressBesideRefreshesOnlyTheFileLooptenderMade(t *testing.T) {
 	if problem := f.check(t); problem != besideLinesChanged || f.text(t) != "My own fictional notes.\n" {
 		t.Fatalf("%s\n%s", problem, f.text(t))
 	}
+	otherID := progressBesideStart("example-goal-owned", "ffeeddccbbaa9988") + "\nMy own fictional notes.\n"
+	for _, own := range []string{unmarked + "\nMy own fictional notes.\n", otherID} {
+		if err := os.WriteFile(f.beside, []byte(own), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if problem := f.check(t); problem != besideLinesChanged || f.text(t) != own {
+			t.Fatalf("a file on the same inode without the recorded file id: %s\n%s", problem, f.text(t))
+		}
+	}
 	if err := os.Truncate(f.beside, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -211,16 +222,17 @@ func TestProgressBesideRefreshesOnlyTheFileLooptenderMade(t *testing.T) {
 	}
 
 	secret := filepath.Join(t.TempDir(), "private-notes.txt")
+	replaced := []string{besideAnotherFile, besideLinesChanged}
 	for _, c := range []struct {
-		name    string
-		plant   func() error
-		problem string
+		name     string
+		plant    func() error
+		problems []string
 	}{
-		{"a person's own file", func() error { return os.WriteFile(f.beside, []byte("My own fictional notes.\n"), 0o600) }, besideAnotherFile},
-		{"a person's own file with the same first lines", func() error { return os.WriteFile(f.beside, []byte(start+"\nMy own fictional notes.\n"), 0o600) }, besideAnotherFile},
-		{"a link", func() error { return os.Symlink(secret, f.beside) }, besideLink},
-		{"a second name for another file", func() error { return os.Link(secret, f.beside) }, besideAnotherFile},
-		{"a folder", func() error { return os.Mkdir(f.beside, 0o700) }, besideNotPlain},
+		{"a person's own file", func() error { return os.WriteFile(f.beside, []byte("My own fictional notes.\n"), 0o600) }, replaced},
+		{"a person's own file with looptender's two lines and no file id", func() error { return os.WriteFile(f.beside, []byte(unmarked+"\nMy own fictional notes.\n"), 0o600) }, replaced},
+		{"a link", func() error { return os.Symlink(secret, f.beside) }, []string{besideLink}},
+		{"a second name for another file", func() error { return os.Link(secret, f.beside) }, []string{besideAnotherFile, besideNotPlain}},
+		{"a folder", func() error { return os.Mkdir(f.beside, 0o700) }, []string{besideNotPlain}},
 	} {
 		if err := os.WriteFile(secret, []byte(start+"fictional private text\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -232,7 +244,7 @@ func TestProgressBesideRefreshesOnlyTheFileLooptenderMade(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		was, _ := os.ReadFile(f.beside)
-		if problem := f.check(t); problem != c.problem {
+		if problem := f.check(t); !slices.Contains(c.problems, problem) {
 			t.Errorf("%s: recorded %q", c.name, problem)
 		}
 		if is, _ := os.ReadFile(f.beside); !bytes.Equal(was, is) {
@@ -428,13 +440,13 @@ func TestProgressBesideCommittedCopyIsNoProgress(t *testing.T) {
 func TestProgressRecordSavedShape(t *testing.T) {
 	at := time.Date(2027, 1, 2, 9, 30, 0, 0, time.UTC)
 	rec := progressRecord{Version: 1, Loop: "example-loop", Path: "/example/loops/example-loop/progress.md", GoalFile: "/example/project/plan.txt", CreatedAt: at, MessageDiffered: true,
-		Beside: &progressBeside{Path: "/example/project/plan.progress.md", Device: 7, Inode: 9, Problem: besideNotFound},
+		Beside: &progressBeside{Path: "/example/project/plan.progress.md", Device: 7, Inode: 9, Mark: "0011223344556677", Problem: besideNotFound},
 		Checks: []progressCheck{{At: at, State: "active", Action: "wake", Failed: true}}}
 	got, err := json.Marshal(rec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"version":1,"loop":"example-loop","path":"/example/loops/example-loop/progress.md","goalFile":"/example/project/plan.txt","createdAt":"2027-01-02T09:30:00Z","messageDiffered":true,"beside":{"path":"/example/project/plan.progress.md","device":7,"inode":9,"problem":"not_found"},"checks":[{"at":"2027-01-02T09:30:00Z","state":"active","action":"wake","failed":true}]}`
+	want := `{"version":1,"loop":"example-loop","path":"/example/loops/example-loop/progress.md","goalFile":"/example/project/plan.txt","createdAt":"2027-01-02T09:30:00Z","messageDiffered":true,"beside":{"path":"/example/project/plan.progress.md","device":7,"inode":9,"mark":"0011223344556677","problem":"not_found"},"checks":[{"at":"2027-01-02T09:30:00Z","state":"active","action":"wake","failed":true}]}`
 	if string(got) != want {
 		t.Fatalf("the saved shape of %s changed; update docs/design/saved-state-policy.md with it:\n%s", progressRecordName, got)
 	}

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -16,7 +18,7 @@ import (
 
 const (
 	progressBesideMaxBytes = 256 << 10
-	progressBesideMarker   = "Looptender writes this file from its own records, when the loop's state changes. Text added here is overwritten."
+	progressBesideMarker   = "Looptender writes this file from its own records, when the loop's state changes. Text added here is overwritten. File id: "
 
 	besideNotCreated   = "not_created"
 	besideLinesChanged = "first_lines_changed"
@@ -29,7 +31,7 @@ const (
 
 var progressBesideWords = map[string]string{
 	besideNotCreated:   "it was not created, so nothing is written there",
-	besideLinesChanged: "its first two lines were changed, so it is left alone",
+	besideLinesChanged: "its first two lines are not the ones looptender wrote, so it is left alone",
 	besideLink:         "it is reached through a link, so it is left alone",
 	besideNotFound:     "it is not there any more, and it is not made again",
 	besideNotWritable:  "it cannot be written",
@@ -41,10 +43,15 @@ type progressBeside struct {
 	Path    string `json:"path"`
 	Device  uint64 `json:"device,omitempty"`
 	Inode   uint64 `json:"inode,omitempty"`
+	Mark    string `json:"mark,omitempty"`
 	Problem string `json:"problem,omitempty"`
 }
 
-func (b *progressBeside) created() bool { return b != nil && b.Inode != 0 }
+func (b *progressBeside) created() bool { return b != nil && b.Inode != 0 && b.Mark != "" }
+
+func progressBesideStart(loop, mark string) string {
+	return "Progress of " + loop + "\n" + progressBesideMarker + mark + "\n"
+}
 
 func progressBesidePath(goal string) string {
 	return strings.TrimSuffix(goal, filepath.Ext(goal)) + ".progress.md"
@@ -59,8 +66,8 @@ func folderIsItself(folder string) bool {
 	return err == nil && real == folder
 }
 
-func progressBesideStarted(loop string) func([]byte) bool {
-	start := "Progress of " + loop + "\n" + progressBesideMarker + "\n"
+func progressBesideStarted(loop, mark string) func([]byte) bool {
+	start := progressBesideStart(loop, mark)
 	return func(old []byte) bool { return len(old) == 0 || strings.HasPrefix(string(old), start) }
 }
 
@@ -76,13 +83,13 @@ func progressHomeCommand(configPath string) (string, bool) {
 	return "\"$HOME/" + filepath.ToSlash(rel) + "\"", true
 }
 
-func progressBesideText(f progressFacts) string {
+func progressBesideText(f progressFacts, mark string) string {
 	status1, resume := "looptender status -c, then this loop's configuration file", "looptender resume -c, then this loop's configuration file"
 	if c, ok := progressHomeCommand(f.ConfigPath); ok {
 		status1, resume = "looptender status -c "+c, "looptender resume -c "+c
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Progress of %s\n%s\n\n", f.Loop, progressBesideMarker)
+	b.WriteString(progressBesideStart(f.Loop, mark) + "\n")
 	status, _ := progressStatusWith(f, status1, resume)
 	fmt.Fprintf(&b, "Status: %s\n", status)
 	if len(f.Checks) > 0 {
@@ -105,7 +112,7 @@ func refreshProgressBeside(rec *progressRecord, f progressFacts) bool {
 	}
 	problem := besideLink
 	if folderIsItself(filepath.Dir(rec.Beside.Path)) {
-		problem = rewriteProgressBeside(rec.Beside.Path, rec.Beside.Device, rec.Beside.Inode, progressBesideStarted(rec.Loop), []byte(progressBesideText(f)))
+		problem = rewriteProgressBeside(rec.Beside.Path, rec.Beside.Device, rec.Beside.Inode, progressBesideStarted(rec.Loop, rec.Beside.Mark), []byte(progressBesideText(f, rec.Beside.Mark)))
 	}
 	if problem == rec.Beside.Problem {
 		return false
@@ -131,14 +138,18 @@ func startProgressBeside(cfg *config.Config, now time.Time) (string, error) {
 		return "", errProgressNotOurs
 	}
 	path := progressBesidePath(rec.GoalFile)
-	rec.Beside = &progressBeside{Path: path, Problem: besideNotCreated}
+	var mark [8]byte
+	if _, err := rand.Read(mark[:]); err != nil {
+		return path, err
+	}
+	rec.Beside = &progressBeside{Path: path, Mark: hex.EncodeToString(mark[:]), Problem: besideNotCreated}
 	if err := saveProgressRecord(cfg.Loop.StateDir, *rec); err != nil {
 		return path, err
 	}
 	if !folderIsItself(filepath.Dir(path)) {
 		return path, errProgressBesideLink
 	}
-	text := []byte(progressBesideText(progressFactsOf(cfg, rec, supervise.Result{Control: "disabled"}, now)))
+	text := []byte(progressBesideText(progressFactsOf(cfg, rec, supervise.Result{Control: "disabled"}, now), rec.Beside.Mark))
 	device, inode, made, err := createProgressBeside(path, text)
 	if !made {
 		if errors.Is(err, os.ErrExist) {
