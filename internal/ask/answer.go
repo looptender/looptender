@@ -31,6 +31,7 @@ type Answer struct {
 	Parts      []Part    `json:"parts"`
 	Sources    []Source  `json:"sources"`
 	Prepare    *Proposal `json:"prepare,omitempty"`
+	Open       *Pointer  `json:"open,omitempty"`
 	Setup      *Setup    `json:"setup,omitempty"`
 	Structured bool      `json:"structured"`
 }
@@ -57,6 +58,7 @@ func CheckAnswerWithCatalog(text string, calls []Call, catalog Catalog) Answer {
 			Call string `json:"call"`
 		} `json:"cites"`
 		Prepare json.RawMessage `json:"prepare"`
+		Open    json.RawMessage `json:"open"`
 	}
 	body := jsonObject(text)
 	if body == "" || json.Unmarshal([]byte(body), &raw) != nil || len(raw.Parts) == 0 {
@@ -89,6 +91,9 @@ func CheckAnswerWithCatalog(text string, calls []Call, catalog Catalog) Answer {
 		a.Sources = append(a.Sources, Source{Call: call.ID, Label: call.Source, ReadAt: call.ReadAt})
 	}
 	a.Prepare = ValidateProposal(raw.Prepare, catalog)
+	if isNullJSON(raw.Prepare) {
+		a.Open = ValidatePointer(raw.Open, catalog)
+	}
 	if len(a.Parts) == 0 {
 		a.Parts = []Part{{T: ""}}
 	}

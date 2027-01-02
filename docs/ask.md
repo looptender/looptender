@@ -116,6 +116,35 @@ Ask's own routes and caps) are dropped before the answer is stored or returned.
 On Windows, Studio refuses these changes, so an answer there never carries a
 proposal.
 
+Each class of change Ask never prepares has a test that a request of that
+class is dropped: one that creates a conversation, loosens a permission, raises
+a cap or an effort, renews anything or resumes in any way but the one review of one loop, changes
+an account, a login or a hold, answers a prompt or an approval, starts or
+raises an away state, changes Ask itself, writes memory or rules, or extends
+reach and authority.
+
+### What happened to a prepared change
+
+When the person confirms or cancels the review of a prepared change, Studio's
+page tells Ask one word about it: `confirmed`, `cancelled`, `refused`,
+`changed` (the review no longer matched what is saved) or `uncertain`
+(Looptender did not answer). Ask keeps that word and the time with the answer,
+so the card still says it after the page is reloaded. No text is stored, only
+one of those five words. It is what the page reported, for the person's own
+history: the change itself is recorded where it always is, and nothing reads
+this word to decide anything. `confirmed` is not replaced by a later word.
+
+## A link to the right page
+
+An answer that prepares nothing may carry one pointer, `open`, that Studio
+shows as a link: a page (Overview, Work, Accounts, Routes, Memory, Skills,
+Schedules or Settings), optionally one of that page's sections, and on Work and
+Routes optionally one loop. The core accepts only names from its own list and a
+loop that exists and is not archived, and writes the link's words; Studio
+builds the address from the names. The model cannot supply an address, a title
+or a field of its own: anything else drops the pointer. Following the link
+changes nothing.
+
 ## Setting fallbacks by asking
 
 Say it in your own words, for example "if our active coordinators hit the

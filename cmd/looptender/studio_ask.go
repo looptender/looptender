@@ -320,6 +320,8 @@ type studioAskRequest struct {
 	Larger       string      `json:"larger"`
 	Ticked       []string    `json:"ticked"`
 	Config       *ask.Config `json:"config"`
+	Exchange     string      `json:"exchange"`
+	Outcome      string      `json:"outcome"`
 }
 
 func (a *studioAsk) servePost(w http.ResponseWriter, r *http.Request, h *panelHandler, rest, session string) {
@@ -394,6 +396,18 @@ func (a *studioAsk) servePost(w http.ResponseWriter, r *http.Request, h *panelHa
 			return
 		}
 		studioAskJSON(w, http.StatusOK, a.svc.Status())
+	case strings.HasSuffix(tail, "/outcome"):
+		ex, err := a.svc.RecordPrepared(strings.TrimSuffix(tail, "/outcome"), req.Exchange, req.Outcome)
+		switch {
+		case errors.Is(err, ask.ErrNoSuchThread):
+			studioAskError(w, http.StatusNotFound, "no such answer")
+		case errors.Is(err, ask.ErrPreparedOutcome), errors.Is(err, ask.ErrNothingPrepared):
+			studioAskError(w, http.StatusBadRequest, err.Error())
+		case err != nil:
+			studioAskError(w, http.StatusInternalServerError, "the outcome could not be saved")
+		default:
+			studioAskJSON(w, http.StatusOK, map[string]any{"exchange": ex.ID, "prepared": ex.Prepared})
+		}
 	case strings.HasSuffix(tail, "/stop"):
 		if err := a.svc.Stop(strings.TrimSuffix(tail, "/stop")); err != nil {
 			studioAskError(w, http.StatusConflict, err.Error())
