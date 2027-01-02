@@ -77,8 +77,9 @@ what agent sessions are doing.
    Then [open Studio in a tab](#studio-in-a-tab).
 
 [A chat in VS Code](sessionpipe.md#a-chat-in-vs-code) has the details: questions
-that wait for you, closing the chat's tab or VS Code (the loop then holds for
-you), and Codex.
+that wait for you, closing the chat's tab or VS Code (the loop then
+[waits](sessionpipe.md#a-closed-chat-waits) for that chat to be opened again),
+and Codex.
 
 <a id="hand-over-a-goal"></a>
 

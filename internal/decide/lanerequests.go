@@ -8,7 +8,7 @@ func StartRequestedLanes(d Decision, obs Observation, inWindow bool, now time.Ti
 	default:
 		return false
 	}
-	if obs.State != Idle && obs.State != Active {
+	if obs.Gone || obs.State != Idle && obs.State != Active {
 		return false
 	}
 	return inWindow && !obs.AwaitingInput && len(obs.AwaitingChildren) == 0 && !obs.ResetsAt.After(now)

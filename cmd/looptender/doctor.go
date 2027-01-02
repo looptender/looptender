@@ -371,7 +371,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 		}
 		if id == state.Primary && a.Sessionpipe != nil {
-			doctorSessionpipeSession(e.ctx, &r, "agent."+id+".session", cfg.Loop.StateDir, *a.Sessionpipe, ctlErr == nil && ctl.AwaitingUser)
+			doctorSessionpipeSession(e.ctx, &r, "agent."+id+".session", cfg.Loop.StateDir, *a.Sessionpipe)
 		}
 		if id == state.Primary && a.WakesObserved() {
 			doctorSessionpipeWake(&r, "agent."+id+".wake", cfg.Loop.StateDir, *a.Sessionpipe, time.Now(), cfg.Loop.Progress.MinWakeInterval.Duration)

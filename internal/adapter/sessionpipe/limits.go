@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	LimitsStateFile    = "sessionpipe-limits.json"
-	limitsStateVersion = 1
-	maxLimitWindows    = 8
-	maxResetAhead      = 35 * 24 * time.Hour
+	LimitsStateFile         = "sessionpipe-limits.json"
+	limitsStateVersion      = 1
+	limitsUnresolvedVersion = 2
+	maxLimitWindows         = 8
+	maxResetAhead           = 35 * 24 * time.Hour
 )
 
 var (
@@ -69,6 +70,7 @@ type limitWindow struct {
 }
 
 type limitsState struct {
+	ErrorSeq   *int64        `json:"errorSeq,omitempty"`
 	Version    int           `json:"version"`
 	Binding    string        `json:"binding"`
 	Offset     int64         `json:"offset"`
@@ -86,6 +88,7 @@ type limitsState struct {
 }
 
 func (s *limitsState) forget() {
+	s.ErrorSeq = nil
 	s.Offset, s.Size, s.PrefixLen = 0, 0, 0
 	s.FileID, s.Prefix, s.Skipping = "", "", false
 	s.HasSeq, s.LastSeq = false, 0
@@ -110,8 +113,10 @@ func (a *Adapter) loadLimits() limitsState {
 		return fresh
 	}
 	var s limitsState
-	if json.Unmarshal(b, &s) != nil || s.Version != limitsStateVersion || s.Binding != fresh.Binding || s.Offset < 0 ||
-		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || len(s.Windows) > maxLimitWindows || (s.ErrorClass != "" && !knownClass(s.ErrorClass)) {
+	if json.Unmarshal(b, &s) != nil || (s.Version != limitsStateVersion && s.Version != limitsUnresolvedVersion) ||
+		s.Binding != fresh.Binding || s.Offset < 0 ||
+		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || (s.ErrorSeq != nil && (!s.HasSeq || *s.ErrorSeq < 0 || *s.ErrorSeq > s.LastSeq || s.ErrorAt.IsZero() || s.ErrorClass == "")) ||
+		len(s.Windows) > maxLimitWindows || (s.ErrorClass != "" && !knownClass(s.ErrorClass)) {
 		return fresh
 	}
 	for _, w := range s.Windows {
@@ -123,7 +128,10 @@ func (a *Adapter) loadLimits() limitsState {
 }
 
 func (a *Adapter) saveLimits(s limitsState) error {
-	s.Version, s.Binding = limitsStateVersion, a.binding()
+	if s.Version != limitsUnresolvedVersion || s.ErrorSeq != nil || s.ErrorClass == "" {
+		s.Version = limitsStateVersion
+	}
+	s.Binding = a.binding()
 	if err := os.MkdirAll(a.dir, 0o700); err != nil {
 		return err
 	}
@@ -189,20 +197,23 @@ func (a *Adapter) applyLimits(line []byte, s *limitsState) error {
 	}
 	s.HasSeq, s.LastSeq = true, *e.Session.Seq
 	switch e.Type {
-	case "turn.started", "session.started", "session.ended", "session.forgotten":
+	case "turn.started":
+		s.ErrorSeq = nil
 		s.ErrorAt, s.ErrorClass = time.Time{}, ""
 	case "turn.ended":
+		s.ErrorSeq = nil
+		s.ErrorAt, s.ErrorClass = time.Time{}, ""
 		var d turnEndClass
 		if json.Unmarshal(e.Data, &d) != nil {
 			return nil
 		}
-		s.ErrorAt, s.ErrorClass = time.Time{}, ""
 		switch d.Reason {
 		case "stop":
 			s.TurnPassed = len(s.Windows) > 0
 		case "error":
 			if class := HarnessClass(a.harness, d.Error); class != decide.ErrUnknown {
 				s.ErrorAt, s.ErrorClass = at, string(class)
+				s.ErrorSeq = e.Session.Seq
 			}
 		}
 	case "limits.observed":
@@ -262,15 +273,25 @@ func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCa
 		return o
 	}
 	s, caughtUp, err := a.readLimits(keep)
-	if err != nil || !caughtUp {
+	if err != nil {
 		return o
 	}
-	if limit := s.endedAtLimit(); o.State == decide.Unknown && !limit.IsZero() && limit.Equal(events.LastTurnAt) {
-		if last := a.observationOf(events, eventsCaughtUp, false); last.State == decide.Error {
+	matches := caughtUp && events.failedTurn() && events.ErrorSeq != nil && s.ErrorSeq != nil && *events.ErrorSeq == *s.ErrorSeq
+	if matches && events.Phase == "working_failed" {
+		return withLimits(o, s, events, matches, a.now())
+	}
+	if matches && o.State == decide.Unknown && !s.endedAtLimit().IsZero() {
+		if last := a.observationOf(events, eventsCaughtUp, false); !last.AwaitingInput {
 			o = last
 		}
 	}
-	o = withLimits(o, s, events.LastTurnAt, a.now())
+	if events.failedTurn() && !o.Gone && o.State != decide.Unknown && !o.AwaitingInput {
+		o.State, o.ErrorClass, o.ErrorTurn = decide.Error, decide.ErrUnknown, events.TurnID
+	}
+	if !caughtUp {
+		return o
+	}
+	o = withLimits(o, s, events, matches, a.now())
 	if keep && o.State == decide.Error && o.ErrorClass == decide.ErrRateLimit && !o.IdleUsageLimit {
 		a.observedLimit = s.endedAtLimit()
 	}
@@ -301,9 +322,22 @@ func (a *Adapter) readLimits(keep bool) (limitsState, bool, error) {
 		s.forget()
 		cursor = readState{}
 	}
+	previousSeq := s.LastSeq
 	caughtUp, rerr := a.readLines(f, size, &cursor, func(line []byte, _ *readState) error { return a.applyLimits(line, &s) })
 	if rerr != nil {
 		return s, false, rerr
+	}
+	if caughtUp && s.Version == limitsStateVersion && s.ErrorClass != "" && s.ErrorSeq == nil {
+		var prior limitsState
+		replayed := a.replayTail(f, s.Offset, size, &readState{}, func(line []byte, _ *readState) error {
+			return a.applyLimits(line, &prior)
+		})
+		if replayed && prior.LastSeq == previousSeq && prior.ErrorClass == s.ErrorClass && prior.ErrorAt.Equal(s.ErrorAt) {
+			s.ErrorSeq = prior.ErrorSeq
+		}
+		if s.ErrorSeq == nil {
+			s.Version = limitsUnresolvedVersion
+		}
 	}
 	if !keep {
 		return s, caughtUp, nil
@@ -335,10 +369,16 @@ func (s limitsState) spent(now time.Time) (time.Time, decide.LimitWindow) {
 	return reset, window
 }
 
-func withLimits(o decide.Observation, s limitsState, lastTurnAt, now time.Time) decide.Observation {
+func withLimits(o decide.Observation, s limitsState, events readState, matches bool, now time.Time) decide.Observation {
+	class := decide.ErrorClass(s.ErrorClass)
 	switch {
-	case o.State == decide.Error && o.ErrorClass == decide.ErrUnknown && s.ErrorClass != "" && !s.ErrorAt.IsZero() && s.ErrorAt.Equal(lastTurnAt):
-		class := decide.ErrorClass(s.ErrorClass)
+	case matches && decide.Declined(class) && o.State != decide.Unknown:
+		o.State, o.ErrorClass, o.ErrorTurn = decide.Error, class, events.TurnID
+		if o.ErrorTurn == "" {
+			o.ErrorTurn = idToken(s.ErrorAt.UTC().Format(time.RFC3339Nano))
+		}
+		o.Evidence = evidence.Clean(evidence.Detail{Source: EvidenceSource, Category: string(class), Code: string(class)})
+	case matches && o.State == decide.Error && o.ErrorClass == decide.ErrUnknown:
 		o.ErrorClass = class
 		o.Evidence = evidence.Clean(evidence.Detail{Source: EvidenceSource, Category: string(class), Code: string(class)})
 		if class == decide.ErrRateLimit {
