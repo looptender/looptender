@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 )
 
@@ -18,6 +19,10 @@ func TestStartGoalWritesProgressBesideTheGoalOnlyWhenAsked(t *testing.T) {
 	}
 	f := newGoalFixture(t, "example-goal-beside")
 	beside := filepath.Join(f.project, "plan.progress.md")
+	gitBefore, err := state.Fingerprint([]string{f.project})
+	if err != nil {
+		t.Fatal(err)
+	}
 	code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project, progressBeside: true}, "yes\n")
 	if code != exitOK || !strings.Contains(out, beside+"\n  The same text, beside the goal file.") {
 		t.Fatalf("%d %s %s", code, out, errOut)
@@ -44,6 +49,26 @@ func TestStartGoalWritesProgressBesideTheGoalOnlyWhenAsked(t *testing.T) {
 	}
 	if after, _ := os.ReadDir(f.project); len(after) != len(before) {
 		t.Fatalf("the project holds %v, had %v", after, before)
+	}
+	if gitAfter, err := state.Fingerprint([]string{f.project}); err != nil || !state.SameProgress(gitBefore, gitAfter) {
+		t.Fatalf("the untracked progress file counts as a change in Git: %v\n%s\n%s", err, gitBefore, gitAfter)
+	}
+	moved := f.project + "-moved"
+	if err := os.Rename(f.project, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, f.project); err != nil {
+		t.Fatal(err)
+	}
+	refreshProgressFile(cfg, supervise.Result{State: "idle", Action: "none"}, nil, progressTestNow.Add(time.Minute))
+	if got, _ := os.ReadFile(filepath.Join(moved, "plan.progress.md")); !bytes.Equal(got, own) {
+		t.Fatalf("a refresh followed a link to the folder:\n%s", got)
+	}
+	if err := os.Remove(f.project); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(moved, f.project); err != nil {
+		t.Fatal(err)
 	}
 	if code, _, errOut := f.start(t, startGoalOptions{project: f.project, progressBeside: true}, ""); code != exitUsage || !strings.Contains(errOut, "chosen only when a loop is first set up") {
 		t.Fatalf("%d %s", code, errOut)

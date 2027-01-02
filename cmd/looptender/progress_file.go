@@ -305,7 +305,12 @@ func progressBesidePath(goal string) string {
 }
 
 func progressBesideOurs(rec *progressRecord) bool {
-	return rec != nil && rec.Beside != "" && rec.GoalFile != "" && rec.Beside == progressBesidePath(rec.GoalFile)
+	if rec == nil || rec.Beside == "" || rec.GoalFile == "" || rec.Beside != progressBesidePath(rec.GoalFile) {
+		return false
+	}
+	folder := filepath.Dir(rec.Beside)
+	real, err := filepath.EvalSymlinks(folder)
+	return err == nil && real == folder
 }
 
 func progressBesideStarted(loop string) func([]byte) bool {
