@@ -139,6 +139,17 @@ Every surface confirms the same offer with the same id, and the first valid conf
 
 **A review lasts 60 minutes** in Telegram and Studio, longer than Studio's usual time because the person may be away from the computer and confirming a stale review is refused anyway. A terminal review lasts while the command waits.
 
+### The terminal review, as built
+
+`looptender goals review` shows the next waiting goal in a terminal and starts its loop on a typed `yes`. No source is built yet, so today it always answers that no goal is waiting; it is checked with fixtures only.
+
+- It is refused from a BB thread or a supervised session, when its output is not a terminal, and when the terminal cannot throw away what was typed before the question (cooperative checks).
+- The review lists the permissions first, then where the goal came from, the goal (whole, or its length with `goal` to read all of it), the project, the route and the limits. `show` prints the first message. Any answer but `yes` declines the goal.
+- On `yes` the loop is set up with the standard preset. The confirmed text is stored in the loop's state folder with its digest, [as every goal text is](../goals.md#the-goal-in-the-persons-own-words), and the first message the loop saved must match the one shown, word for word, or nothing starts. The preview is put together in a scratch folder, so it needs nothing in the state folder before the `yes`.
+- A start takes a place in the device's record of coordinator launches, the one Studio uses, with the same lock and the same format: one launch at a time and six in 24 hours, counted across Studio, `start --goal` and this command. The command checks before it shows a review, and a refusal there leaves the goal waiting and uses none of its reviews. It checks again after the `yes`, before anything is written; a refusal then returns the goal to waiting, and that review is counted. The launch lock is not held while a person reads, so a review never blocks a launch from Studio.
+- A start that ends without a clear result is recorded as unknown in both records, counts against the six, holds the loop for a person and is never retried.
+- Studio's own launch review does not take an offered goal yet. It builds its loop without `goal_text_file`, so a goal is confirmed there only once that review can show the same first message.
+
 ### Caps
 
 | Cap | Proposed value | Why |

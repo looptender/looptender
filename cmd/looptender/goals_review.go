@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/goalinbox"
 	"github.com/looptender/looptender/internal/goaltext"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -410,6 +411,10 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 		fmt.Fprintln(e.stdout, "No goal is waiting for a review.")
 		return exitOK
 	}
+	if why := terminalCoordinatorLaunchRefusal(); why != "" {
+		e.errf("goals review: %s. Nothing changed, and the goal still waits for a review", why)
+		return exitFailed
+	}
 	project := r.facts.ProjectDir
 	name := o.name
 	if name == "" {
@@ -436,6 +441,7 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 	cfgPath := filepath.Join(loopDir, config.FileName)
 	args := []string{"--non-interactive", "--json", "--name", name, "--project", project, "--agent", agent, "--agent-permissions", initPermissionsEdit}
 	shown, digest := "", ""
+	var slot *coordinatorLaunchSlot
 	review := func(plan initOptions, cfg *config.Config, files map[string][]byte) error {
 		spec := setupGoalSpec(plan)
 		if spec == nil {
@@ -464,7 +470,18 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 		if err := r.ask(p, sr, goalinbox.View(goal, r.entry.Removed)); err != nil {
 			return err
 		}
-		return r.confirm(digest)
+		taken, why := terminalCoordinatorLaunch()
+		if why != "" {
+			r.leave(goalinbox.ReviewChanged)
+			fmt.Fprintf(e.stdout, "Not started: %s. Nothing was written and nothing started; the goal still waits for a review.\n", why)
+			return errInitReviewDeclined
+		}
+		if err := r.confirm(digest); err != nil {
+			taken.Release()
+			return err
+		}
+		slot = taken
+		return slot.begin(terminalCoordinatorLaunchEntry(name, plan.project, state.Primary, cfg.Loop.Agent.Account, digest))
 	}
 	var out bytes.Buffer
 	code := setupLoopPreset(env{e.ctx, &out, &startGoalErrors{e.stderr, cfgPath}}, args, strings.NewReader(""), lookPath, nil, review, func(plan *initOptions) { plan.goalText = goal })
@@ -476,11 +493,13 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 		return code
 	}
 	if code != exitOK {
+		_ = slot.end(coordinatorLaunchFailed, "the loop was not set up")
 		r.finish(goalinbox.LaunchFailed, "", "")
 		e.errf("goals review: the loop was not set up, so nothing was started. This goal is not offered again unless it changes")
 		return code
 	}
 	fail := func(format string, a ...any) int {
+		_ = slot.end(coordinatorLaunchFailed, "the loop was set up but not started")
 		r.finish(goalinbox.LaunchFailed, "", "")
 		e.errf("goals review: "+format+" The agent was not started, and this goal is not offered again unless it changes", a...)
 		return exitFailed
@@ -507,10 +526,12 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 		_, _ = control.Update(cfg.Loop.StateDir, func(f *control.File) {
 			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, "the start of this loop from an offered goal ended with an unknown outcome; it is never retried", nil
 		})
+		_ = slot.end(coordinatorLaunchUncertain, terminalLaunchNotConfirmed)
 		r.finish(goalinbox.LaunchUnknown, name, cfg.Loop.StateDir)
 		e.errf("goals review: the start of loop %s ended without a clear result. The loop is held for you and the start is never retried. To see its state, run: looptender status -c %s", name, shellQuote(cfg.Path()))
 		return code
 	}
+	_ = slot.end(coordinatorLaunchDone, "")
 	r.finish(goalinbox.LaunchStarted, name, cfg.Loop.StateDir)
 	fmt.Fprintf(e.stdout, "To see how it is doing, run:\n  looptender status -c %s\n", shellQuote(cfg.Path()))
 	fmt.Fprintln(e.stdout, "You can close this terminal. The supervisor does not restart after this computer restarts: run looptender start -c with the path above then.")

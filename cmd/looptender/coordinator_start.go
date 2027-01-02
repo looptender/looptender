@@ -64,7 +64,7 @@ func latestCoordinatorLaunch(dir, loop, stateDir string) (entry *coordinatorLaun
 		return nil, false
 	}
 	for i := len(rec.Entries) - 1; i >= 0; i-- {
-		if rec.Entries[i].Loop == loop {
+		if rec.Entries[i].Loop == loop && rec.Entries[i].Via != coordinatorLaunchViaTerminal {
 			return &rec.Entries[i], i == len(rec.Entries)-1
 		}
 	}

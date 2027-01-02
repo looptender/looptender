@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/goaltext"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -140,6 +141,11 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 		if spec == nil {
 			return errors.New("setup planned no goal record")
 		}
+		if first, err := startOpensFirstSession(cfg); first || err != nil {
+			if why := terminalCoordinatorLaunchRefusal(); why != "" {
+				return fmt.Errorf("%s. Nothing was written and nothing started", why)
+			}
+		}
 		preview, err := startGoalPreview(e, plan, cfg, string(files["prompt.md"]), *spec, "")
 		if err != nil {
 			return err
@@ -180,7 +186,7 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 	if progressErr != nil {
 		e.errf("start --goal: no progress file is written for this loop: %v. The loop starts without it; looptender status -c %s shows how it is doing", progressErr, shellQuote(cfgPath))
 	}
-	return startGoalLoop(e, o, name, cfg, progress)
+	return startGoalLoop(e, o, name, project, cfg, progress)
 }
 
 func startGoalPreview(e env, plan initOptions, cfg *config.Config, rawPrompt string, spec control.GoalSpec, goalText string) (string, error) {
@@ -216,12 +222,25 @@ func startGoalWithID(shown, id string) string {
 	return strings.Replace(shown, "\"id\": \""+startGoalIDPlaceholder+"\"", "\"id\": \""+id+"\"", 1)
 }
 
-func startGoalLoop(e env, o startGoalOptions, name string, cfg *config.Config, progress string) int {
+func startGoalLoop(e env, o startGoalOptions, name, project string, cfg *config.Config, progress string) int {
 	cfgPath := cfg.Path()
 	if daemonLockHeld(cfg.Loop.StateDir) {
 		fmt.Fprintf(e.stdout, "Loop %s is already running, so there is nothing to start.\n", name)
 		startGoalSaysProgress(e, progress, cfgPath)
 		return exitOK
+	}
+	var slot *coordinatorLaunchSlot
+	if first, err := startOpensFirstSession(cfg); first || err != nil {
+		var why string
+		if slot, why = terminalCoordinatorLaunch(); why != "" {
+			e.errf("start --goal: loop %s is set up but was not started: %s. Run the same command again later", name, why)
+			return exitFailed
+		}
+		if err := slot.begin(terminalCoordinatorLaunchEntry(name, project, state.Primary, cfg.Loop.Agent.Account, "")); err != nil {
+			slot.Release()
+			e.errf("start --goal: loop %s is set up but was not started: the launch could not be recorded (%v). Run the same command again later", name, err)
+			return exitFailed
+		}
 	}
 	remakeProgressFile(cfg, time.Now())
 	fmt.Fprintf(e.stdout, "Loop %s is set up. Starting it.\n", name)
@@ -229,9 +248,17 @@ func startGoalLoop(e env, o startGoalOptions, name string, cfg *config.Config, p
 	plain := e
 	plain.stderr = &startGoalErrors{e.stderr, cfgPath}
 	if o.foreground {
-		return startResolved(plainChecks(plain), cfgPath, false, false, nil)
+		plain.ctx = withStartAcknowledged(plain.ctx, func() { _ = slot.end(coordinatorLaunchDone, "") })
+		code := startResolved(plainChecks(plain), cfgPath, false, false, nil)
+		_ = slot.end(coordinatorLaunchUncertain, terminalLaunchNotConfirmed)
+		return code
 	}
 	code := startResolved(plain, cfgPath, true, false, nil)
+	if code != exitOK {
+		_ = slot.end(coordinatorLaunchUncertain, terminalLaunchNotConfirmed)
+	} else {
+		_ = slot.end(coordinatorLaunchDone, "")
+	}
 	if code != exitOK {
 		e.errf("start --goal: the loop is set up but was not started. After fixing what is reported above, run the same command again")
 		return code
@@ -303,12 +330,12 @@ func startGoalAgain(e env, o startGoalOptions, goal string, goalBytes int64, pro
 	}
 	progress, rec := progressFileOf(cfg)
 	if daemonLockHeld(cfg.Loop.StateDir) {
-		return startGoalLoop(e, o, name, cfg, progress)
+		return startGoalLoop(e, o, name, project, cfg, progress)
 	}
 	first, ferr := startOpensFirstSession(cfg)
 	if !first && ferr == nil {
 		fmt.Fprintf(e.stdout, "Loop %s is already set up for this goal file, and its agent has a session, so there is nothing to review.\n", name)
-		return startGoalLoop(e, o, name, cfg, progress)
+		return startGoalLoop(e, o, name, project, cfg, progress)
 	}
 	p, ok := startGoalReviewer(e, input)
 	if !ok {
@@ -338,7 +365,7 @@ func startGoalAgain(e env, o startGoalOptions, goal string, goalBytes int64, pro
 		return exitFailed
 	}
 	markFirstMessageDiffered(cfg, false)
-	return startGoalLoop(e, o, name, cfg, progress)
+	return startGoalLoop(e, o, name, project, cfg, progress)
 }
 
 func envNames(env map[string]string) string {
