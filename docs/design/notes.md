@@ -15,13 +15,20 @@ define the Telegram start; it lists what Notes needs from the core.
 
 The target, as the owner chose it:
 
-1. A person writes a note, a title and a checklist of steps, in the one Notes folder they chose at setup (for
-   example "Looptender"), on any device. Notes syncs it to the Mac.
+1. A person writes a note in ordinary words, in the one Notes folder they chose at setup (for example
+   "Looptender"), on any device, and ends it with the ready phrase on a line of its own. Notes syncs it to
+   the Mac.
 2. Looptender on the Mac notices the new note and sends the start review to the person's paired Telegram:
    project, route, limits and the first lines of the goal.
 3. The person taps **Start**. A headless agent works; Looptender wakes it between steps.
-4. The checklist in that same note ticks itself, and Notes syncs that back to every device.
-5. At a usage limit, or when a person is needed, one plain line appears at the end of the note.
+4. Progress appears in that same note as plain lines Looptender adds at the end, and Notes syncs that back
+   to every device.
+5. At a usage limit, or when a person is needed, one plain line says so.
+
+Decided by the owner on 2027-01-02: a goal is ordinary text. Numbers, lists and checklists are never
+required and Looptender never offers them; what Looptender adds is plain lines. A numbered list, a
+checklist, a link or an image are the "what if the person uses them anyway" cases: they must survive, and a
+checklist the person did write may be ticked if that proves safe, as an extra.
 
 Acts for each goal after the note is written: **one**, the tap. Acts once, to set it up: **four to six** (see
 "Setting up, once"). Both counts are as designed and **unverified** until the tries have run.
@@ -47,7 +54,7 @@ Seen, through AppleScript, on one Mac with macOS 26.4:
 What this means: **AppleScript is fit for reading and unfit for writing into a person's note.** Its only
 write replaces the whole body through the same conversion that turned a numbered list into bullets and
 dropped a link's target. A person's own formatting would be damaged by any such write, and a numbered list
-is exactly what writing steps as "1. 2. 3." produces, because Notes turns those into an automatic list.
+is what typing "1. 2. 3." produces, because Notes turns those into an automatic list.
 That a list made by a person in Notes is damaged in the same way on write-back is the expected consequence,
 not yet seen directly: the try wrote its lists in as HTML. Adding a line or a mark by rewriting the body is
 therefore dropped from the design, including the ☐ to ☑ fallback.
@@ -99,14 +106,13 @@ Two fallbacks were weighed:
 
 1. The Share menu item runs Looptender with the one note the person shared. It is refused from a BB thread or
    a supervised session, as `start` is (a cooperative check).
-2. Looptender reads that note's text once and parses it: the first line is the title, every other non-empty
-   line is a step. It refuses a note with no steps, more than 40 steps, two steps with the same text, a locked
-   note or a shared note.
+2. Looptender reads that note's text once. The goal is the whole text, without the ready phrase; the first
+   line is its title. It refuses an empty note, one over the size cap, a locked note or a shared note.
 3. It prepares the coordinator review a person already confirms today in their own local Studio session, with
    the goal filled in and the last project preselected. The start is the existing fifth case, with its caps
    and its hold on an unknown outcome. Nothing is loosened.
-4. On confirmation it records, in the loop's own files, the note's id, the title and the steps as read. The
-   note is never read again: steps added or reworded later are not part of the goal.
+4. On confirmation it records, in the loop's own files, the note's id and the goal as read. The note is
+   never read again: what is added or reworded later is not part of the goal.
 
 ## Starting from the folder (the target; design only)
 
@@ -164,7 +170,7 @@ From the Mac's Share menu the phrase is not needed; if it is there it is left ou
 The phrase is in the note, so finding it means reading the note. When a listed note's modification date has
 changed, and it is neither locked nor shared, Looptender reads its **plain text**, at most once per change,
 to look at the last line. If the note is not ready it keeps nothing of the text, only the note's id, its
-modification date and the fact that it was looked at. If it is ready it keeps the title and the steps, in
+modification date and the fact that it was looked at. If it is ready it keeps the goal as read, in
 its own files, until the review is tapped or expires; then they are deleted.
 
 Reading the last line prepares a review and never starts anything: nothing is sent to an agent, no session
@@ -200,10 +206,10 @@ A note in that folder puts text in front of an agent that can edit a project, so
   before its text; if either is set the text is not read and the note is not offered.
 - **Another person on the same Apple account** cannot be told apart from the owner by anything Notes
   reports. The guard is the review: only the paired Telegram account can confirm, and it sees the goal first.
-- **Size is capped**: 64 KB, 40 steps, 300 characters a line. A larger note is not offered; the person is
+- **Size is capped** at 64 KB. A larger note is not offered; the person is
   told once.
 - **The person can read all of it before the tap.** A short goal is shown whole in the review. A longer one
-  shows its first lines, its length ("12 steps, 2,340 characters") and a button that sends the rest; Start
+  shows its first lines, its length ("2,340 characters") and a button that sends the rest; Start
   is there in both cases. Goal text is sent as plain text, never as markup.
 - **Nothing beyond the standard preset** can be granted from a note or a chat.
 
@@ -218,7 +224,7 @@ The confirmation is the core's, defined once in `docs/design/goal-inbox.md`. Not
 2. A button that carries only an opaque, random, single-use id.
 3. A way for the source to declare an offer void (the note changed), with the chat told why.
 4. Expiry of an untapped review, one open review per device, and a cap on reviews per day; and a signal back
-   to the source when an offer expires, so the kept title and steps are deleted.
+   to the source when an offer expires, so the kept goal is deleted.
 5. The whole goal readable before the tap, as above.
 6. The start through the same path and caps as a confirmed Studio review, standard preset only, refused
    while a stop or a pause stands, with an unknown outcome holding the loop and never retried.
@@ -280,28 +286,45 @@ a note of Looptender's own, which needs no Shortcut (see "If no write into the p
 
 ## How progress reaches the note
 
-- The first message to the agent lists the steps by number and asks it to record finished steps in
-  `.looptender/note-progress.json` in the project, as `{"version":1,"done":[1,2]}`. Numbers only. Looptender
-  accepts nothing else from that file, and writes nothing to the note while the file is invalid.
-- After each check, Looptender compares that file with its own record of what it already ticked, and ticks
-  the new steps. A tick is repeated until it succeeds; it changes nothing when the step is already ticked.
-- It adds one fixed line at the end when the loop's structured records change: a usage limit and its reset
-  time, a hold for a person, a pause, a stop, finished, and "working again" after one of those. The text is
-  Looptender's own; a hold's note and any transcript text never reach the note. A line whose outcome is
-  unknown is not written again. At most 20 lines per loop.
+- What Looptender adds is plain lines at the end of the note, nothing else: a first line when the loop
+  starts ("Looptender: started on Example-Mac."), and one line when the loop's structured records change: a
+  usage limit and its reset time, a hold for a person, a pause, a stop, and "working again" after one of
+  those. The text is Looptender's own; a hold's note and any transcript text never reach the note. A line
+  whose outcome is unknown is not written again. At most 20 lines per loop.
+- **Progress through the goal.** When the goal has several lines, the first message to the agent numbers
+  them, for the agent only, and asks it to record the finished ones in `.looptender/note-progress.json` in
+  the project, as `{"version":1,"done":[1,2]}`. Numbers only; Looptender accepts nothing else from that file
+  and writes nothing while it is invalid. The note then gets a plain line such as "Looptender: the agent
+  reports 2 of 5 parts done." The numbers never appear as a list in the note, and the person's words are not
+  repeated back.
+- **A line claims only what is known.** "The agent reports" is part of every progress line, and the last one
+  reads "Looptender: the agent reports everything done.", not "finished". Looptender has verified nothing.
+- **If the person wrote a checklist anyway**, its boxes may be ticked from the same file, as an extra, only
+  if the tries show a tick is safe. A tick is repeated until it succeeds and changes nothing when the box is
+  already ticked. Tying a tick to a recorded commit was considered and is not the rule, because a part such
+  as "check the links" has no commit; the commit may be kept in Looptender's own records.
 - Only the note the loop was started from is written. The agent gets no access to Notes.
-- **A tick claims only what is known.** It means "the agent reported this step done", not "verified". The
-  note says so once, in the first line Looptender adds: "Looptender: started on Example-Mac. A tick means
-  the agent reported that step done." The last line reads "Looptender: the agent reports every step done.",
-  not "finished". No mark is added to each step.
-- Tying a tick to a recorded commit was considered: the agent names a commit with each step, and Looptender
-  ticks only when that commit exists in the project. It is not recommended as the rule, because a step such
-  as "check the links" has no commit and would never tick. The commit may be recorded beside the step
-  number in Looptender's own records, for a person who wants to look, without changing what a tick means.
-- Looptender never deletes or rewrites the person's text. It never writes a note's whole body when that note
-  is a person's: the try showed that doing so damages formatting. If the Shortcuts actions turn out not to
-  be safe either, progress goes to a note of Looptender's own (see "If no write into the person's note is
-  safe").
+- Looptender never deletes or rewrites the person's text. Which way of adding a line is safe is the open
+  question of the next section.
+
+## Routes for writing into the note
+
+Seen means observed in a real try on one Mac with macOS 26.4. Round 3 of the tries, prepared and not yet
+run, measures every "untested" cell below, with plain writing as the main case and a hand-made numbered
+list, checklist, link and image as the extra cases.
+
+| Route | Proven (seen) | Inferred | Untested |
+| --- | --- | --- | --- |
+| **AppleScript: rewrite the body with a line added** | It adds the line. Formatting written in as HTML is converted on the way in: a numbered list became bullets, a marked checklist a bullet, a link lost its target, headings became bold text. An unchanged write-back changed the HTML once, then was stable; the plain text did not change. | A numbered list, a checklist or a link the person made in Notes is damaged the same way. Plain paragraphs come through. | Whether plain paragraphs, a bold word and a heading made in Notes survive; whether a pasted image survives; what is lost when a person types during the write. |
+| **Shortcut: "Append to Note"** | Nothing yet. | It adds at the end without touching the rest, because it does not rewrite the body. | Everything: whether generated, signed Shortcut files import; whether the rest of the note is unchanged; typing during a write; whether one Shortcut can be pointed at a note at run time; whether it runs from a background process; how long a run takes. |
+| **Typing into the Notes window** (show the note, go to the end, paste) | Nothing yet. | Formatting survives, since it is what a person does. | Whether it works at all; the prompts. Known limits whatever the result: Notes must be in front, the screen unlocked, the person's clipboard and keyboard are taken for a moment. A fallback at most. |
+| **A note of Looptender's own, beside the person's** | A program can create a note and rewrite it freely; plain lines and ☐ ☑ marks survive. | Safe, because no person formats or types in it. | Nothing that blocks it. Its cost is that progress is not in the note the person wrote. |
+
+Which kinds of note a plain AppleScript append is safe for is not known yet. From what was seen, it is
+**not** safe for a note holding a numbered list, a checklist or a link. Whether it is safe for a note of
+plain paragraphs, which is now the main case, and for one holding an image, is what round 3 measures. If
+plain writing survives and typing during the write loses nothing, AppleScript alone may serve the main
+case with no Shortcut at all, and the other routes matter only for notes with lists, links or images.
 
 ## Limits
 
@@ -334,12 +357,12 @@ Not applied. The owner decides this text.
 
 **Writing into the note.** After the exceptions in the first Engineering rule:
 
-> For a loop a person started from a note, Looptender may write into that one note, and no other: it ticks the
-> steps the note had at the start and adds its own fixed status lines at the end, and nothing else. What it
-> writes comes only from its structured records (the loop's controls, a limit's reset time) and from a file of
-> step numbers the agent keeps in the project, never from transcript text or from the note; it never deletes
-> or rewrites a person's text, a line whose outcome is unknown is not written again, and the agent gets no
-> access to Notes.
+> For a loop a person started from a note, Looptender may write into that one note, and no other: it adds
+> its own plain lines at the end and may tick a checklist the note had at the start, and nothing else. What
+> it writes comes only from its structured records (the loop's controls, a limit's reset time) and from a
+> file of numbers the agent keeps in the project, never from transcript text or from the note; it never
+> deletes or rewrites a person's text, a line whose outcome is unknown is not written again, and the agent
+> gets no access to Notes.
 
 **The folder.** After the sentences above, in the fifth case:
 
@@ -347,8 +370,8 @@ Not applied. The owner decides this text.
 > leaves the watch on, read whether that folder is shared and the id and the creation and modification dates
 > of the notes directly in it, and nothing of any other folder. Of a note there that is new or has changed,
 > and is neither locked nor shared, it reads the text, once per change, to see whether its last line is the
-> ready phrase and to offer the note as a goal; a note that is not ready is not kept, and the title and steps
-> of one that is are kept only until that offer is answered or expires. Reading a note starts nothing: only a
+> ready phrase and to offer the note as a goal; a note that is not ready is not kept, and the goal
+> of one that is ready is kept only until that offer is answered or expires. Reading a note starts nothing: only a
 > person's confirmation starts a loop. A shared folder is not watched, a shared or locked note is not read,
 > and only one device watches a folder, by a person's choice.
 
@@ -367,8 +390,9 @@ Real: parsing, the once-only read, the record of what was written, the fixed lin
 agent's session. Stand-in: the note (a text file), the agent, the account, the review (a typed "yes" in a
 terminal in place of Studio) and the Share menu. The Apple Notes writer replaces the stand-in behind the
 same interface once the tries have run.
-The trial's status lines still read as first written ("Looptender: finished."); the honest wording above
-is not in the code yet.
+The trial predates the owner's decision that a goal is ordinary text: its code still reads a title and
+steps, ticks steps in the stand-in note and writes "Looptender: finished.". It is kept as the stand-in for
+the progress file and the write plan, not as the final shape.
 
 Run so far: the package and command tests; and, with the built binary in an isolated HOME, a scratch loop
 whose checks wake a stand-in agent that records finished steps. `notes link` is refused from an agent's
