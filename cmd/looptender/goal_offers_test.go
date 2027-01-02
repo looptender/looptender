@@ -17,6 +17,15 @@ const fictionalOfferedGoal = "Add a fictional-offered greeting page.\nIt greets 
 
 var goalOfferOn = goalOfferSettings{SourceOn: true, ProjectEnabled: true}
 
+func goalOffersTestDir(t *testing.T) string {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(base, "goal-offers")
+}
+
 func goalOffersAt(t *testing.T, dir string, at time.Time) *goalOffersHold {
 	t.Helper()
 	h, err := acquireGoalOffers(dir, at)
@@ -46,7 +55,7 @@ func fixedReviewDigest(goalOfferEntry) (string, error) { return "fictional-revie
 var goalTerminalFacts = goalConfirmFacts{Surface: goalinbox.SurfaceTerminal, SourceOn: true, ProjectEnabled: true, Standing: goalinbox.Stands, ReviewDigest: "fictional-review-digest"}
 
 func TestGoalOfferIsStoredOnceAndAChangedTextReplacesIt(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "goal-offers")
+	dir := goalOffersTestDir(t)
 	h := goalOffersAt(t, dir, goalOfferT0)
 	e, a, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), "fictional-reference", goalOfferOn)
 	if err != nil || a.Refusal != goalinbox.Accepted || e.State != goalinbox.Offered || e.Readiness != goalinbox.ReadyPhrase {
@@ -77,7 +86,7 @@ func TestGoalOfferIsStoredOnceAndAChangedTextReplacesIt(t *testing.T) {
 }
 
 func TestGoalOfferRefusalsAreRecordedWithoutText(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "goal-offers")
+	dir := goalOffersTestDir(t)
 	h := goalOffersAt(t, dir, goalOfferT0)
 	for name, c := range map[string]struct {
 		offer goalinbox.Offer
@@ -107,7 +116,7 @@ func TestGoalOfferRefusalsAreRecordedWithoutText(t *testing.T) {
 }
 
 func TestOneGoalReviewIsOpenAndItsIDIsUsedOnce(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "goal-offers")
+	dir := goalOffersTestDir(t)
 	h := goalOffersAt(t, dir, goalOfferT0)
 	for _, id := range []string{"one.md", "two.md"} {
 		if _, a, err := h.offer(fictionalOffer(id, fictionalOfferedGoal), "", goalOfferOn); err != nil || a.Refusal != goalinbox.Accepted {
@@ -181,8 +190,8 @@ func TestOneGoalReviewIsOpenAndItsIDIsUsedOnce(t *testing.T) {
 	}
 }
 
-func TestAConfirmedGoalWithNoOutcomeIsUnknownAndNeverOfferedAgain(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "goal-offers")
+func TestAGoalOfferConfirmedWithNoOutcomeIsUnknownAndNeverOfferedAgain(t *testing.T) {
+	dir := goalOffersTestDir(t)
 	h, err := acquireGoalOffers(dir, goalOfferT0)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +224,7 @@ func TestAConfirmedGoalWithNoOutcomeIsUnknownAndNeverOfferedAgain(t *testing.T) 
 }
 
 func TestAGoalReviewExpiresAndItsTextIsRemoved(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "goal-offers")
+	dir := goalOffersTestDir(t)
 	h, err := acquireGoalOffers(dir, goalOfferT0)
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +255,7 @@ func TestAGoalReviewExpiresAndItsTextIsRemoved(t *testing.T) {
 }
 
 func TestGoalReviewCapsPerGoalAndPerDay(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "goal-offers")
+	dir := goalOffersTestDir(t)
 	h := goalOffersAt(t, dir, goalOfferT0)
 	for i := 0; i < goalinbox.ReviewsPerGoalWithPhrase; i++ {
 		if _, a, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), "", goalOfferOn); err != nil || a.Refusal != goalinbox.Accepted {
@@ -286,7 +295,7 @@ func TestGoalReviewCapsPerGoalAndPerDay(t *testing.T) {
 }
 
 func TestGoalOffersRecordOfAnotherVersionIsRefused(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "goal-offers")
+	dir := goalOffersTestDir(t)
 	if h, err := acquireGoalOffers(dir, goalOfferT0); err != nil {
 		t.Fatal(err)
 	} else {
