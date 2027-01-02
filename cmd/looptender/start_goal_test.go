@@ -880,7 +880,7 @@ func TestStartGoalAgainSaysWhenTheLoopAlreadyRuns(t *testing.T) {
 func TestStartGoalAgainRecoversASetupThatDidNotStart(t *testing.T) {
 	f := newGoalFixture(t, "example-goal-stopped")
 	startDetached = func(env, string, string, bool) int { return exitFailed }
-	if code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n"); code != exitFailed || !strings.Contains(errOut, "set up but was not started") {
+	if code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n"); code != exitFailed || !strings.Contains(errOut, "ended without a clear result. The loop is held for you") {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
 	cfg, err := config.Load(f.cfgPath)
@@ -922,7 +922,8 @@ func TestStartGoalAgainRecoversASetupThatDidNotStart(t *testing.T) {
 		edit func(*control.File)
 		want string
 	}{
-		{"running", func(c *control.File) { c.Enabled = true }, "Status: RUNNING."},
+		{"held after the unclear start", func(c *control.File) { c.Enabled = true }, "Status: WAITING FOR YOU."},
+		{"running", func(c *control.File) { c.AwaitingUser, c.Note = false, "" }, "Status: RUNNING."},
 		{"paused", func(c *control.File) { c.Paused = true }, "Status: PAUSED."},
 		{"complete", func(c *control.File) { c.Paused, c.Completed = false, true }, "Status: DONE."},
 	} {

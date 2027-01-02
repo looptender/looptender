@@ -97,7 +97,7 @@ func TestGoalReviewOfAnOfferedGoalStartsALoopThatCarriesItsText(t *testing.T) {
 		t.Fatalf("%d, %d starts\n%s\n%s", code, *f.starts, errOut, out)
 	}
 	for _, want := range []string{"Review: start loop " + f.name + " from an offered goal", "PERMISSIONS THE AGENT GETS", "From: file, plan.txt, saved 3 hours ago, on example-device",
-		"2 lines, ", "It is shown whole at the end of the first message below", "First message, exactly as the agent receives it; the goal is its last part", fictionalCleanGoal + "\n----- end -----", "Project\n  " + f.project, "----- first message -----", "Expires in 60 minutes", "Loop " + f.name + " is set up. Starting it."} {
+		"2 lines, ", "It is shown whole in the first message below", "First message, exactly as the agent receives it; the goal is its last part", fictionalCleanGoal + "\n----- end -----", "Project\n  " + f.project, "----- first message -----", "Expires in 60 minutes", "Loop " + f.name + " is set up. Starting it."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q\n%s", want, out)
 		}
