@@ -1,0 +1,1 @@
+- `looptender project name set` now refuses a folder whose path is not valid UTF-8, instead of reporting success for a name it could never find again.

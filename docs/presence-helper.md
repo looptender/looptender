@@ -1,6 +1,6 @@
 # Presence helper (Touch ID or password) for local claim grants
 
-macOS only. The helper is in the v0.5.0 source, but the v0.5.0 archives include no helper and name none, so [an archive build refuses every grant](releases/v0.5.0.md). Granting a [local claim](operations.md#local-claim-enrollment-unreleased-macos-and-linux) (enroll, advance, re-enroll), which is done only in the dock or local Studio (`api/v2/approvals`), needs the operating system's device-owner check: Touch ID where the Mac has it, the account password otherwise. `looptender-presence` is the small native program that asks it. Withdraw, reject, pause and stop never ask it.
+macOS only. The helper is in the v0.5.0 source, but the v0.5.0 archives include no helper and name none, so [an archive build refuses every grant](releases/v0.5.0.md). Granting a [local claim](operations.md#local-claim-enrollment-unreleased-macos-and-linux) (enroll, advance, re-enroll), which is done only in the dock or local Studio (`api/v2/approvals`), needs the operating system's device-owner check: Touch ID where the Mac has it, the account password otherwise. `looptender-presence` is the small native program that asks it. Withdraw, reject, pause and stop never ask it. Three other features ask the same helper: [pairing a phone](studio-remote.md#pair-a-phone), [away mode](away-mode.md) (to start at Extended, or when no notice could reach the person) and `looptender cloud`, before it connects, turns sending on or sends more about your loops ([protocol](cloud-protocol.md)). This page covers claim grants.
 
 ## What a grant needs
 
@@ -56,7 +56,7 @@ The helper is signed with the **hardened runtime** (`--options runtime,kill,hard
 | **Wedge** a grant: a binary the kernel refuses during exec can leave the start waiting | The start is bounded by the two-minute deadline and refuses. A wedge only blocks the grant; it never confirms. |
 
 **What this does not establish.**
-- **Direct file writes.** A same-user process can still write the loop's `control.json` directly. The [enrollment docs](operations.md#local-claim-enrollment-unreleased-macos-and-linux) already say so. The same holds for [remote Studio](studio-remote.md#pair-a-phone): pairing a phone asks the helper, but the paired-device list it writes is not sealed, so a passkey added to that file directly is trusted. The helper guards looptender's grant and pairing paths, not the file system.
+- **Direct file writes.** A same-user process can still write the loop's `control.json` directly. The [enrollment docs](operations.md#local-claim-enrollment-unreleased-macos-and-linux) already say so. The same holds for [remote Studio](studio-remote.md#pair-a-phone): pairing a phone asks the helper, but the paired-device list it writes is not sealed, so a passkey added to that file directly is trusted. The helper guards the steps that ask it (grants, pairing, away mode and cloud), not the file system.
 - **Debugging looptender itself.** looptender is not built with the hardened runtime. A same-user process allowed to debug it (Developer Mode, or root) could alter it, and could equally write `control.json`.
 - **What the prompt says.** A person who confirms a prompt they did not read approves it.
 - **Trust in the pin.** The pin is only as trustworthy as the looptender binary that carries it.

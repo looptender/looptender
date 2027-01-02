@@ -257,7 +257,11 @@ func evaluate(s Snapshot) Report {
 		}
 		latest[v.Author.Login] = v
 	}
-	for _, v := range latest {
+	for _, n := range p.Reviews.Nodes {
+		v := latest[n.Author.Login]
+		if v.ID != n.ID {
+			continue
+		}
 		switch v.State {
 		case "CHANGES_REQUESTED":
 			return fail("changes_requested")

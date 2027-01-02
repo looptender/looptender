@@ -1,0 +1,1 @@
+- A shutdown request that the supervisor takes more than 200 ms to decide now gets its answer, instead of an unknown outcome.

@@ -659,6 +659,28 @@ func TestDoctorGrokBuildACPChecksOnlyTheStoredLoginFile(t *testing.T) {
 	}
 }
 
+func TestDoctorReadsTheGrokVersionOverACP(t *testing.T) {
+	for _, tc := range []struct{ answer, status, text string }{
+		{"grok 1.0.116 (d45bc0d81417) [stable]\n", "ok", "CLI version: grok 1.0.116 (d45bc0d81417). No tested version range is recorded"},
+		{"grok 1.2.3\n", "ok", "CLI version: grok 1.2.3. No tested version range is recorded"},
+		{"example-agent build 7\n", "unavailable", "unrecognized version format"},
+	} {
+		f := cursorDoctorFixture(t, map[string]any{"transport": "acp"})
+		code, r, raw := f.run(t, func(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+			if !reflect.DeepEqual(args, []string{"--version"}) {
+				t.Fatalf("doctor ran %v", args)
+			}
+			return []byte(tc.answer), nil
+		})
+		if v := doctorCheckByID(t, r, "agent.primary.version"); code != 0 || v.Status != tc.status || !strings.Contains(v.Message, tc.text) {
+			t.Fatalf("%q: %d %+v", tc.answer, code, v)
+		}
+		if strings.Contains(raw, "[stable]") || strings.Contains(raw, "example-agent build") {
+			t.Fatal("report contains raw version output")
+		}
+	}
+}
+
 func TestDoctorMissingWorkdirSaysSoAndRunsNothing(t *testing.T) {
 	for _, adapter := range []string{"claude", "codex"} {
 		f := newDoctorFixture(t)

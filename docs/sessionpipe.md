@@ -676,6 +676,12 @@ ordinary wake text once after that limit has reset.
     the command, it checks that the saved limit still names the same turn,
     every spent window has reset and the wake is still unused. If any of
     these checks fails, the command does not start.
+  - An ordinary idle wake is also held back while the saved limit record
+    names a limit the check did not observe, for example when the tier-1 file
+    is behind the events file or cannot be read. `status` and `doctor` say
+    "the saved limit record names a limit this check could not confirm, so
+    this wake is not sent; the next check tries again". Nothing is counted,
+    and the wake goes out at the first check that reads the file again.
   - *Answered, failed without a code, or of unknown outcome:* used. The message
     may have arrived, so it is not repeated. `status` then says the person has
     to continue the chat.

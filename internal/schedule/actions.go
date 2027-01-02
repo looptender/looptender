@@ -43,6 +43,9 @@ func (st Store) Enable(id, revision string, now time.Time, routes RouteLookup) e
 		if s.EnabledRevision == rev {
 			return nil
 		}
+		if err := s.Trigger.Validate(now); err != nil {
+			return fmt.Errorf("schedule %s cannot be enabled: %w", id, err)
+		}
 		s.EnabledRevision, s.EnabledAt, s.EvaluatedThrough = rev, now.UTC(), now.UTC()
 		return nil
 	})

@@ -106,6 +106,8 @@ func PendingWake(dir string, now time.Time) (since time.Time, pending bool) {
 
 var readProcStart = procStart
 
+const ReasonLimitUnconfirmed = "the saved limit record names a limit this check could not confirm, so this wake is not sent; the next check tries again"
+
 func (a *Adapter) askPath() string { return filepath.Join(a.dir, AskRecordFile) }
 
 func (a *Adapter) loadAsk() (askRecord, bool) {
@@ -265,6 +267,9 @@ func (a *Adapter) claimLimit(started time.Time) (limitAt time.Time, undo func(),
 	defer mu.Unlock()
 	s := a.loadLimits()
 	limitAt = s.endedAtLimit()
+	if a.observedLimit.IsZero() && !limitAt.IsZero() {
+		return time.Time{}, undo, errors.New(ReasonLimitUnconfirmed)
+	}
 	if !limitAt.Equal(a.observedLimit) || !limitAt.IsZero() && !s.resetPassed(started) {
 		return time.Time{}, undo, errors.New("the saved limit no longer confirms the observed reset")
 	}

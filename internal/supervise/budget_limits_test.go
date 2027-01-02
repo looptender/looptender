@@ -150,7 +150,7 @@ func TestBudgetLimitsCodexCachedAndReasoningTokensHoldImmediatelyAtTurnEnd(t *te
 	if res := tickAt(t0); res.Action != string(decide.Wake) {
 		t.Fatalf("tick 1 action = %q, want wake", res.Action)
 	}
-	finishCodexTurn(t, dir, sess, `{"input_tokens":2000,"cached_input_tokens":80000,"output_tokens":500,"reasoning_output_tokens":20000}`)
+	finishCodexTurn(t, dir, sess, `{"input_tokens":82000,"cached_input_tokens":80000,"output_tokens":20500,"reasoning_output_tokens":20000}`)
 
 	res := tickAt(t0.Add(time.Minute))
 	if res.Action != string(decide.AwaitUser) || res.Reason != decide.TokenLimitReason {
@@ -162,6 +162,35 @@ func TestBudgetLimitsCodexCachedAndReasoningTokensHoldImmediatelyAtTurnEnd(t *te
 	got, ok := state.LoadUsageLedger(w.dir)
 	if !ok || got.Totals.TotalTokens() != 102_500 {
 		t.Fatalf("usage ledger totals = (%+v, ok=%t), want TotalTokens=102500", got, ok)
+	}
+}
+
+func TestBudgetLimitsCodexCountsEachTokenOnceAndKeepsTheEarlierTotal(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Limits.MaxTokens = 150_000
+	dir := filepath.Join(t.TempDir(), "codex-budget-target")
+	earlier := int64(20_000)
+	if err := state.RecordUsageLedger(w.dir, state.UsageLedgerEntry{At: t0.Add(-time.Hour), Target: "primary", TurnID: "example-earlier", Input: &earlier}); err != nil {
+		t.Fatal(err)
+	}
+	c := &headlessSendCounter{Headless: runner.NewCodex(config.Codex{CLI: "absent"}, dir), t: t, dir: dir}
+	c.nextKey, c.nextAt = "example-codex-once-1", t0
+	for _, at := range []time.Time{t0, t0.Add(time.Minute)} {
+		o := w.opts(at)
+		o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return c, nil }
+		res, err := Tick(context.Background(), w.cfg, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at.Equal(t0) {
+			finishCodexTurn(t, dir, "00000000-0000-7000-8000-0000000000f2", `{"input_tokens":82000,"cached_input_tokens":80000,"output_tokens":500,"reasoning_output_tokens":400}`)
+		} else if res.Action == string(decide.AwaitUser) {
+			t.Fatalf("held at a total of 102,500: %q", res.Reason)
+		}
+	}
+	got, ok := state.LoadUsageLedger(w.dir)
+	if !ok || got.Totals.TotalTokens() != 102_500 || got.Totals.CachedInput != 80_000 || got.Totals.Input != 22_000 {
+		t.Fatalf("totals = %+v, ok=%t", got, ok)
 	}
 }
 

@@ -131,7 +131,7 @@ func lanesWaitCommand(e env, args []string) int {
 		switch verdict, ended, id := lanesWaitDecide(facts); verdict {
 		case lanesWaitFinished:
 			for _, l := range ended {
-				fmt.Fprintln(e.stdout, nativelane.NoticeLine(l, cfg.Path()))
+				fmt.Fprintln(e.stdout, nativelane.NoticeLine(l, cfg.Path(), cfg.Loop.StateDir))
 			}
 			return exitOK
 		case lanesWaitNoSuchLane:

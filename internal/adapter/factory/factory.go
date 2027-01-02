@@ -46,31 +46,7 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 		}
 		return runner.NewGenericACP(GenericACPConfig(*a.ACP), dir), nil
 	case "antigravity":
-		cli := a.Antigravity.CLI
-		if cli == "" {
-			cli = "agy"
-		}
-		cmd := []string{cli, "acp", "--stdio"}
-		if a.Antigravity.Sandbox {
-			cmd = append(cmd, "--sandbox")
-		}
-		if a.Antigravity.Agent != "" {
-			cmd = append(cmd, "--agent", a.Antigravity.Agent)
-		}
-		for _, addDir := range a.Antigravity.AddDirs {
-			cmd = append(cmd, "--add-dir", addDir)
-		}
-		return runner.NewAntigravity(runner.AntigravityConfig{
-			Command:      cmd,
-			Workdir:      a.Antigravity.Workdir,
-			Env:          a.Antigravity.Env,
-			Model:        a.Antigravity.Model,
-			Effort:       a.Antigravity.Effort,
-			Mode:         a.Antigravity.Mode,
-			ReadUsage:    AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
-			PolledUsage:  AntigravityPolledUsage(a.Antigravity.Env, ""),
-			UsageBinding: AntigravityUsageBinding(cli, a.Antigravity.Env, a.Antigravity.Workdir, ""),
-		}, dir), nil
+		return runner.NewAntigravity(AntigravityConfig(*a.Antigravity), dir), nil
 	}
 	if h, ok := runner.New(a, dir); ok {
 		return h, nil
@@ -82,6 +58,34 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 }
 
 type Func func(a config.Agent, stateDir, target string) (adapter.Adapter, error)
+
+func AntigravityConfig(a config.Antigravity) runner.AntigravityConfig {
+	cli := a.CLI
+	if cli == "" {
+		cli = "agy"
+	}
+	cmd := []string{cli, "acp", "--stdio"}
+	if a.Sandbox {
+		cmd = append(cmd, "--sandbox")
+	}
+	if a.Agent != "" {
+		cmd = append(cmd, "--agent", a.Agent)
+	}
+	for _, addDir := range a.AddDirs {
+		cmd = append(cmd, "--add-dir", addDir)
+	}
+	return runner.AntigravityConfig{
+		Command:      cmd,
+		Workdir:      a.Workdir,
+		Env:          a.Env,
+		Model:        a.Model,
+		Effort:       a.Effort,
+		Mode:         a.Mode,
+		ReadUsage:    AntigravityUsage(cli, a.Env, a.Workdir),
+		PolledUsage:  AntigravityPolledUsage(a.Env, ""),
+		UsageBinding: AntigravityUsageBinding(cli, a.Env, a.Workdir, ""),
+	}
+}
 
 func AntigravityUsage(cli string, extra map[string]string, workdir string) func(context.Context) ([]runner.AntigravityUsageBucket, error) {
 	return func(ctx context.Context) ([]runner.AntigravityUsageBucket, error) {

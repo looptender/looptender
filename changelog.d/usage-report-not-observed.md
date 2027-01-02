@@ -1,0 +1,1 @@
+- `looptender cortex usage report` no longer prints "not observed 0". The JSON field stays.

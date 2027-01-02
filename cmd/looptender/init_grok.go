@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	grokProgram        = "grok"
-	grokTransportPrint = "print"
+	grokProgram         = "grok"
+	grokTransportPrint  = "print"
+	grokTransportPrompt = "Run turns with (print/acp)"
 
 	initGrokACPNotice = "Grok Build (formerly Cursor) runs through ACP (grok agent stdio) in a separate conversation; existing IDE chats are not attached. Experimental: tried once with a real login, on macOS; no real limit has been seen. Looptender never signs in, so sign in with grok first. Permission requests hold the loop for a person. A rate limit Grok Build reports can move the loop to a confirmed fallback; its reset time is unknown. Existing permissions are inherited."
 
@@ -58,13 +59,25 @@ func askGrokTransport(w io.Writer, o *initOptions, p initPrompter, lookPath func
 	}
 	fmt.Fprintln(w, grokTransportQuestion)
 	var err error
-	o.grokTransport, err = p.valid("Run turns with (print/acp)", grokTransportPrint, false, func(s string) error {
-		if s != grokTransportPrint && s != config.CursorTransportACP {
-			return errors.New("answer print or acp")
-		}
-		return nil
-	})
+	o.grokTransport, err = p.valid(grokTransportPrompt, grokTransportPrint, false, grokTransportAnswer)
 	return err
+}
+
+func grokTransportAnswer(s string) error {
+	if s != grokTransportPrint && s != config.CursorTransportACP {
+		return errors.New("answer print or acp")
+	}
+	return nil
+}
+
+func fallbackGrokTransportAnswer(s string) error {
+	if err := grokTransportAnswer(s); err != nil {
+		return err
+	}
+	if s == grokTransportPrint {
+		return errors.New("A Grok Build fallback runs through acp; print mode cannot be a fallback.")
+	}
+	return nil
 }
 
 func initGrokNotice(transport string) string {

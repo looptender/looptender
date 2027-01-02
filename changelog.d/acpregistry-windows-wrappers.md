@@ -1,0 +1,1 @@
+- The ACP registry check treats a command name the same with or without a Windows extension (`.exe`, `.cmd`, `.bat` or `.com`).

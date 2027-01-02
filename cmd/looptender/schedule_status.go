@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -58,7 +62,9 @@ func describeSchedule(l *config.Loop, st state.File, ctl control.File, d *daemon
 	}
 	if s.Recent > 0 && (d == nil || d.State != "responsive") && !s.LastCheckAt.IsZero() && !s.LastCheckAt.After(now.Add(time.Minute)) &&
 		now.Sub(s.LastCheckAt) <= max(state.MinOverdue, state.OverdueFactor*s.Recent) {
-		out.CheckedBy, out.Cadence = "ticks", state.ShortDuration(s.Recent)
+		if byAutomation(s.StartedBy) || !daemonRunsLoop(l.StateDir, s.LastCheckAt) {
+			out.CheckedBy, out.Cadence = "ticks", state.ShortDuration(s.Recent)
+		}
 	}
 	if out.Judging {
 		out.For, out.Threshold = state.ShortDuration(s.For), state.ShortDuration(s.Threshold)
@@ -70,6 +76,44 @@ func describeSchedule(l *config.Loop, st state.File, ctl control.File, d *daemon
 		out.Message = overdueSentence(s)
 	}
 	return out
+}
+
+func byAutomation(r *state.Routine) bool {
+	return r != nil && r.Source == state.RoutineBBAutomation && r.Routine != ""
+}
+
+var scheduleServiceHost = localServiceHost
+
+func serviceInstalledFor(stateDir string) bool {
+	p, exists, err := readServicePlan(scheduleServiceHost(), stateDir)
+	return err == nil && exists && p.Label != ""
+}
+
+func daemonRunsLoop(stateDir string, lastCheck time.Time) bool {
+	return stateDir != "" && (serviceInstalledFor(stateDir) || daemonRanAt(stateDir, lastCheck))
+}
+
+func daemonRanAt(stateDir string, at time.Time) bool {
+	data, err := awayTail(filepath.Join(stateDir, state.LogName))
+	if err != nil {
+		return false
+	}
+	running := false
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 0, 64<<10), awayTailBytes)
+	for sc.Scan() {
+		var ev state.Event
+		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Event != "daemon" || ev.At.After(at) {
+			continue
+		}
+		switch ev.Reason {
+		case "started":
+			running = true
+		case "stopped":
+			running = false
+		}
+	}
+	return running
 }
 
 func overdueSentence(s state.Schedule) string {
@@ -128,8 +172,8 @@ func tickCadenceSentence(s scheduleStatus, now time.Time) string {
 		return ""
 	}
 	by := "an external scheduler or ticks run by hand"
-	if r := s.StartedBy; r != nil && r.Source == state.RoutineBBAutomation && r.Routine != "" {
-		by = "a BB automation (" + r.Routine + ")"
+	if byAutomation(s.StartedBy) {
+		by = "a BB automation (" + s.StartedBy.Routine + ")"
 	}
 	return fmt.Sprintf("not scheduled by a daemon: checks are run by %s; recent checks ran about every %s, the last %s ago (past checks, not a forecast)", by, s.Cadence, state.ShortDuration(now.Sub(*s.LastCheckAt)))
 }

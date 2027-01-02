@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/daemoninfo"
@@ -351,6 +352,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			doctorAccountBilling(&r, id, a)
 			doctorHeadlessPermission(&r, id, a, id != state.Primary && cfg.Loop.FollowsStandard())
 			doctorAllowList(&r, id, a, cfg.Loop)
+			doctorAwayHook(&r, id, a)
 			doctorTaskAccess(&r, id, a, cfg.Loop)
 			doctorRequestFolder(&r, id, a, cfg.Loop.StateDir)
 			doctorCodexCompletion(&r, id, a, cfg.Loop.StateDir)
@@ -533,6 +535,9 @@ func doctor(e env, args []string, run doctorRun) int {
 		fix := "Stop the daemon, make sure the looptender binary at its path is the one you mean to run, and start the daemon again. Nothing is sent or counted until then."
 		if strings.Contains(st.StartRefused.Reason, winbatch.ErrUnsafe.Error()) {
 			fix = "Correct what the reason names in the loop's configuration. Nothing is sent or counted until then."
+		}
+		if st.StartRefused.Reason == sessionpipe.ReasonLimitUnconfirmed {
+			fix = "Make sure the tier-1 limits file is still written by sessionpipe and is private to your account; the limits check in this report says what it found. The next check tries again by itself. Nothing is sent or counted until then."
 		}
 		r.add("runner.wrapper", "error", fmt.Sprintf("No turn can be started, since %s: %s.", st.StartRefused.Since.Format(time.RFC3339), st.StartRefused.Reason), fix)
 	}
@@ -900,6 +905,9 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	version := ""
 	if err == nil {
 		version = doctorAgentVersion(a.Adapter, out)
+		if a.Cursor != nil && a.Cursor.ACP() && version == "" {
+			version = doctorGrokBinaryVersion(out)
+		}
 	}
 	printCursor := a.Cursor != nil && !a.Cursor.ACP()
 	grokBinary, cursorCLI := "", false

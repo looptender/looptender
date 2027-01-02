@@ -257,7 +257,7 @@ func appendLine(dir string, line []byte) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(p, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return 0, err
 	}
@@ -270,14 +270,25 @@ func appendLine(dir string, line []byte) (int64, error) {
 		f.Close()
 		return 0, err
 	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
+	data := append(line, '\n')
+	if size := after.Size(); size > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, size-1); err != nil {
+			f.Close()
+			return 0, err
+		}
+		if last[0] != '\n' {
+			data = append([]byte{'\n'}, data...)
+		}
+	}
+	if _, err := f.Write(data); err != nil {
 		f.Close()
 		return 0, err
 	}
 	if err := f.Close(); err != nil {
 		return 0, err
 	}
-	return after.Size() + int64(len(line)) + 1, nil
+	return after.Size() + int64(len(data)), nil
 }
 
 func oldestPastAge(dir string, now time.Time, lim Limits) bool {

@@ -6,6 +6,8 @@ public struct AccountQuotaList: Decodable, Equatable {
     public let complete: Bool
     public let accounts: [AccountQuota]
     public let omitted: Int
+    public var grokAccounts: [AccountQuota]? = nil
+    var all: [AccountQuota] { accounts + (grokAccounts ?? []) }
 }
 public struct UsageUpdating: Decodable, Equatable {
     public let state: String
@@ -120,14 +122,15 @@ extension Contract {
         !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && value.utf8.count <= bytes && value.unicodeScalars.allSatisfy { [0x200C, 0x200D].contains($0.value) || !(CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)) }
     }
     static func validQuotas(_ value: AccountQuotaList) -> Bool {
-        guard ["available", "unavailable"].contains(value.state), value.accounts.count <= 16,
+        guard ["available", "unavailable"].contains(value.state), value.accounts.count <= 16, (value.grokAccounts?.count ?? 0) <= 16,
+              value.accounts.allSatisfy({ $0.provider != "cursor" }), value.grokAccounts?.allSatisfy({ $0.provider == "cursor" }) != false,
               value.omitted >= 0, value.omitted <= 64 else { return false }
-        for a in value.accounts {
+        for a in value.all {
             let q = a.summary
             if let u = a.usageUpdating {
                 guard ["off", "unavailable", "paused", "waiting", "enabled", "backoff"].contains(u.state), quotaText(u.text), u.nextAttemptAt == nil || date(u.nextAttemptAt) != nil else { return false }
             }
-            guard a.id == nil || (a.id!.count == 32 && a.id!.allSatisfy { "0123456789abcdef".contains($0) }), quotaText(a.label), ["codex", "claude-code", "antigravity"].contains(a.provider),
+            guard a.id == nil || (a.id!.count == 32 && a.id!.allSatisfy { "0123456789abcdef".contains($0) }), quotaText(a.label), ["codex", "claude-code", "antigravity", "cursor"].contains(a.provider),
                   ["reported", "unavailable"].contains(q.state), quotaText(q.text),
                   ["fresh", "stale", "unavailable", "provider_unknown"].contains(q.freshness), q.rows.count <= 41,
                   (q.omitted ?? 0) >= 0, (q.omitted ?? 0) <= 256,
@@ -135,7 +138,7 @@ extension Contract {
                   q.retrievedAt == nil || date(q.retrievedAt) != nil,
                   q.failedRefreshAt == nil || date(q.failedRefreshAt) != nil,
                   q.failedRefreshText == nil || quotaText(q.failedRefreshText!),
-                  q.source == nil || ["codex account/rateLimits/read", "claude:get_usage", "agy:/usage"].contains(q.source!) else { return false }
+                  q.source == nil || ["codex account/rateLimits/read", "claude:get_usage", "agy:/usage", "grok:usage"].contains(q.source!) else { return false }
             if let p = q.provenance {
                 guard q.state == "reported", p.version == 1, p.providerObservedAt == nil,
                       AccountQuotaProvenance.matchesLegacyTime(p.retrievedAt, q.retrievedAt ?? q.observedAt) else { return false }
@@ -144,7 +147,8 @@ extension Contract {
                 let codex = a.provider == "codex" && q.source == "codex account/rateLimits/read" && q.observedAt != nil && q.retrievedAt == nil && ["fresh", "stale"].contains(q.freshness)
                 let claude = a.provider == "claude-code" && q.source == "claude:get_usage" && q.retrievedAt != nil && q.observedAt == nil && q.freshness == "provider_unknown"
                 let antigravity = a.provider == "antigravity" && q.source == "agy:/usage" && q.retrievedAt != nil && q.observedAt == nil && q.freshness == "provider_unknown"
-                guard codex || claude || antigravity else { return false }
+                let grok = a.provider == "cursor" && q.source == "grok:usage" && q.retrievedAt != nil && q.observedAt == nil && q.freshness == "provider_unknown"
+                guard codex || claude || antigravity || grok else { return false }
             } else if !q.rows.isEmpty || q.observedAt != nil || q.retrievedAt != nil || q.source != nil || q.freshness != "unavailable" { return false }
             for r in q.rows {
                 guard quotaText(r.name, bytes: 160), quotaText(r.text),
@@ -165,20 +169,20 @@ extension MenuBuilder {
             return [quotaStatus("Account quota is not reported by this CLI.")]
         }
         guard list.state == "available" else { return [quotaStatus("Account quota evidence unavailable.")] }
-        if list.accounts.isEmpty { return [quotaStatus("No selected Claude, Codex or Antigravity accounts.")] }
+        if list.all.isEmpty { return [quotaStatus("No selected Claude, Codex, Antigravity or Grok Build accounts.")] }
         var result: [MenuRow] = []
         func rank(_ account: AccountQuota) -> Int {
             if account.summary.state != "reported" { return 2 }
             return account.summary.rows.contains { quotaWindow($0) && !quotaEnded($0, now: now) } ? 0 : 1
         }
-        let ordered = list.accounts.enumerated().sorted {
+        let ordered = list.all.enumerated().sorted {
             let lhs = rank($0.element), rhs = rank($1.element)
             return lhs == rhs ? $0.offset < $1.offset : lhs < rhs
         }
         for item in ordered.prefix(6) {
             result.append(quotaAccountRow(item.element, now: now))
         }
-        let more = list.omitted + max(0, list.accounts.count - 6)
+        let more = list.omitted + max(0, list.all.count - 6)
         if more > 0 { result.append(quotaStatus("\(more) more selected accounts in Studio.")) }
         if !list.complete { result.append(quotaStatus("Account selection evidence is incomplete.")) }
         return result
@@ -266,7 +270,7 @@ extension MenuBuilder {
         }
         let limiting = active.min { remainingRank($0) < remainingRank($1) }
         var detail: String
-        if q.state != "reported" { detail = "Quota unavailable" }
+        if q.state != "reported" { detail = a.provider == "cursor" ? "Not reported" : "Quota unavailable" }
         else if let limiting {
             let value = limiting.remainingPercent.map { "\(quotaPercent($0)) left" } ?? limiting.usedPercent.map { "\(quotaPercent($0)) used" } ?? "Quota details recorded"
             let reset = quotaReset(limiting, now: now)
@@ -278,7 +282,7 @@ extension MenuBuilder {
             else if state == "backoff" { detail += " · fetch failed" }
             else if state == "unavailable" { detail += " · update settings unavailable" }
         }
-        return MenuRow(kind: .action, title: shortened(a.label, to: maxName), detail: detail, symbol: "gauge.with.dots.needle.33percent", accessibilityLabel: "\(a.label), \(a.provider), \(detail). Selected account identity not verified.", accessibilityHelp: "Opens saved quota details; reads no provider. " + quotaAccountNote, toolTip: "\(a.label): \(quotaAccountNote)", command: nil, submenu: children, semanticID: "quota-account:\(a.provider):\(a.id ?? a.label)")
+        return MenuRow(kind: .action, title: shortened(a.label, to: maxName), detail: detail, symbol: "gauge.with.dots.needle.33percent", accessibilityLabel: "\(a.label), \(a.provider == "cursor" ? "Grok Build" : a.provider), \(detail). Selected account identity not verified.", accessibilityHelp: "Opens saved quota details; reads no provider. " + quotaAccountNote, toolTip: "\(a.label): \(quotaAccountNote)", command: nil, submenu: children, semanticID: "quota-account:\(a.provider):\(a.id ?? a.label)")
     }
     static let quotaAccountNote = "This account is saved in looptender. It does not show which account a thread is running on."
     private static func quotaStatus(_ full: String) -> MenuRow {

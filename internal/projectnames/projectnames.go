@@ -33,6 +33,7 @@ var (
 	ErrProject     = errors.New("the project must be an existing folder")
 	ErrCheckout    = errors.New("the project names record cannot be kept inside a Git checkout")
 	ErrFull        = errors.New("the project names record would be too large; forget a folder's name first")
+	ErrPathText    = errors.New("a folder whose path is not valid UTF-8 cannot be given a name")
 )
 
 type Entry struct {
@@ -195,6 +196,9 @@ func Set(dir, project, name string, now time.Time) error {
 	key, err := Key(project)
 	if err != nil {
 		return err
+	}
+	if !utf8.ValidString(key) {
+		return ErrPathText
 	}
 	clean, err := CleanName(name)
 	if err != nil {
