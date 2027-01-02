@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"time"
 
@@ -148,12 +149,18 @@ func decodeGoalOffers(b []byte) (goalOffersRecord, error) {
 	if err := dec.Decode(&rec); err != nil {
 		return rec, fmt.Errorf("the record of offered goals cannot be read: %w", err)
 	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return rec, errors.New("the record of offered goals cannot be read: something follows the record")
+	}
 	if rec.Version != goalOffersVersion {
 		return rec, fmt.Errorf("the record of offered goals has version %d; this build reads version %d", rec.Version, goalOffersVersion)
 	}
 	for _, e := range rec.Entries {
 		if !e.key().Valid() || e.OfferedAt.IsZero() || e.GoalDigest == "" {
 			return rec, errors.New("the record of offered goals has an entry without a source, a time or a digest")
+		}
+		if len(e.Source) > goalOfferNameMax || len(e.Identity) > goalOfferNameMax || len(e.Device) > goalOfferNameMax || len(e.Project) > goalOfferNameMax || len(e.Reference) > goalReferenceMax {
+			return rec, errors.New("the record of offered goals has an entry with a name that is too long")
 		}
 		if !goalOfferStateKnown(e.State) {
 			return rec, errors.New("the record of offered goals has an entry in a state this build does not know")
@@ -163,7 +170,7 @@ func decodeGoalOffers(b []byte) (goalOffersRecord, error) {
 		}
 	}
 	for _, c := range rec.ReviewCounts {
-		if !(goalinbox.GoalKey{Source: c.Source, Identity: c.Identity}).Valid() || c.WithPhrase < 0 || c.WithoutPhrase < 0 {
+		if !(goalinbox.GoalKey{Source: c.Source, Identity: c.Identity}).Valid() || c.WithPhrase < 0 || c.WithoutPhrase < 0 || len(c.Source) > goalOfferNameMax || len(c.Identity) > goalOfferNameMax {
 			return rec, errors.New("the record of offered goals has a review count without a source or below zero")
 		}
 	}
@@ -230,7 +237,7 @@ func (h *goalOffersHold) move(e *goalOfferEntry, next goalinbox.State) {
 		e.ClosedAt = h.now
 		e.Reference = ""
 	}
-	if !goalinbox.KeepsGoal(next) || goalinbox.Closed(next) {
+	if !goalinbox.KeepsGoal(next) {
 		e.Goal = ""
 	}
 }

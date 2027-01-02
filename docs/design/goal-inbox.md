@@ -96,7 +96,7 @@ How the record is kept, as built:
 - **A terminal review also expires after 60 minutes.** A command that ends without an answer puts the offer back to waiting; a command that was killed leaves the review to expire, so the device's one open review is never held for good.
 - **A confirmed offer found with no outcome is unknown.** The command that confirms keeps the record locked until the start has ended, so a later reader that finds an offer still "confirmed" knows the outcome was lost.
 - **At most 20 offers wait** for a review on one device. The last 200 closed offers and 50 refusals are kept, all without text. An offer that ended with an unknown outcome is never among those removed, because it carries the notice a later review must show. When an older closed offer is removed, its reviews are added to a count kept per goal, so the per-goal limits do not depend on how many offers are kept.
-- **Size.** A new offer is refused while the record is over 4 MiB. A save that closes an offer is not refused for size; closing removes text, so it only makes the record smaller. The waiting-limit check for a changed goal comes before its earlier offer is voided, so a refused offer changes nothing.
+- **Size.** A new offer is refused while the record is over 4 MiB. A save that closes an offer is not refused for size; closing removes text, so it only makes the record smaller. A changed goal voids its earlier offer even when the new offer is refused by admission (the source is off, goals are paused, the project is not enabled or is stopped, or a cap is reached), because the content did change. Only the waiting limit is different: that check comes before the earlier offer is voided, so an offer refused for the waiting limit changes nothing.
 
 ### The goal is a copy
 

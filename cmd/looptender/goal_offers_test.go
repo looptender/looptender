@@ -305,10 +305,13 @@ func TestGoalOffersRecordOfAnotherVersionIsRefused(t *testing.T) {
 		h.Release()
 	}
 	for name, body := range map[string]string{
-		"a newer version":  `{"version": 2, "entries": []}`,
-		"not JSON":         `{`,
-		"an unknown state": `{"version": 1, "entries": [{"source": "file", "identity": "one.md", "state": "later", "goalDigest": "d", "offeredAt": "2027-01-02T09:00:00Z"}]}`,
-		"a bad review id":  `{"version": 1, "entries": [{"source": "file", "identity": "one.md", "state": "reviewing", "reviewId": "short", "goalDigest": "d", "offeredAt": "2027-01-02T09:00:00Z"}]}`,
+		"a newer version":         `{"version": 2, "entries": []}`,
+		"not JSON":                `{`,
+		"an unknown state":        `{"version": 1, "entries": [{"source": "file", "identity": "one.md", "state": "later", "goalDigest": "d", "offeredAt": "2027-01-02T09:00:00Z"}]}`,
+		"bytes after the record":  `{"version": 1, "entries": []} {"version": 1, "entries": []}`,
+		"text after the record":   `{"version": 1, "entries": []} later`,
+		"a name that is too long": `{"version": 1, "entries": [{"source": "file", "identity": "` + strings.Repeat("a", goalOfferNameMax+1) + `", "state": "declined", "goalDigest": "d", "offeredAt": "2027-01-02T09:00:00Z"}]}`,
+		"a bad review id":         `{"version": 1, "entries": [{"source": "file", "identity": "one.md", "state": "reviewing", "reviewId": "short", "goalDigest": "d", "offeredAt": "2027-01-02T09:00:00Z"}]}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, goalOffersFile), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -529,5 +532,48 @@ func TestAChangedGoalIsNotVoidedWhenItsNewOfferHasNoRoom(t *testing.T) {
 	}
 	if _, a, err := h.offer(fictionalOffer("other-0.md", changed), "", goalOfferOn); err != nil || a.Refusal != goalinbox.Accepted {
 		t.Fatalf("a changed waiting goal could not replace its own offer at the limit: %+v %v", a, err)
+	}
+}
+
+func TestAGoalOfferWithANameThatIsTooLongIsRefused(t *testing.T) {
+	dir := goalOffersTestDir(t)
+	h := goalOffersAt(t, dir, goalOfferT0)
+	long := strings.Repeat("a", goalOfferNameMax+1)
+	for name, change := range map[string]func(*goalinbox.Offer){
+		"source":   func(o *goalinbox.Offer) { o.Goal.Source = long },
+		"identity": func(o *goalinbox.Offer) { o.Goal.Identity = long },
+		"device":   func(o *goalinbox.Offer) { o.Device = long },
+		"project":  func(o *goalinbox.Offer) { o.Project = long },
+	} {
+		o := fictionalOffer("one.md", fictionalOfferedGoal)
+		change(&o)
+		if _, _, err := h.offer(o, "", goalOfferOn); !errors.Is(err, errGoalOfferNames) {
+			t.Errorf("a %s that is too long: %v", name, err)
+		}
+	}
+	if _, _, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), strings.Repeat("a", goalReferenceMax+1), goalOfferOn); !errors.Is(err, errGoalReference) {
+		t.Errorf("a reference that is too long: %v", err)
+	}
+	if len(h.rec.Entries) != 0 || len(h.rec.Refused) != 0 {
+		t.Fatalf("something was recorded: %+v", h.rec)
+	}
+	o := fictionalOffer(strings.Repeat("a", goalOfferNameMax), fictionalOfferedGoal)
+	if _, a, err := h.offer(o, "", goalOfferOn); err != nil || a.Refusal != goalinbox.Accepted {
+		t.Fatalf("a name at the limit: %+v %v", a, err)
+	}
+}
+
+func TestAChangedGoalRefusedByAdmissionStillVoidsItsEarlierOffer(t *testing.T) {
+	dir := goalOffersTestDir(t)
+	h := goalOffersAt(t, dir, goalOfferT0)
+	if _, _, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), "", goalOfferOn); err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(fictionalOfferedGoal, "greeting", "farewell", 1)
+	if _, a, err := h.offer(fictionalOffer("one.md", changed), "", goalOfferSettings{SourceOn: true, ProjectEnabled: true, Paused: true}); err != nil || a.Refusal != goalinbox.RefusedPaused {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if got := h.rec.Entries; len(got) != 1 || got[0].State != goalinbox.Void || got[0].VoidReason != goalinbox.VoidChanged || got[0].Goal != "" {
+		t.Fatalf("%+v", got)
 	}
 }
