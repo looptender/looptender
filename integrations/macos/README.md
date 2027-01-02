@@ -234,6 +234,11 @@ last successful fetch as local retrieval time; JSON retains its historical
 fields. These are source contracts, not a claim about an installed build or live
 provider acceptance.
 
+Grok Build accounts come in the optional `accountQuotas.grokAccounts`, apart from
+`accounts`, because an older menu rejects a list with a provider it does not know
+and ignores a field it does not know. A Grok Build account with no saved reading
+says **Not reported**.
+
 The additive `panel list --json` field `accountQuotas` is optional: an older CLI
 keeps the old loop menu. Each account's `id` there is a handle, not the catalog ID; the menu
 passes it back to `panel --account` unchanged, and its shape is the one the

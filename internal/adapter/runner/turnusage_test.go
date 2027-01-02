@@ -101,7 +101,7 @@ func TestLatestTurnUsageNamesTheTurn(t *testing.T) {
 	writeTurn(t, dir, "examplestopkey1", "2026-11-09T10:00:00Z", codexWithHookWarning)
 	first, ok := c.LatestTurnUsage()
 	again, ok2 := c.LatestTurnUsage()
-	if !ok || !ok2 || first.ID == "" || first.ID != again.ID || *first.Input != 21000 {
+	if !ok || !ok2 || first.ID == "" || first.ID != again.ID || *first.Input != 8000 {
 		t.Fatalf("%+v %v / %+v %v", first, ok, again, ok2)
 	}
 	if strings.Contains(first.ID, "examplestopkey1") {
@@ -156,7 +156,7 @@ func TestCodexCumulativeTurnUsageDeltas(t *testing.T) {
 			sessionID: sessA,
 			usageJSON: `{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"reasoning_output_tokens":46052}`,
 			wantOK:    true,
-			want:      []*int64{n64(100), n64(20), nil, n64(10), n64(46052)},
+			want:      []*int64{n64(80), n64(20), nil, n64(10), n64(46052)},
 		},
 		{
 			name:      "second turn of session A grows cumulatively",
@@ -165,7 +165,7 @@ func TestCodexCumulativeTurnUsageDeltas(t *testing.T) {
 			sessionID: sessA,
 			usageJSON: `{"input_tokens":250,"cached_input_tokens":120,"output_tokens":30,"reasoning_output_tokens":46052}`,
 			wantOK:    true,
-			want:      []*int64{n64(150), n64(100), nil, n64(20), n64(0)},
+			want:      []*int64{n64(50), n64(100), nil, n64(20), n64(0)},
 		},
 		{
 			name:      "third turn of session A repeats identical cumulative totals",
@@ -192,7 +192,7 @@ func TestCodexCumulativeTurnUsageDeltas(t *testing.T) {
 			sessionID: sessA,
 			usageJSON: `{"input_tokens":350,"cached_input_tokens":160,"cache_write_input_tokens":15,"output_tokens":50,"reasoning_output_tokens":46100}`,
 			wantOK:    true,
-			want:      []*int64{n64(50), n64(40), n64(15), n64(10), n64(48)},
+			want:      []*int64{n64(10), n64(40), n64(15), n64(10), n64(48)},
 		},
 		{
 			name:      "partial counter drop excludes dropped field without negative count",
@@ -227,7 +227,7 @@ func TestCodexCumulativeTurnUsageDeltas(t *testing.T) {
 			sessionID: sessA,
 			usageJSON: `{"input_tokens":35,"cached_input_tokens":20,"output_tokens":7}`,
 			wantOK:    true,
-			want:      []*int64{n64(25), n64(15), nil, n64(5), nil},
+			want:      []*int64{n64(10), n64(15), nil, n64(5), nil},
 		},
 		{
 			name:      "new session resets watermark and emits first turn raw counts",
@@ -236,7 +236,7 @@ func TestCodexCumulativeTurnUsageDeltas(t *testing.T) {
 			sessionID: sessB,
 			usageJSON: `{"input_tokens":80,"cached_input_tokens":10,"output_tokens":4}`,
 			wantOK:    true,
-			want:      []*int64{n64(80), n64(10), nil, n64(4), nil},
+			want:      []*int64{n64(70), n64(10), nil, n64(4), nil},
 		},
 	}
 
@@ -270,8 +270,8 @@ func TestCodexCumulativeTurnUsageDeltas(t *testing.T) {
 		t.Fatalf("expected one daily bucket, got %+v", daily.TurnUsage)
 	}
 	day := daily.TurnUsage.Days[0]
-	if day.Turns != 3 || day.Input.Tokens != 250 || day.CachedInput.Tokens != 120 || day.Output.Tokens != 30 || day.ReasoningOutput.Tokens != 46052 {
-		t.Fatalf("first three turns should sum to 250/120/30/46052, got %+v", day)
+	if day.Turns != 3 || day.Input.Tokens != 130 || day.CachedInput.Tokens != 120 || day.Output.Tokens != 30 || day.ReasoningOutput.Tokens != 46052 {
+		t.Fatalf("first three turns should sum to 130/120/30/46052, got %+v", day)
 	}
 
 	fi, err := os.Stat(filepath.Join(dir, turnUsageWatermarkFile))
@@ -350,7 +350,7 @@ func TestCodexMidSessionUpgradeSeedsWatermark(t *testing.T) {
 	}
 	waitPhase(t, c.dir, Finished)
 	got, ok := c.LatestTurnUsage()
-	want := []*int64{n64(3_100_000), n64(2_900_000), nil, n64(1_200), n64(0)}
+	want := []*int64{n64(200_000), n64(2_900_000), nil, n64(1_200), n64(0)}
 	if !ok || !sameCounts(countsOf(&got), want) {
 		t.Fatalf("next resumed turn after seeding got (%+v, %v), want %v", got, ok, want)
 	}

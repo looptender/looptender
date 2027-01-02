@@ -33,6 +33,7 @@ type fallbackAddOptions struct {
 	accountEntry                                                   *accounts.Entry
 	thread, provider, reasoning, probeAccount                      string
 	permission                                                     string
+	grokTransport                                                  string
 	threadTitle                                                    string
 	modelListed, showIDs                                           bool
 	newThread                                                      bool
@@ -153,6 +154,16 @@ var fallbackAddLimitations = []string{
 	"A running daemon uses the new order after it reloads its configuration.",
 }
 
+const fallbackAddFreeCheck = "The Grok Build check starts the CLI and sends nothing to a model. It cannot see whether the login works; the first turn finds that out."
+
+func fallbackAddLimitationsOf(c config.Candidate) []string {
+	out := append([]string{}, fallbackAddLimitations...)
+	if c.Probe.Kind == "grok" {
+		out[2] = fallbackAddFreeCheck
+	}
+	return out
+}
+
 const fallbackAddUsage = `Add a fallback to an existing loop: another provider, account or model.
 
 Usage:
@@ -165,7 +176,8 @@ fallback and the handoff order, and writes only after confirmation (or with
 --non-interactive and no --dry-run). It never logs in, creates accounts, copies
 credentials, calls a model, or sends a message to a thread.
 
-A fallback can be a headless claude or codex session, or an existing BB thread
+A fallback can be a headless claude or codex session, Grok Build through ACP
+(--agent cursor), or an existing BB thread
 (--agent bb --thread ID --provider claude-code|codex), including this loop's
 own conversation on another model. For a BB thread the guided questions can,
 after you agree, run two read-only listings (bb thread list, bb provider
@@ -188,7 +200,8 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 		fs.PrintDefaults()
 	}
 	fs.StringVar(&o.cfgPath, "c", "", configFlagHelp("path to the loop's config file"))
-	fs.StringVar(&o.agent, "agent", "", "claude or codex (headless), or bb (an existing BB thread)")
+	fs.StringVar(&o.agent, "agent", "", "claude, codex or cursor (headless; cursor is Grok Build, through ACP), or bb (an existing BB thread)")
+	fs.StringVar(&o.grokTransport, "grok-transport", "", "cursor (Grok Build): acp, the only way a fallback can run its turns")
 	fs.StringVar(&o.thread, "thread", "", "bb: existing thread ID; may be the primary's thread with another model")
 	fs.BoolVar(&o.newThread, "new-thread", false, "bb: instead of --thread, let a handoff start a new BB thread on this provider and model")
 	fs.StringVar(&o.permission, "permission-mode", "", "bb --new-thread: the new thread's permission mode: accept-edits (default), auto or full")
@@ -372,6 +385,9 @@ type fallbackAddLogin struct {
 }
 
 func fallbackAddAccountKey(kind string) string {
+	if kind == "cursor" {
+		return "GROK_HOME"
+	}
 	if spec, ok := runner.SpecFor(kind); ok {
 		return spec.AccountEnv
 	}
@@ -381,14 +397,19 @@ func fallbackAddAccountKey(kind string) string {
 func fallbackAddLogins(cfg *config.Config) []fallbackAddLogin {
 	var out []fallbackAddLogin
 	add := func(owner string, a config.Agent) {
-		if _, builtin := runner.SpecFor(a.Adapter); !builtin {
-			return
+		var env map[string]string
+		if a.Cursor != nil {
+			env = a.Cursor.Env
+		} else {
+			if _, builtin := runner.SpecFor(a.Adapter); !builtin {
+				return
+			}
+			_, set, ok := runner.Resolve(a)
+			if !ok {
+				return
+			}
+			env = set.Env
 		}
-		_, set, ok := runner.Resolve(a)
-		if !ok {
-			return
-		}
-		env := set.Env
 		dir := env[fallbackAddAccountKey(a.Adapter)]
 		if dir != "" {
 			if real, err := filepath.EvalSymlinks(dir); err == nil {
@@ -551,22 +572,26 @@ func (w *fallbackAddWizard) collect() error {
 		{"claude", "can be a fallback"},
 		{"codex", "can be a fallback"},
 		{"bb", "an existing thread can be one"},
-		{"cursor", "can be a fallback through ACP, written by hand"},
+		{"cursor", "can be a fallback through ACP"},
 		{"antigravity", "can be a fallback, written by hand"},
 	} {
-		p, err := w.lookPath(initCLIName(a.kind))
+		p, err := w.lookPath(fallbackAddCLIName(a.kind))
 		if err != nil {
+			if _, other := w.lookPath(initCLIName(a.kind)); a.kind == "cursor" && other == nil {
+				fmt.Fprintf(tw, "  %s\tgrok not found\tagent was found, but print mode cannot be a fallback\n", a.kind)
+				continue
+			}
 			fmt.Fprintf(tw, "  %s\tnot found\t\n", a.kind)
 			continue
 		}
 		fmt.Fprintf(tw, "  %s\t%s\t%s\n", a.kind, p, a.note)
-		if a.kind != "cursor" && a.kind != "antigravity" {
+		if a.kind != "antigravity" {
 			usable = append(usable, a.kind)
 		}
 	}
 	tw.Flush()
 	if len(usable) == 0 {
-		return errors.New("No claude, codex or bb CLI was found on PATH. Install and sign in to one first.")
+		return errors.New("No claude, codex, grok or bb CLI was found on PATH. Install and sign in to one first.")
 	}
 
 	def := usable[0]
@@ -581,8 +606,8 @@ func (w *fallbackAddWizard) collect() error {
 		if err := fallbackAddAgentSupported(s); err != nil {
 			return err
 		}
-		if _, err := w.lookPath(initCLIName(s)); err != nil {
-			return fmt.Errorf("The %s CLI was not found on PATH.", s)
+		if _, err := w.lookPath(fallbackAddCLIName(s)); err != nil {
+			return fmt.Errorf("The %s CLI was not found on PATH.", fallbackAddCLIName(s))
 		}
 		return nil
 	})
@@ -595,6 +620,16 @@ func (w *fallbackAddWizard) collect() error {
 			return err
 		}
 		return w.collectHandoff()
+	}
+
+	if o.agent == "cursor" {
+		if initFound(initCLIName("cursor"), w.lookPath) && !o.set["grok-transport"] {
+			fmt.Fprintln(out, grokTransportQuestion)
+			if err := w.askValid("grok-transport", grokTransportPrompt, config.CursorTransportACP, &o.grokTransport, fallbackGrokTransportAnswer); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintln(out, initGrokACPNotice)
 	}
 
 	fmt.Fprintln(out, "\nStep 2 of 4: Account")
@@ -638,6 +673,9 @@ func (w *fallbackAddWizard) collect() error {
 	})
 	if err != nil {
 		return err
+	}
+	if o.agent == "cursor" {
+		return w.collectHandoff()
 	}
 	fmt.Fprintln(out, "  Scheduled health probes can use a cheaper model; blank uses the same one.")
 	if err := w.askValid("probe-model", "Probe model", "", &o.probeModel, func(s string) error { return fallbackAddModelName("probe model", s) }); err != nil {
@@ -766,20 +804,25 @@ func fallbackAddFreeGroup(cfg *config.Config, base string) string {
 	return g
 }
 
+func fallbackAddCLIName(agent string) string {
+	if agent == "cursor" {
+		return grokProgram
+	}
+	return initCLIName(agent)
+}
+
 func fallbackAddAgentSupported(agent string) error {
 	switch agent {
-	case "claude", "codex", "bb":
+	case "claude", "codex", "cursor", "bb":
 		return nil
-	case "cursor":
-		return errors.New("Guided add does not write Grok Build (formerly Cursor) candidates yet; write one by hand with adapter: cursor and cursor.transport: acp (see docs/cursor.md#the-acp-transport).")
 	case "antigravity":
 		return errors.New("Guided add does not write Antigravity candidates yet; write one by hand with adapter: antigravity and antigravity.model (see docs/fallbacks.md#candidates).")
 	case "process":
-		return errors.New("Guided add supports claude, codex and bb only.\n  A process candidate still needs a hand-written entry; see docs/fallbacks.md.")
+		return errors.New("Guided add supports claude, codex, cursor and bb only.\n  A process candidate still needs a hand-written entry; see docs/fallbacks.md.")
 	case "":
-		return errors.New("Choose an agent: claude, codex or bb.")
+		return errors.New("Choose an agent: claude, codex, cursor or bb.")
 	}
-	return fmt.Errorf("Unknown agent %q. Choose claude, codex or bb.", agent)
+	return fmt.Errorf("Unknown agent %q. Choose claude, codex, cursor or bb.", agent)
 }
 
 func fallbackAddSlug(s string) string {
@@ -823,6 +866,19 @@ func planFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath func(str
 			return nil, err
 		}
 		o.accountEntry = entry
+	}
+	if o.agent != "cursor" && o.grokTransport != "" {
+		return nil, errors.New("--grok-transport applies only to --agent cursor (Grok Build).")
+	}
+	if o.agent == "cursor" {
+		if o.grokTransport != "" {
+			if err := fallbackGrokTransportAnswer(o.grokTransport); err != nil {
+				return nil, err
+			}
+		}
+		if o.probeModel != "" {
+			return nil, errors.New("--probe-model does not apply to Grok Build: its check sends nothing to a model.")
+		}
 	}
 	agent, probe, warnings, err := fallbackAddTargetOf(cfg, o, lookPath)
 	if err != nil {
@@ -1021,6 +1077,8 @@ func fallbackAddTargetOf(cfg *config.Config, o fallbackAddOptions, lookPath func
 			workdir = cfg.Loop.Claude.Workdir
 		case cfg.Loop.Codex != nil:
 			workdir = cfg.Loop.Codex.Workdir
+		case cfg.Loop.Cursor != nil:
+			workdir = cfg.Loop.Cursor.Workdir
 		case len(cfg.Loop.Progress.Repositories) > 0:
 			workdir = cfg.Loop.Progress.Repositories[0]
 		default:
@@ -1030,7 +1088,14 @@ func fallbackAddTargetOf(cfg *config.Config, o fallbackAddOptions, lookPath func
 	if workdir, err = existingDirectory(workdir); err != nil {
 		return fail(errors.New("Project directory: not an existing directory; pass --workdir."))
 	}
-	agent, err := initAgent(o.agent, account, group, o.model, workdir, lookPath)
+	probe := config.Probe{Kind: o.agent, Model: o.probeModel}
+	var agent config.Agent
+	if o.agent == "cursor" {
+		probe.Kind = "grok"
+		agent, err = initGrokACPAgent(initOptions{account: account, group: group, model: o.model, project: workdir}, lookPath)
+	} else {
+		agent, err = initAgent(o.agent, account, group, o.model, workdir, lookPath)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -1044,7 +1109,7 @@ func fallbackAddTargetOf(cfg *config.Config, o fallbackAddOptions, lookPath func
 	if warning := fallbackPermissionWarning(cfg.Loop.Agent, agent); warning != "" {
 		warnings = append(warnings, warning)
 	}
-	return agent, config.Probe{Kind: o.agent, Model: o.probeModel}, warnings, nil
+	return agent, probe, warnings, nil
 }
 
 func yamlDocRoot(raw []byte) *yaml.Node {
@@ -1268,6 +1333,8 @@ func planReviewedFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath 
 		cli = p.candidate.Claude.CLI
 	} else if p.candidate.Codex != nil {
 		cli = p.candidate.Codex.CLI
+	} else if p.candidate.Cursor != nil {
+		cli = p.candidate.Cursor.CLI
 	} else if p.candidate.BB != nil {
 		cli = p.candidate.BB.CLI
 	}
@@ -1407,7 +1474,7 @@ func fallbackAddReportOf(p *fallbackAddPlan, preview bool) fallbackAddReport {
 			List:         fallbackAddArgv(p, "list"),
 		},
 		Warnings: append([]string{}, p.warnings...), Notes: append([]string{}, p.notes...),
-		Limitations: fallbackAddLimitations,
+		Limitations: fallbackAddLimitationsOf(c),
 	}
 	if e := p.accountEntry; e != nil {
 		r.Candidate.CatalogAccount = &fallbackAddCatalogAccount{ID: e.ID, Label: e.Label}
@@ -1528,6 +1595,9 @@ func printFallbackAddPreview(w io.Writer, p *fallbackAddPlan) {
 		fmt.Fprintf(w, "  Checks:      every %s (at most %d a day per fallback) while the loop runs,\n", fallbackAddDuration(policy.Every.Duration), policy.DailyCap)
 		fmt.Fprintln(w, "               and once before each handoff. Each is a real model request.")
 	}
+	if c.Probe.Kind == "grok" {
+		fallbackAddWrap(w, "               Except for this fallback: ", "               ", fallbackAddFreeCheck)
+	}
 
 	fmt.Fprintln(w, "\nFiles")
 	if p.createFile {
@@ -1583,7 +1653,9 @@ func printHeadlessCandidate(w io.Writer, c config.Candidate) {
 	if c.Probe.Model != "" {
 		probeModel = c.Probe.Model
 	}
-	fmt.Fprintf(tw, "  Probe model:\t%s\n", probeModel)
+	if c.Probe.Kind != "grok" {
+		fmt.Fprintf(tw, "  Probe model:\t%s\n", probeModel)
+	}
 	fmt.Fprintf(tw, "  Works in:\t%s\n", c.ProbeWorkdir())
 	tw.Flush()
 }
@@ -1604,7 +1676,9 @@ func printFallbackAddNext(w io.Writer, p *fallbackAddPlan) {
 	}
 	fmt.Fprintln(w, "  1. Preview the check. Free: no model call.")
 	command("check", "--id "+id+" --exact --dry-run")
-	if p.bb != nil {
+	if p.candidate.Probe.Kind == "grok" {
+		fallbackAddWrap(w, "  2. Run the check. ", "     ", fallbackAddFreeCheck)
+	} else if p.bb != nil {
 		fmt.Fprintf(w, "  2. Check the local %s CLI's login and this model with one real\n", p.candidate.Probe.Kind)
 		fmt.Fprintln(w, "     request. It uses that login's quota and may cost money. It does not")
 		fmt.Fprintln(w, "     test the account BB uses for the thread.")

@@ -41,26 +41,26 @@ func TestByTimes(t *testing.T) {
 func TestByTokens(t *testing.T) {
 	n := func(v int64) *int64 { return &v }
 	for _, c := range []struct {
-		name                 string
-		input, cached, write *int64
-		want                 Label
+		name                    string
+		uncached, cached, write *int64
+		want                    Label
 	}{
-		{"nearly all read from the cache", n(100000), n(98000), nil, Warm},
-		{"exactly half", n(1000), n(500), nil, Warm},
-		{"just under half", n(1000), n(499), nil, Cold},
+		{"nearly all read from the cache", n(2000), n(98000), nil, Warm},
+		{"exactly half", n(500), n(500), nil, Warm},
+		{"just under half", n(501), n(499), nil, Cold},
 		{"nothing read from the cache", n(100000), n(0), nil, Cold},
-		{"all read from the cache", n(1000), n(1000), nil, Warm},
+		{"all read from the cache", n(0), n(1000), nil, Warm},
 		{"no input count", nil, n(500), nil, Unknown},
 		{"no cached count", n(1000), nil, nil, Unknown},
 		{"no counts", nil, nil, nil, Unknown},
-		{"a cache-write count: another shape, not read", n(1000), n(900), n(50), Unknown},
-		{"a zero cache-write count is still another shape", n(1000), n(900), n(0), Unknown},
-		{"more cached than input: another meaning, not read", n(1000), n(5000), nil, Unknown},
+		{"a cache-write count: another shape, not read", n(100), n(900), n(50), Unknown},
+		{"a zero cache-write count is still another shape", n(100), n(900), n(0), Unknown},
+		{"a negative uncached count", n(-1), n(1000), nil, Unknown},
 		{"no input", n(0), n(0), nil, Unknown},
 		{"a negative count", n(1000), n(-1), nil, Unknown},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := ByTokens(c.input, c.cached, c.write); got != c.want {
+			if got := ByTokens(c.uncached, c.cached, c.write); got != c.want {
 				t.Fatalf("got %s, want %s", got, c.want)
 			}
 		})
