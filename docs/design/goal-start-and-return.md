@@ -1,6 +1,6 @@
 # Starting a goal with less asking, and what comes back (design)
 
-Status: **sentences 1, 2, 3 and 5 accepted on 2027-01-02, as written; [the fixes for the contradictions a review found](#contradictions-found-in-review) accepted on 2027-01-02, as written (rows i-a, 1, 2, 4 and 6, and row 3 in variant 3b); for sentence 4, variant 2 accepted on 2027-01-02, and its text is not in `AGENTS.md` yet; nothing here is built or released.** The four accepted sentences (rule A reworded, rule B's choice of a project by a first line, rule C with appending and agent-supplied text, and a new project's folder) and the accepted fixes are in `AGENTS.md`. They permit what later pull requests build; they add no behaviour by themselves. Sentence 4, on what may start a new loop's supervisor after a confirmation outside Studio and what notices a goal, is accepted in variant 2; [its exact placement](#the-reach-rule-what-starts-the-new-loops-supervisor) in the rule as it now stands is not settled. Until it is in `AGENTS.md`, a click on the menu app or a notification, a tap in Telegram, and a start under "start without asking" cannot be built, because nothing may yet start the loop's supervisor for them. Findings marked **unverified** were not tried.
+Status: **sentences 1, 2, 3 and 5 accepted on 2027-01-02, as written; [the fixes for the contradictions a review found](#contradictions-found-in-review) accepted on 2027-01-02, as written (rows i-a, 1, 2, 4 and 6, and row 3 in variant 3b); sentence 4 accepted on 2027-01-02 in variant 2; nothing here is built or released.** The four accepted sentences (rule A reworded, rule B's choice of a project by a first line, rule C with appending and agent-supplied text, and a new project's folder) and the accepted fixes are in `AGENTS.md`, and so is sentence 4. They permit what later pull requests build; they add no behaviour by themselves. Sentence 4, on what may start a new loop's supervisor after a confirmation outside Studio and what notices a goal, is accepted in variant 2 and is in [the reach rule](#the-reach-rule-what-starts-the-new-loops-supervisor). Until the parts are built, a click on the menu app or a notification, a tap in Telegram, and a start under "start without asking" cannot be built, because nothing may yet start the loop's supervisor for them. Findings marked **unverified** were not tried.
 
 The direction this page works out, decided in substance and not yet as rule text:
 
@@ -13,7 +13,7 @@ Points 3 and 4 open real risks. This page names them and proposes limits. It als
 
 ## The proposed sentences
 
-Each is shown against the text `AGENTS.md` had before. Changed words are in bold in the "after" text. The "after" text of rules A, B and C and of the new project's folder is what this pull request puts into `AGENTS.md`; the reach rule is unchanged: variant 2 was accepted on 2027-01-02 and is not placed yet. Of the two amended sentences in the next table, the first was accepted on 2027-01-02 (row i-a below) and the second was withdrawn: that sentence is back to the wording on `main` (row i-b below).
+Each is shown against the text `AGENTS.md` had before. Changed words are in bold in the "after" text. The "after" text of rules A, B and C and of the new project's folder is what this pull request puts into `AGENTS.md`; the reach rule has variant 2, accepted on 2027-01-02. Of the two amended sentences in the next table, the first was accepted on 2027-01-02 (row i-a below) and the second was withdrawn: that sentence is back to the wording on `main` (row i-b below).
 
 ### Sentences amended to agree
 
@@ -96,15 +96,15 @@ The part about a note also needs the Notes design's own rules (draft pull reques
 
 ### The reach rule: what starts the new loop's supervisor
 
-Today only a launch confirmed in Studio may install a loop's user service and start its supervisor, and the list of exceptions ends "nothing else installs or starts looptender". A click on a notification, a tap, and a start under the switch all need something to start the supervisor.
+Before this change, only a launch confirmed in Studio could install a loop's user service and start its supervisor, and the list of exceptions ends "nothing else installs or starts looptender". A click on a notification, a tap, and a start under the switch all need something to start the supervisor.
 
-The rule now has four exceptions: the router service, a coordinator launch confirmed in Studio, Start at login for the menu app, and opening the menu app at an agent's request. Both variants change only the second one. The other three, and the sentences on a menu opened at an agent's request, stay word for word as they are; the "…" in the quotes below stands for them and must not be dropped when a variant is put into `AGENTS.md`.
+The rule had four exceptions: the router service, a coordinator launch confirmed in Studio, Start at login for the menu app, and opening the menu app at an agent's request. Both variants change only the second one. The other three, and the sentences on a menu opened at an agent's request, stay word for word as they are; the "…" in the quotes below stands for them and must not be dropped when a variant is put into `AGENTS.md`.
 
 Before (as on `main`), the second exception and the words around it:
 
 > Four exceptions: … ; confirming a coordinator launch in Studio (the fifth case below) may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; a person may turn on Start at login for the menu app on macOS, … ; and on macOS an agent's session may ask Looptender to open the menu app, … ; nothing else installs or starts looptender.
 
-Two variants were proposed. They differ only in what does the noticing. **Variant 2 was accepted on 2027-01-02.** Its text is not in `AGENTS.md` yet: the wording that was accepted was written against the rule as it stood with two exceptions, and the rule on `main` now has four, so where its words go, and whether it also refuses a menu an agent asked for as the form below does, is being settled before it is placed.
+Two variants were proposed. They differ only in what does the noticing. **Variant 2 was accepted on 2027-01-02** and is in `AGENTS.md`. The accepted words were written against the rule as it stood with two exceptions, so two mechanical changes were made to fit the rule with four: "Four exceptions" reads "Five exceptions", and the word "and" before "turning a source on" is left out, because two more exceptions follow it in the list. No other word differs from what was accepted.
 
 **Variant 1: only a process the person already runs.**
 
@@ -114,7 +114,7 @@ In plain words: a goal confirmed outside Studio may start its loop properly. Not
 
 **Variant 2: one small watching service, installed when a source is turned on.**
 
-> **Five** exceptions: … ; **a coordinator launch confirmed as the fifth case below allows, on any of its surfaces or under its "start without asking" switch,** may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; **turning a source on, which only a person does in their own local Studio session or from an ordinary terminal after a review that shows it, and which is refused from a BB thread, a supervised session and a menu an agent asked for (a cooperative check), may install one per-user watching service for that device (launchd or systemd) that notices goals and does nothing else: it reads only what the folder rule allows, starts nothing except through a launch confirmed as the fifth case allows, and is removed when the last source on that device is turned off;** a person may turn on Start at login for the menu app on macOS, … ; and on macOS an agent's session may ask Looptender to open the menu app, … ; nothing else installs or starts looptender.
+> **Five** exceptions: … ; **a coordinator launch confirmed as the fifth case below allows, on any of its surfaces or under its "start without asking" switch,** may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; **turning a source on, which only a person does in their own local Studio session or from an ordinary terminal after a review that shows it, and which is refused from a BB thread or a supervised session (a cooperative check), may install one per-user watching service for that device (launchd or systemd) that notices goals and does nothing else: it reads only what the folder rule allows, starts nothing except through a launch confirmed as the fifth case allows, and is removed when the last source on that device is turned off;** a person may turn on Start at login for the menu app on macOS, … ; and on macOS an agent's session may ask Looptender to open the menu app, … ; nothing else installs or starts looptender.
 
 In plain words: turning a source on also installs one small background service for that person's account. It looks at the chosen folder or notes and offers what is ready, so a note from the phone works with no app open, also after a restart of the computer. It can start nothing by itself: a start still needs a confirmation, or the phrase under "start without asking". Turning the last source off removes it.
 
@@ -127,6 +127,8 @@ In plain words: turning a source on also installs one small background service f
 | After a restart | The person opens the menu app again, or set it to open at login | Nothing to do |
 
 **Recommendation: variant 2.** The aim is that a person writes anywhere and the work starts. Under variant 1 that depends on an app the person must remember to keep open, and it fails silently when the app is closed. The service is narrow: it only notices, a person installs it in a reviewed step, and removing the last source removes it. The cost is one more thing running and one more exception in the reach rule. Under variant 2 the setup review must say plainly that goals are noticed whenever the person is logged in.
+
+**An open question, not in the rule: refusing a menu an agent asked for.** The accepted words refuse turning a source on from a BB thread or a supervised session. A stricter variant would also refuse it from a menu an agent asked for, reading "refused from a BB thread, a supervised session and a menu an agent asked for (a cooperative check)". The rule already says such a menu carries no person authority and opens Studio only as a session refused every person-only action, so the stricter words would state that here too. They are proposed and need the owner's yes; it is [choice 15](#choices).
 
 **Unverified** for variant 2: whether a per-user service may read a folder in iCloud Drive or the person's notes without a permission prompt that only an app can show, on current macOS. If it cannot, variant 2 works for plain folders only and the menu app is still needed for the rest.
 
@@ -457,11 +459,11 @@ A watched folder in iCloud Drive makes the same files reachable from the phone's
 
 | # | Choice | State |
 | --- | --- | --- |
-| 1 | The sentences | Rules A, B and C and the new project's folder accepted on 2027-01-02, as written. [The fixes found in review](#contradictions-found-in-review) accepted on 2027-01-02: rows i-a, 1, 2, 4 and 6, and row 3 in variant 3b. The reach sentence: variant 2 accepted on 2027-01-02, not placed yet |
+| 1 | The sentences | Rules A, B and C and the new project's folder accepted on 2027-01-02, as written. [The fixes found in review](#contradictions-found-in-review) accepted on 2027-01-02: rows i-a, 1, 2, 4 and 6, and row 3 in variant 3b. The reach sentence: variant 2 accepted on 2027-01-02 |
 | 2 | Start without asking, with its limits | Accepted, in rule A. Refusing it for notes that report they are shared is this page's proposal, used as written when it is built |
 | 3 | The presence check to turn the switch on | Open. The switch has only a cooperative check today, while other loosening needs the OS presence check; the switch is not built until this is decided |
 | 4 | A notification's button starting directly for a short goal, or always opening the review first | Open |
-| 5 | What notices a goal: only processes a person already runs, or one small watching service (recommended) | One small watching service (variant 2) accepted on 2027-01-02. Its text is not in `AGENTS.md` yet |
+| 5 | What notices a goal: only processes a person already runs, or one small watching service (recommended) | One small watching service (variant 2) accepted on 2027-01-02, in the reach rule |
 | 6 | The home folder's default, `~/Looptender`, and `git init` by Looptender with no commit | `git init` with no commit is accepted, in the new sentence. The default name is open |
 | 7 | `Project:` as the first line, and a new project when a goal says nothing | Accepted, in rule B and the new sentence |
 | 8 | A follow-up while the loop works becomes a reply | Accepted, in rule C. Under "start without asking" it is delivered as further goal text and never as a reply (row 3b, accepted on 2027-01-02) |
@@ -471,6 +473,7 @@ A watched folder in iCloud Drive makes the same files reachable from the phone's
 | 12 | How the result is seen: the folder, then links the agent reports, then an opt-in page with its own design; no public tunnel | The folder's path and agent-reported links are allowed by rule C. Serving a page is open and needs its own sentence |
 | 13 | "Looks ready?" kept for a first goal only while "start without asking" is off | Rule A keeps the one question after ten minutes. Limiting it to a first goal is this page's proposal |
 | 14 | Plain text first: the starter file, and one fixed line beside an `.rtf` file | Accepted, in rule C |
+| 15 | Turning a source on is also refused from a menu an agent asked for | Open. Proposed as a stricter variant of the reach sentence; not in the rule |
 
 ## Undecided, whatever is chosen
 
