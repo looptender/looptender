@@ -14,6 +14,7 @@ import (
 
 const (
 	coordinatorStartHold       = "The coordinator launch from Studio did not confirm its start; check the session before resuming."
+	terminalStartHold          = "The start of this loop from a terminal ended with an unknown outcome; it is never retried. Check the loop before resuming."
 	coordinatorStartUnclear    = "Start unclear"
 	coordinatorStarting        = "Starting"
 	coordinatorLaunchLongest   = 5 * time.Minute
@@ -56,7 +57,10 @@ func coordinatorTurnedOff(stateDir string) bool {
 }
 
 func latestCoordinatorLaunch(dir, loop, stateDir string) (entry *coordinatorLaunchEntry, newest bool) {
-	if !strings.HasSuffix(filepath.Clean(stateDir), filepath.Join(string(filepath.Separator)+loop, "setup", "state")) {
+	clean, below := filepath.Clean(stateDir), string(filepath.Separator)+loop
+	studio := strings.HasSuffix(clean, filepath.Join(below, "setup", "state"))
+	terminal := !studio && strings.HasSuffix(clean, filepath.Join(below, "state"))
+	if !studio && !terminal {
 		return nil, false
 	}
 	rec, err := readCoordinatorLaunches(dir)
@@ -64,7 +68,7 @@ func latestCoordinatorLaunch(dir, loop, stateDir string) (entry *coordinatorLaun
 		return nil, false
 	}
 	for i := len(rec.Entries) - 1; i >= 0; i-- {
-		if rec.Entries[i].Loop == loop && rec.Entries[i].Via != coordinatorLaunchViaTerminal {
+		if rec.Entries[i].Loop == loop && (rec.Entries[i].Via == coordinatorLaunchViaTerminal) == terminal {
 			return &rec.Entries[i], i == len(rec.Entries)-1
 		}
 	}
@@ -75,7 +79,7 @@ func coordinatorStartOf(loop, stateDir string, ctl control.File, now time.Time) 
 	if ctl.SupersededBy != "" || ctl.Stop || ctl.Completed || (ctl.Enabled && !ctl.AwaitingUser) {
 		return nil
 	}
-	held := ctl.AwaitingUser && ctl.Note == coordinatorStartHold
+	held := ctl.AwaitingUser && (ctl.Note == coordinatorStartHold || ctl.Note == terminalStartHold)
 	var entry *coordinatorLaunchEntry
 	newest := false
 	dir, err := coordinatorLaunchesDir()
@@ -90,15 +94,19 @@ func coordinatorStartOf(loop, stateDir string, ctl control.File, now time.Time) 
 		return nil
 	}
 	out := &coordinatorStart{TurnedOn: ctl.Enabled}
+	from := "Studio"
+	if (entry != nil && entry.Via == coordinatorLaunchViaTerminal) || (entry == nil && ctl.Note == terminalStartHold) {
+		from = "a terminal"
+	}
 	if entry != nil {
 		at := entry.At
 		out.Since = &at
 		if newest && entry.Outcome == coordinatorLaunchStarted && now.Sub(at) < coordinatorLaunchLongest && errors.Is(coordinatorLaunchProbe(dir), errCoordinatorLaunchBusy) {
-			out.Running, out.Text = true, "Its launch from Studio is still running."
+			out.Running, out.Text = true, "Its launch from "+from+" is still running."
 			return out
 		}
 	}
-	out.Text = "Its start from Studio is unclear: Looptender could not confirm that its supervisor started, and nothing is retried. "
+	out.Text = "Its start from " + from + " is unclear: Looptender could not confirm that its supervisor started, and nothing is retried. "
 	if ctl.Enabled {
 		out.Text += "It is held and sends nothing. Check the loop, then resume it to let the coordinator work, or stop it."
 	} else {

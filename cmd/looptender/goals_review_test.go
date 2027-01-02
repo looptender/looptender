@@ -92,12 +92,12 @@ func (f goalsReviewFixture) nothingWritten(t *testing.T) {
 
 func TestGoalReviewOfAnOfferedGoalStartsALoopThatCarriesItsText(t *testing.T) {
 	f := newGoalsReviewFixture(t, fictionalOfferedGoal)
-	code, out, errOut := f.review("show", "yes")
+	code, out, errOut := f.review("yes")
 	if code != exitOK || *f.starts != 1 {
 		t.Fatalf("%d, %d starts\n%s\n%s", code, *f.starts, errOut, out)
 	}
 	for _, want := range []string{"Review: start loop " + f.name + " from an offered goal", "PERMISSIONS THE AGENT GETS", "From: file, plan.txt, saved 3 hours ago, on example-device",
-		"The whole goal, 2 lines", "----- goal -----\n" + fictionalCleanGoal + "\n----- end -----", "Project\n  " + f.project, "----- first message -----", "Expires in 60 minutes", "Loop " + f.name + " is set up. Starting it."} {
+		"2 lines, ", "It is shown whole at the end of the first message below", "First message, exactly as the agent receives it; the goal is its last part", fictionalCleanGoal + "\n----- end -----", "Project\n  " + f.project, "----- first message -----", "Expires in 60 minutes", "Loop " + f.name + " is set up. Starting it."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q\n%s", want, out)
 		}
@@ -288,7 +288,7 @@ func TestGoalReviewHoldsTheLoopWhenTheStartHasNoClearResult(t *testing.T) {
 		t.Fatalf("the loop is not held: %+v %v", ctl, err)
 	}
 	got := f.entries(t)
-	if len(got) != 1 || got[0].State != goalinbox.Unknown || got[0].Goal == "" || got[0].Loop != f.name {
+	if len(got) != 1 || got[0].State != goalinbox.Unknown || got[0].Goal != "" || got[0].Loop != f.name {
 		t.Fatalf("the offer: %+v", got)
 	}
 	if code, out, _ := f.review("yes"); code != exitOK || !strings.Contains(out, "No goal is waiting") || *f.starts != 1 {
@@ -321,7 +321,8 @@ func TestGoalReviewShowsALongGoalInFullOnRequest(t *testing.T) {
 		t.Fatalf("%d\n%s\n%s", code, out, errOut)
 	}
 	first := out[:strings.Index(out, "Type yes")]
-	if !strings.Contains(first, "The first 12 of 41 lines") || strings.Contains(first, "fictional-last") || !strings.Contains(first, "Type goal to read all of it") || !strings.Contains(out, "or goal to read the whole goal") {
+	if !strings.Contains(first, "Its first 12 lines are shown") || !strings.Contains(first, "41 lines, ") || !strings.Contains(first, "----- first message -----") ||
+		!strings.Contains(first, "----- end of the part shown; 29 more lines of the goal follow -----") || strings.Count(first, "Step of the fictional-offered plan") != 12 || strings.Contains(first, "fictional-last") || !strings.Contains(first, "Type goal to read all of it") || !strings.Contains(out, "or goal to read the whole goal") {
 		t.Fatalf("the review of a long goal\n%s", first)
 	}
 	if !strings.Contains(out[len(first):], "The fictional-last line.\n----- end -----") {

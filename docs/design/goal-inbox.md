@@ -143,7 +143,7 @@ Goal text is always shown as plain text, never as markup, links or buttons. **Th
 | --- | --- | --- | --- |
 | Telegram (paired chat) | A message from the poller | A **Start** button | A **Show all** button sends the rest as plain messages |
 | Studio (the person's own local session) | An entry under Needs you | The review's own Confirm | Shown in full |
-| Terminal | `looptender goals review` prints it | Typing `yes` | `show`, as in `start --goal` |
+| Terminal | `looptender goals review` prints it | Typing `yes` | Printed in the review |
 
 Every surface confirms the same offer with the same id, and the first valid confirmation wins. The others then say it was already answered.
 
@@ -154,10 +154,12 @@ Every surface confirms the same offer with the same id, and the first valid conf
 `looptender goals review` shows the next waiting goal in a terminal and starts its loop on a typed `yes`. No source is built yet, so today it always answers that no goal is waiting; it is checked with fixtures only.
 
 - It is refused from a BB thread or a supervised session, when its output is not a terminal, and when the terminal cannot throw away what was typed before the question (cooperative checks).
-- The review lists the permissions first, then where the goal came from, the goal (whole, or its length with `goal` to read all of it), the project, the route and the limits. `show` prints the first message. Any answer but `yes` declines the goal.
+- The review lists the permissions first, then where the goal came from, the project and the route, then the first message in full, exactly as the agent receives it, and the limits. The goal is the last part of that message and is shown there once: whole, or its first lines with `goal` to read all of it. Any answer but `yes` declines the goal.
+- The review says the supervisor runs in the background after the command ends. That start follows a person's typed `yes` in their own terminal, as `looptender start` does.
 - On `yes` the loop is set up with the standard preset. The confirmed text is stored in the loop's state folder with its digest, [as every goal text is](../goals.md#the-goal-in-the-persons-own-words), and the first message the loop saved must match the one shown, word for word, or nothing starts. The preview is put together in a scratch folder, so it needs nothing in the state folder before the `yes`.
 - A start takes a place in the device's record of coordinator launches, the one Studio uses, with the same lock and the same format: one launch at a time and six in 24 hours, counted across Studio, `start --goal` and this command. The command checks before it shows a review, and a refusal there leaves the goal waiting and uses none of its reviews. It checks again after the `yes`, before anything is written; a refusal then returns the goal to waiting, and that review is counted. The launch lock is not held while a person reads, so a review never blocks a launch from Studio.
-- A start that ends without a clear result is recorded as unknown in both records, counts against the six, holds the loop for a person and is never retried.
+- A start that ends without a clear result is recorded as unknown in both records, counts against the six, holds the loop for a person and is never retried. If the hold itself cannot be written, the command says that the agent may be running and how to stop it, and the launch record says the loop could not be held.
+- Studio reads a terminal start left started or unknown as that loop's latest launch, and says it was started from a terminal.
 - Studio's own launch review does not take an offered goal yet. It builds its loop without `goal_text_file`, so a goal is confirmed there only once that review can show the same first message.
 
 ### Caps

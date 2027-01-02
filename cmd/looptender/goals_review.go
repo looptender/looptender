@@ -102,6 +102,8 @@ func goalVoidSentence(reason goalinbox.VoidReason) string {
 		return "its project is not enabled for goals from that place"
 	case goalinbox.VoidProjectStopped:
 		return "its project has a standing stop"
+	case goalVoidRecordChanged:
+		return "its stored text no longer matches what was recorded when it was offered"
 	}
 	return "it no longer stands"
 }
@@ -324,11 +326,10 @@ func printGoalsReview(w io.Writer, r startGoalReview, entry goalOfferEntry, f go
 	}
 	fmt.Fprintf(w, "Goal\n  From: %s, on %s\n", from, entry.Device)
 	if view.Whole {
-		fmt.Fprintf(w, "  The whole goal, %d lines, %d characters:\n", view.Lines, view.Chars)
+		fmt.Fprintf(w, "  %d lines, %d characters. It is shown whole at the end of the first message below.\n", view.Lines, view.Chars)
 	} else {
-		fmt.Fprintf(w, "  The first %d of %d lines (%d characters in all). Type goal to read all of it before you answer:\n", view.ShownLines, view.Lines, view.Chars)
+		fmt.Fprintf(w, "  %d lines, %d characters. Its first %d lines are shown at the end of the first message below. Type goal to read all of it before you answer.\n", view.Lines, view.Chars, view.ShownLines)
 	}
-	fmt.Fprintf(w, "----- goal -----\n%s\n----- end -----\n", view.Shown)
 	if view.ControlRemoved > 0 {
 		fmt.Fprintf(w, "  %d characters that draw nothing were removed from it.\n", view.ControlRemoved)
 	}
@@ -338,7 +339,18 @@ func printGoalsReview(w io.Writer, r startGoalReview, entry goalOfferEntry, f go
 	for _, line := range savedRouteLines(r.cfg.Loop.Agent) {
 		fmt.Fprintf(w, "  %s\n", line)
 	}
-	fmt.Fprintf(w, "First message\n  %d characters: looptender's standing instructions for a loop, the goal record with whatever working agreement, shared rules, memory and away lines this device holds for the loop, and the goal above at its end. Type show to read it.\n", len([]rune(r.message)))
+	message := strings.TrimRight(r.message, "\n")
+	fixed, ends := strings.CutSuffix(message, entry.Goal)
+	switch {
+	case !ends:
+		fmt.Fprintf(w, "First message, exactly as the agent receives it\n----- first message -----\n%s\n----- end -----\n", message)
+	case view.Whole:
+		fmt.Fprintf(w, "First message, exactly as the agent receives it; the goal is its last part\n----- first message -----\n%s%s\n----- end -----\n", fixed, view.Shown)
+	default:
+		fmt.Fprintf(w, "First message, as the agent receives it, with the first %d of the goal's %d lines; the goal is its last part\n----- first message -----\n%s%s\n----- end of the part shown; %d more lines of the goal follow -----\n",
+			view.ShownLines, view.Lines, fixed, view.Shown, view.Lines-view.ShownLines)
+	}
+	fmt.Fprintf(w, "  %s\n", r.messageNote)
 	fmt.Fprintf(w, "Limits\n  %s\n", startGoalLimits(r.cfg))
 	fmt.Fprintln(w, "Supervisor\n  Runs in the background after this command ends. It does not restart after this computer restarts.")
 	fmt.Fprintf(w, "This review\n  Expires in %d minutes. At most %d goal reviews are shown on this device in 24 hours.\n\n", int(goalinbox.ReviewLifetime/time.Minute), goalinbox.ReviewsPerDay)
@@ -346,7 +358,7 @@ func printGoalsReview(w io.Writer, r startGoalReview, entry goalOfferEntry, f go
 
 func (r *goalsReviewRun) ask(p initPrompter, review startGoalReview, view goalinbox.GoalView) error {
 	printGoalsReview(r.e.stdout, review, r.entry, r.facts, view)
-	question := "Type yes to start the agent, show to read the first message"
+	question := "Type yes to start the agent"
 	if !view.Whole {
 		question += ", or goal to read the whole goal"
 	}
@@ -370,8 +382,6 @@ func (r *goalsReviewRun) ask(p initPrompter, review startGoalReview, view goalin
 		switch answer := strings.TrimSpace(line); {
 		case answer == "yes":
 			return nil
-		case answer == "show":
-			fmt.Fprintf(r.e.stdout, "\n----- first message -----\n%s\n----- end -----\n%s\n\n", strings.TrimRight(review.message, "\n"), review.messageNote)
 		case answer == "goal" && !view.Whole:
 			fmt.Fprintf(r.e.stdout, "\n----- goal -----\n%s\n----- end -----\n\n", r.entry.Goal)
 		default:
@@ -523,11 +533,19 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 	plain := e
 	plain.stderr = &startGoalErrors{e.stderr, cfg.Path()}
 	if code := startResolved(plain, cfg.Path(), true, false, nil); code != exitOK {
-		_, _ = control.Update(cfg.Loop.StateDir, func(f *control.File) {
-			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, "the start of this loop from an offered goal ended with an unknown outcome; it is never retried", nil
+		_, holdErr := control.Update(cfg.Loop.StateDir, func(f *control.File) {
+			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, terminalStartHold, nil
 		})
-		_ = slot.end(coordinatorLaunchUncertain, terminalLaunchNotConfirmed)
+		detail := terminalLaunchNotConfirmed
+		if holdErr != nil {
+			detail = terminalLaunchNotHeld
+		}
+		_ = slot.end(coordinatorLaunchUncertain, detail)
 		r.finish(goalinbox.LaunchUnknown, name, cfg.Loop.StateDir)
+		if holdErr != nil {
+			e.errf("goals review: the start of loop %s ended without a clear result, and looptender could not hold the loop, so its agent may be running. The start is never retried. Look at it now with: looptender status -c %s  To stop it, run: looptender stop -c %s", name, shellQuote(cfg.Path()), shellQuote(cfg.Path()))
+			return code
+		}
 		e.errf("goals review: the start of loop %s ended without a clear result. The loop is held for you and the start is never retried. To see its state, run: looptender status -c %s", name, shellQuote(cfg.Path()))
 		return code
 	}

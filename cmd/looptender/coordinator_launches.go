@@ -268,6 +268,7 @@ func (s *coordinatorLaunchSlot) Release() {
 const (
 	coordinatorLaunchViaTerminal = "terminal"
 	terminalLaunchNotConfirmed   = "the start from a terminal ended without a clear result"
+	terminalLaunchNotHeld        = "the start from a terminal ended without a clear result, and the loop could not be held"
 	terminalLaunchBusy           = "another coordinator launch is running on this device"
 	terminalLaunchUnread         = "the record of coordinator launches cannot be read, so no launch is counted or started"
 	terminalLaunchNoFolder       = "the folder for the record of coordinator launches cannot be used, so no launch is counted or started"

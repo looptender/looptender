@@ -2,10 +2,14 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/goalinbox"
 )
 
@@ -215,5 +219,61 @@ func TestGoalReviewRefusedAfterTheYesReturnsTheGoalToWaiting(t *testing.T) {
 	}
 	if _, launches := terminalLaunchRecord(t); len(launches) != 0 {
 		t.Errorf("the refusal was counted as a launch: %+v", launches)
+	}
+}
+
+func TestStudioShowsATerminalStartLeftUnclearAsStartedFromATerminal(t *testing.T) {
+	f := newGoalsReviewFixture(t, fictionalOfferedGoal)
+	starts := f.starts
+	startDetached = func(env, string, string, bool) int { *starts++; return exitFailed }
+	if code, out, errOut := f.review("yes"); code == exitOK {
+		t.Fatalf("%d\n%s\n%s", code, errOut, out)
+	}
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := terminalLaunchRecord(t)
+	entry, newest := latestCoordinatorLaunch(dir, f.name, cfg.Loop.StateDir)
+	if entry == nil || !newest || entry.Via != coordinatorLaunchViaTerminal || entry.Outcome != coordinatorLaunchUncertain {
+		t.Fatalf("the loop's latest launch: %+v %v", entry, newest)
+	}
+	ctl, err := control.Load(cfg.Loop.StateDir)
+	if err != nil || !ctl.AwaitingUser || ctl.Note != terminalStartHold {
+		t.Fatalf("control: %+v %v", ctl, err)
+	}
+	got := coordinatorStartOf(f.name, cfg.Loop.StateDir, ctl, time.Now())
+	if got == nil || got.Running || !strings.Contains(got.Text, "Its start from a terminal is unclear") || strings.Contains(got.Text, "Studio") {
+		t.Fatalf("what Studio shows: %+v", got)
+	}
+}
+
+func TestGoalReviewReportsAndRecordsAHoldThatCouldNotBeSet(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("the fixture makes a folder read-only with a file mode")
+	}
+	f := newGoalsReviewFixture(t, fictionalOfferedGoal)
+	starts := f.starts
+	startDetached = func(_ env, _ string, path string, _ bool) int {
+		*starts++
+		cfg, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(cfg.Loop.StateDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(cfg.Loop.StateDir, 0o700) })
+		return exitFailed
+	}
+	code, out, errOut := f.review("yes")
+	if code == exitOK || !strings.Contains(errOut, "looptender could not hold the loop, so its agent may be running") || strings.Contains(errOut, "The loop is held for you") {
+		t.Fatalf("%d\n%s\n%s", code, errOut, out)
+	}
+	if _, entries := terminalLaunchRecord(t); len(entries) != 1 || entries[0].Outcome != coordinatorLaunchUncertain || entries[0].Detail != terminalLaunchNotHeld {
+		t.Fatalf("launch record: %+v", entries)
+	}
+	if got := f.entries(t); len(got) != 1 || got[0].State != goalinbox.Unknown {
+		t.Fatalf("the offer: %+v", got)
 	}
 }
