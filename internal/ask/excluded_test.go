@@ -142,6 +142,8 @@ func TestEveryRequestAskTakesIsListedWithItsClassAndWhyItIsAllowed(t *testing.T)
 		"account/set_account_reserve":      {"changes an account, a login or a hold", "the design keeps the personal reserve: it only keeps more of an account's usage back, and touches no login, credential or hold"},
 		"account/set_reserve":              {"changes an account, a login or a hold", "another spelling of set_account_reserve"},
 		"account/set_default_route_order":  {"changes an account, a login or a hold", "the design keeps this switch: it links the order of accounts a person set to the default route order, and touches no login, credential or hold"},
+		"loop/step_off":                    {"none", "a step of the loop's own list is turned off, so the loop has one place fewer to go; nothing is added, moved or removed"},
+		"loop/step_on":                     {"raises a cap or an effort", "the design keeps turning a step back on: it is a step a person put in that loop's own list, with the model, account and effort they gave it, behind the Routes review; no step is added or changed"},
 		"loop/set_send_allowance":          {"raises a cap or an effort", "only a number below the allowance the loop has is taken, and the Routes review refuses it again if it would raise; raising and renewing are not taken"},
 		"away/end":                         {"starts or raises an away state", "ending only lowers: anyone may end an away state, and no request starts or raises one"},
 		"schedule/disable":                 {"creates a conversation", "a disabled schedule starts no session; enabling or running one is not taken"},

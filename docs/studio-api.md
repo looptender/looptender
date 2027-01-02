@@ -2902,6 +2902,12 @@ without side effects on `GET`.
      - `{"action": "add", "account": "<handle>", "model": "example-model", "limit": "example-group", "behavior": "headless", "at": 1}` (from v0.6.0; see below)
      - `{"action": "move", "loop": "<optional key>", "id": "<route id>", "to": <1-based position>}`
      - `{"action": "off"|"on"|"remove", "loop": "<optional key>", "id": "<route id>"}`
+       For `off` and `on` on a loop's own list, `"rank": <place, 2 or more>`
+       with `"model": "<model>"` may stand in for `id`, which an Ask card's
+       body does: the review is for the step at that place, and answers
+       `review_again` when the list is not the loop's own, cannot be read, or
+       has another model there. `rank` is read with no other action, and never
+       beside `id`.
      - `{"action": "follow_standard"|"own", "loop": "<key>"}`
      - `{"action": "set_send_allowance", "loop": "<key>", "allowance": <positive integer>}`.
        With `"lowerOnly": true`, which an Ask card's body carries, the review

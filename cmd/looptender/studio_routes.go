@@ -172,6 +172,7 @@ type studioRouteActionRequest struct {
 	ExpectedRevision string             `json:"expectedRevision,omitempty"`
 	Allowance        *int64             `json:"allowance,omitempty"`
 	LowerOnly        bool               `json:"lowerOnly,omitempty"`
+	Rank             int                `json:"rank,omitempty"`
 	Reserve          *int64             `json:"reserve,omitempty"`
 	Account          string             `json:"account,omitempty"`
 	Model            string             `json:"model,omitempty"`
@@ -670,7 +671,7 @@ func decodeStudioRouteRequest(body io.Reader, prepare bool) (studioRouteActionRe
 	if err != nil || len(raw) == 0 {
 		return studioRouteActionRequest{}, false
 	}
-	allowed := []string{"action", "loop", "id", "to", "order", "disabled", "switchAt", "expectedRevision", "allowance", "lowerOnly", "reserve", "account", "model", "effort", "limit", "behavior", "newConversation", "at"}
+	allowed := []string{"action", "loop", "id", "to", "order", "disabled", "switchAt", "expectedRevision", "allowance", "lowerOnly", "rank", "reserve", "account", "model", "effort", "limit", "behavior", "newConversation", "at"}
 	if !strictJSONObjectKeys(raw, allowed, nil) {
 		return studioRouteActionRequest{}, false
 	}
@@ -750,6 +751,17 @@ func decodeStudioRouteRequest(body io.Reader, prepare bool) (studioRouteActionRe
 			}
 		}
 	case "off", "on", "remove":
+		if seen["rank"] {
+			if req.Action == "remove" || req.Loop == "" || req.Rank < 2 || req.Rank > config.MaxStandardRoutes+1 || req.Model == "" || len(req.Model) > 128 {
+				return studioRouteActionRequest{}, false
+			}
+			for k := range seen {
+				if !slices.Contains([]string{"action", "loop", "rank", "model"}, k) {
+					return studioRouteActionRequest{}, false
+				}
+			}
+			break
+		}
 		if !seen["id"] || !validRoutePlanID(req.ID) {
 			return studioRouteActionRequest{}, false
 		}
@@ -1012,6 +1024,18 @@ func (c *panelChanges) prepareStudioRoute(session string, req studioRouteActionR
 		return c.prepareStudioRouteAdd(session, req, now)
 
 	default:
+		if req.Rank > 0 {
+			entry, ok := panelRouteEntry(c.registry, req.Loop)
+			if !ok {
+				return panelChangeReply{}, http.StatusNotFound
+			}
+			lv := loopRoutes(routeLoopRef{path: entry.ConfigPath, name: entry.Loop}, now)
+			at := req.Rank - 2
+			if lv.List != "own" || lv.ListUnreadable || at >= len(lv.Routes) || lv.Routes[at].Model != req.Model || !validRoutePlanID(lv.Routes[at].ID) {
+				return studioRouteReviewAgain("That step is not where it was in this loop's own list. Look at the list and ask again; nothing was changed."), http.StatusOK
+			}
+			req.ID = lv.Routes[at].ID
+		}
 		return c.prepareStudioRouteEdit(session, req, now)
 	}
 }
