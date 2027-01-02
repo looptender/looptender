@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -82,6 +83,13 @@ func TestFinishAddsItsSinkToTheRealSessionpipeProgram(t *testing.T) {
 	}
 	args := append([]string{"-c", r.path}, finishEverything(finishRepo(t))...)
 	code = finishCommand(env{ctx: t.Context(), stdout: &out, stderr: &errs}, args, strings.NewReader("yes\n"), find, none)
+	if runtime.GOOS == "windows" {
+		listed, err := lab.Output(t.Context(), lab.Program, []string{"sink", "list", "--json"})
+		if code != exitFailed || out.Len() != 0 || !strings.Contains(errs.String(), "finish does not run on Windows") || err != nil || strings.Contains(string(listed), `"looptender"`) {
+			t.Fatalf("sessionpipe %s on Windows: exit %d: %s\n%s\nsinks: %s (%v)", lab.Version, code, errs.String(), out.String(), listed, err)
+		}
+		return
+	}
 	if enabled, lanes, _ := r.state(); code != exitOK || !enabled || !lanes || !strings.Contains(out.String(), "sessionpipe lists the sink") {
 		t.Fatalf("sessionpipe %s: exit %d, on %v, lanes %v: %s\n%s", lab.Version, code, enabled, lanes, errs.String(), out.String())
 	}

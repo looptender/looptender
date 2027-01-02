@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 )
 
@@ -47,5 +50,37 @@ func TestLanesEnableReportsEarlierRequests(t *testing.T) {
 				t.Fatalf("cleanup report: %s %s", out, errs)
 			}
 		})
+	}
+}
+
+func TestEarlierLaneRequestsStayRemovedWhenTheCheckAfterThemRefuses(t *testing.T) {
+	x := newLanelessCodexFixture(t)
+	if err := nativelane.EnsureRequestsDir(x.stateDir); err != nil {
+		t.Fatal(err)
+	}
+	x.writeLaneRequest("docs")
+	x.writeLaneRequest("guide")
+	cfg, err := config.Load(x.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	guard := func(nativelane.File) error {
+		if calls++; calls > 1 {
+			return errors.New("the fictional check after the removals refused")
+		}
+		return nil
+	}
+	var out, errs bytes.Buffer
+	code := lanesTurnOn(env{ctx: t.Context(), stdout: &out, stderr: &errs}, cfg, "codex", 2, 4, nativelane.GitOptions{}, guard)
+	f, _, err := nativelane.Load(x.stateDir)
+	if err != nil || f.Enabled || code == exitOK || calls != 2 {
+		t.Fatalf("enabled %t, load %v, exit %d, %d checks: %s %s", f.Enabled, err, code, calls, out.String(), errs.String())
+	}
+	if checkedPendingCount(t, x.stateDir) != 0 || len(nativelane.Refusals(x.stateDir)) != 2 {
+		t.Errorf("the earlier requests were put back or not recorded as refused: %d pending, %+v", checkedPendingCount(t, x.stateDir), nativelane.Refusals(x.stateDir))
+	}
+	if !strings.Contains(out.String(), "Earlier lane requests removed: 2. Refusals recorded: 2.") {
+		t.Errorf("the removals were not reported: %s", out.String())
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,16 +32,25 @@ const (
 	finishLanesHow  = "add --max-active N, --max-per-day N, --lane-repo DIR and --lane-model MODEL"
 )
 
+var finishGOOS = runtime.GOOS
+
+var finishSupervision = func(ctx context.Context, stateDir string) (running, installed bool) {
+	return inspectDaemon(ctx, stateDir, version, false).State == "responsive", serviceInstalledFor(stateDir)
+}
+
 type finishPart struct {
 	title  string
 	chosen bool
-	write  func(io.Writer)
+	write  func(io.Writer) error
+	shown  string
 }
 
 type finishEnableKey struct{}
 
 type finishSetup struct {
 	checkDestination func() error
+	supervisor       bool
+	service          bool
 	folder           os.FileInfo
 	enabled          bool
 	reviewedLanes    nativelane.File
@@ -111,6 +121,8 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 		return refuse("this is a chat's own shell. Run the same command in a terminal of your own")
 	case !initInputIsTerminal(input):
 		return refuse("it needs a terminal, where a person reads the review and types yes")
+	case finishGOOS == "windows":
+		return refuse("finish does not run on Windows. It needs a terminal that can discard input typed ahead, which Looptender has on macOS and Linux only. Follow the steps init printed instead")
 	}
 	lanesRequested := visited["lane-repo"] || visited["lane-model"] || visited["max-active"] || visited["max-per-day"]
 	if lanesRequested && !lanesEnableByPerson() {
@@ -171,11 +183,12 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 			return exitUsage
 		}
 	}
+	s.supervisor, s.service = finishSupervision(e.ctx, cfg.Loop.StateDir)
 	if s.editsConfig() {
 		if ctl.Enabled {
 			return refuse("loop %s is already on, and finish changes the configuration only before that. Change it by hand, as docs/sessionpipe.md and docs/native-lanes.md show", cfg.Loop.Name)
 		}
-		if d := inspectDaemon(e.ctx, cfg.Loop.StateDir, version, false); d.State == "responsive" {
+		if s.supervisor {
 			return refuse("a supervisor for loop %s is running, and the configuration must not change under it. Stop it first", cfg.Loop.Name)
 		}
 	}
@@ -332,48 +345,58 @@ func (s *finishSetup) review(enabled bool) ([]*finishPart, error) {
 	var parts []*finishPart
 	events := s.cfg.Loop.Agent.Sessionpipe.EventsFile
 	if s.program != "" {
-		s.sink = &finishPart{title: "Let sessionpipe write this loop's events file", chosen: true, write: func(w io.Writer) {
+		s.sink = &finishPart{title: "Let sessionpipe write this loop's events file", chosen: true, write: func(w io.Writer) error {
 			fmt.Fprintf(w, "Runs once:        %s\n", sessionpipeSinkLine(events))
 			printSinkFacts(w, events)
+			return nil
 		}}
 		parts = append(parts, s.sink)
 	}
-	_, full, err := s.edited(s.wakes != nil, s.addsLaneRoute())
-	if err != nil {
+	if _, _, err := s.edited(s.wakes != nil, s.addsLaneRoute()); err != nil {
 		return nil, err
 	}
 	if s.wakes != nil {
-		wake, err := composedWake(full.Loop, s.wakeText)
-		if err != nil {
-			return nil, err
-		}
-		text, err := wakeReview(full.Loop, wake, s.wakeFrom)
-		if err != nil {
-			return nil, err
-		}
-		s.wakes.write = func(w io.Writer) {
+		s.wakes.write = func(w io.Writer) error {
+			_, chosen, err := s.edited(true, s.lanes.wanted() && s.addsLaneRoute())
+			if err != nil {
+				return err
+			}
+			wake, err := composedWake(chosen.Loop, s.wakeText)
+			if err != nil {
+				return err
+			}
+			text, err := wakeReview(chosen.Loop, wake, s.wakeFrom)
+			if err != nil {
+				return err
+			}
 			fmt.Fprint(w, text)
 			fmt.Fprintf(w, "Changes:      sessionpipe.send, prompt_file, limits.max_sends and\n              progress.idle_spacing in the loop's configuration, and the new file\n              %s\n", s.wakeFile())
+			return nil
 		}
 		parts = append(parts, s.wakes)
 	}
 	if s.lanes != nil {
-		routes := lanesReviewRoutes(full, s.provider)
-		usable := slices.ContainsFunc(routes, func(r lanesReviewRoute) bool { return r.err == nil })
-		if !usable {
-			return nil, fmt.Errorf("no lane route of this loop can run %s lanes", s.provider)
-		}
-		s.lanes.write = func(w io.Writer) {
+		s.lanes.write = func(w io.Writer) error {
+			_, chosen, err := s.edited(s.wakes.wanted(), s.addsLaneRoute())
+			if err != nil {
+				return err
+			}
+			routes := lanesReviewRoutes(chosen, s.provider)
+			if !slices.ContainsFunc(routes, func(r lanesReviewRoute) bool { return r.err == nil }) {
+				return fmt.Errorf("no lane route of this loop can run %s lanes", s.provider)
+			}
 			if s.addsLaneRoute() {
 				fmt.Fprintf(w, "Changes: lane_routes and progress.repositories in the loop's configuration.\nA lane works on a branch of its own, from %s.\n", s.laneRepo)
 			}
 			fmt.Fprintln(w, "Before enabling lanes, Looptender refuses and removes earlier pending lane requests. Those removals remain even if enabling fails.")
-			lanesWriteReview(w, full, s.provider, false, routes, s.maxActive, s.maxPerDay, nativelane.GitOptions{})
+			lanesWriteReview(w, chosen, s.provider, false, routes, s.maxActive, s.maxPerDay, nativelane.GitOptions{})
+			return nil
 		}
 		parts = append(parts, s.lanes)
 	}
 	if !enabled {
-		s.on = &finishPart{title: "Turn the loop on", chosen: true, write: func(w io.Writer) {
+		s.on = &finishPart{title: "Turn the loop on", chosen: true, write: func(w io.Writer) error {
+			sends := s.cfg.Loop.Agent.WakesObserved() || s.wakes.wanted()
 			if loop := s.cfg.Loop; loop.Agent.WakesObserved() {
 				first, most := loop.Progress.IdleSpacingWaits()
 				fmt.Fprintf(w, "This loop will SEND to a session. Wakes are already configured for %s.\n", loop.Agent.Sessionpipe.Session)
@@ -388,9 +411,24 @@ func (s *finishSetup) review(enabled bool) ([]*finishPart, error) {
 				}
 			}
 			fmt.Fprintln(w, "Records the observed session and registers the loop on this device.")
-			fmt.Fprintln(w, "Changes the loop's own control record. Its checks begin once its supervisor")
-			fmt.Fprintln(w, "runs, and starting that stays your step: the command is printed at the end.")
+			fmt.Fprintln(w, "Changes the loop's own control record.")
+			switch {
+			case s.supervisor:
+				fmt.Fprintln(w, "A supervisor for this loop is running now, so its checks begin at that")
+				fmt.Fprintln(w, "supervisor's next check, with no further step of yours.")
+			case s.service:
+				fmt.Fprintln(w, "This loop's service is installed and no supervisor answered just now. Its")
+				fmt.Fprintln(w, "checks begin when the service starts one, with no further step of yours.")
+			default:
+				fmt.Fprintln(w, "No supervisor runs for this loop and no service is installed for it. Its")
+				fmt.Fprintln(w, "checks begin once its supervisor runs, and starting that stays your step:")
+				fmt.Fprintln(w, "the command is printed at the end.")
+			}
+			if sends && (s.supervisor || s.service) {
+				fmt.Fprintln(w, "Sends to the session may begin at the next check.")
+			}
 			fmt.Fprintf(w, "To undo it: %s disable -c %s\n", initCommandPrefix(), commandQuote(s.cfg.Path()))
+			return nil
 		}}
 		parts = append(parts, s.on)
 	}
@@ -425,11 +463,20 @@ func (s *finishSetup) ask(e env, reader initPrompter, enabled bool, lookPath fun
 	if enabled {
 		fmt.Fprintf(e.stdout, "The loop is already on.\n\n")
 	}
+	if _, err := lookPath("sessionpipe"); err == nil {
+		fmt.Fprintf(e.stdout, "To prepare this review, finish ran %s, which changes nothing.\n\n", sinkList)
+	}
 	for i, p := range parts {
-		fmt.Fprintf(e.stdout, "%d. %s\n\n", i+1, p.title)
-		var b bytes.Buffer
-		p.write(&b)
-		fmt.Fprintf(e.stdout, "   %s\n\n", strings.ReplaceAll(strings.TrimRight(b.String(), "\n"), "\n", "\n   "))
+		text, err := p.text()
+		if err != nil {
+			e.errf("finish refused, nothing changed: %v", err)
+			return exitFailed
+		}
+		p.shown = text
+		fmt.Fprintf(e.stdout, "%d. %s\n\n   %s\n\n", i+1, p.title, text)
+	}
+	if s.folder == nil && (s.wakes != nil || s.lanes != nil || s.on != nil) {
+		fmt.Fprintf(e.stdout, "Any part but the sink also creates the loop's state folder, which is missing:\n  %s\n\n", s.cfg.Loop.StateDir)
 	}
 	s.printNotIncluded(e.stdout)
 	if len(parts) > 0 {
@@ -498,7 +545,29 @@ func finishAnswer(e env, reader initPrompter, parts []*finishPart) bool {
 			return false
 		}
 		parts[n-1].chosen = !parts[n-1].chosen
+		for i, p := range parts {
+			if !p.chosen {
+				continue
+			}
+			text, err := p.text()
+			if err != nil {
+				e.errf("finish refused: with that choice part %d cannot be done: %v", i+1, err)
+				return false
+			}
+			if text != p.shown {
+				p.shown = text
+				fmt.Fprintf(e.stdout, "With that choice, part %d now reads:\n\n%d. %s\n\n   %s\n\n", i+1, i+1, p.title, text)
+			}
+		}
 	}
+}
+
+func (p *finishPart) text() (string, error) {
+	var b bytes.Buffer
+	if err := p.write(&b); err != nil {
+		return "", err
+	}
+	return strings.ReplaceAll(strings.TrimRight(b.String(), "\n"), "\n", "\n   "), nil
 }
 
 func (p *finishPart) wanted() bool { return p != nil && p.chosen }
@@ -641,6 +710,9 @@ func (s *finishSetup) apply(e env, sink sinkResult) (sinkResult, int) {
 	if s.on.wanted() {
 		if err := s.checkSources(); err != nil {
 			return sink, stopped(err.Error())
+		}
+		if running, installed := finishSupervision(e.ctx, dir); running != s.supervisor || installed != s.service {
+			return sink, stopped("a supervisor or a service for this loop appeared or went away while you read the review")
 		}
 		e.ctx = context.WithValue(e.ctx, finishEnableKey{}, s.checkControl)
 		var saved bool

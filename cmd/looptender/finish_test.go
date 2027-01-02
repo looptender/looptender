@@ -765,3 +765,103 @@ func TestFinishLeavesAReplacementWhenConfigurationWriteStops(t *testing.T) {
 		t.Fatalf("exit %d enabled %v file %v output %s", code, enabled, err, out.String())
 	}
 }
+
+func finishSupervised(t *testing.T, running, installed bool) {
+	t.Helper()
+	old := finishSupervision
+	finishSupervision = func(context.Context, string) (bool, bool) { return running, installed }
+	t.Cleanup(func() { finishSupervision = old })
+}
+
+func TestFinishSaysWhetherASupervisorAlreadyRuns(t *testing.T) {
+	const yours, sends = "starting that stays your step", "Sends to the session may begin at the next check."
+	for name, c := range map[string]struct {
+		running, installed, wakes bool
+		want                      string
+		sends                     bool
+	}{
+		"a supervisor runs, wakes configured":      {true, false, true, "A supervisor for this loop is running now", true},
+		"a service is installed, wakes configured": {false, true, true, "This loop's service is installed", true},
+		"neither, wakes configured":                {false, false, true, yours, false},
+		"a supervisor runs, no wakes":              {true, false, false, "A supervisor for this loop is running now", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFinishRig(t, spSession)
+			finishSupervised(t, false, false)
+			if c.wakes {
+				if code, out, errs := r.finish("3\nyes\n", "--task", "Example task", "--max-sends", "3"); code != exitOK {
+					t.Fatalf("%d %s %s", code, out, errs)
+				}
+			}
+			finishSupervised(t, c.running, c.installed)
+			_, out, errs := r.finish("no\n")
+			review, _, asked := strings.Cut(out, "Type yes")
+			if !asked || !strings.Contains(review, c.want) || strings.Contains(review, sends) != c.sends {
+				t.Fatalf("the review: %s\n%s", out, errs)
+			}
+			if c.want != yours && strings.Contains(review, yours) {
+				t.Errorf("the review still leaves the supervisor to the person:\n%s", review)
+			}
+		})
+	}
+}
+
+func TestFinishStopsWhenASupervisorAppearsDuringTheReview(t *testing.T) {
+	r := newFinishRig(t, spSession)
+	finishSupervised(t, false, false)
+	code, out := r.after(func() { finishSupervised(t, true, false) })
+	if enabled, _, _ := r.state(); code != exitFailed || enabled || !strings.Contains(out, "appeared or went away while you read the review") {
+		t.Fatalf("exit %d, on %v: %s", code, enabled, out)
+	}
+}
+
+func TestFinishIsRefusedOnWindowsBeforeTheReview(t *testing.T) {
+	r := newFinishRig(t, spSession)
+	old := finishGOOS
+	finishGOOS = "windows"
+	t.Cleanup(func() { finishGOOS = old })
+	code, out, errOut := r.finish("yes\n")
+	if code != exitFailed || out != "" || !strings.Contains(errOut, "finish does not run on Windows") {
+		t.Fatalf("exit %d: %s\n%s", code, errOut, out)
+	}
+	if all, _ := r.calls(); len(all) > 0 {
+		t.Errorf("ran %q", all)
+	}
+	r.unchanged("Windows")
+}
+
+func TestFinishShowsAPartAgainWhenALeftOutPartChangesIt(t *testing.T) {
+	const sends = "Sends to the session may begin at the next check."
+	r := newFinishRig(t, spSession)
+	finishSupervised(t, false, true)
+	code, out, errs := r.finish("2\n2\nno\n", finishEverything(finishRepo(t))...)
+	first, rest, asked := strings.Cut(out, "Type yes")
+	if code != exitFailed || !asked || !strings.Contains(first, sends) {
+		t.Fatalf("exit %d: %s\n%s", code, out, errs)
+	}
+	without, with, again := strings.Cut(rest, "Type yes")
+	if !again || !strings.Contains(without, "With that choice, part 4 now reads:") || strings.Contains(without, sends) {
+		t.Errorf("with wakes left out, part 4 was not shown again without its send line:\n%s", without)
+	}
+	if !strings.Contains(with, "With that choice, part 4 now reads:") || !strings.Contains(with, sends) {
+		t.Errorf("with wakes put back, part 4 was not shown again with its send line:\n%s", with)
+	}
+	r.unchanged("an answer that is not yes")
+}
+
+func TestFinishListsTheReadItMadeAndTheFolderItCreates(t *testing.T) {
+	r := newFinishRig(t, spSession)
+	if err := os.RemoveAll(r.load().Loop.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	_, out, errs := r.finish("no\n")
+	review, _, asked := strings.Cut(out, "Type yes")
+	for _, want := range []string{"finish ran sessionpipe sink list, which changes nothing", "also creates the loop's state folder, which is missing", r.load().Loop.StateDir} {
+		if !asked || !strings.Contains(review, want) {
+			t.Errorf("the review lacks %q:\n%s\n%s", want, out, errs)
+		}
+	}
+	if _, err := os.Lstat(r.load().Loop.StateDir); !os.IsNotExist(err) {
+		t.Errorf("an answer that is not yes created the state folder: %v", err)
+	}
+}

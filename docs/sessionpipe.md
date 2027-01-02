@@ -259,18 +259,29 @@ It shows one review, asks once, and then does what the review lists:
    leaves lanes off and does not restore removed requests.
 4. turns the loop on, records the observed session and registers the loop. If
    wakes are already configured, the review shows the session and send limit
-   before you enable them.
+   before you enable them. The review says which of three holds: a supervisor
+   for the loop is running, its service is installed, or neither. Only with
+   neither does starting the checks stay your step. With a supervisor or a
+   service, and wakes configured or chosen, it says that sends may begin at
+   the next check. If that changes while you read, nothing is turned on.
+
+Before the review it reads `sessionpipe sink list`, which changes nothing, and
+says so. After your `yes`, any part but the sink creates the loop's state
+folder if it is missing; the review names the folder then.
 
 - **Leaving a part out.** Type its number, and again to put it back. Only `yes`
   starts anything; every other answer changes nothing. Parts that are already
-  done are not asked about again.
+  done are not asked about again. A part whose text depends on another part is
+  shown again when you leave that one out or put it back, so what you agree
+  to is what is written.
 - **What stays yours.** It prints, and never runs, `sessionpipe ask on`,
   `sessionpipe control folders add` and the command that keeps the checks
-  running (`service install`, or `start --background` on Windows). It does not
+  running (`service install`, or `start --background` where no service can be installed). It does not
   install Sessionpipe. It runs `doctor --offline` so diagnostics do not run
   commands from the configuration. It ends with the text for the chat.
-- **Where it is refused.** Without a terminal, in a chat's own shell, in a BB
-  thread and in a supervised session. These checks are cooperative, not proof
+- **Where it is refused.** On Windows, before any review, with a line that
+  names the system: follow the steps `init` printed there. Without a terminal,
+  in a chat's own shell, in a BB thread and in a supervised session. These checks are cooperative, not proof
   that a person is there. Asking for lanes requires the same check as
   `lanes enable`. Where it cannot check the parent processes, run `finish`
   without the lane options.

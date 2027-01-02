@@ -513,7 +513,10 @@ loop's BB thread), it starts nothing.
   process running as the same user could write one. While they are not, it
   refuses each lane request at its next check, held or not, and `lanes enable`
   first refuses any that is still there, so turning lanes on never starts an
-  earlier request. Lanes are never given the request folder.
+  earlier request. It removes them while it updates the lanes record and says
+  how many it removed and how many refusals it recorded. The removals stay
+  even when `lanes enable` then refuses and leaves lanes off: a removed
+  request is never put back. Lanes are never given the request folder.
 - **When the supervisor starts it.** Only at a check that has made its
   decision, sent anything that decision sends, and found nothing to hold: the loop enabled, not stopped, paused,
   held, awaiting a person or past its deadline; inside the loop's window;
