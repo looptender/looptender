@@ -359,3 +359,44 @@ func TestAClosedChatPreservesWakeOnlyHolds(t *testing.T) {
 		}
 	}
 }
+
+func TestAChatClosedLongerThanItsBoundHoldsForAPerson(t *testing.T) {
+	day := 24 * time.Hour
+	for _, tc := range []struct {
+		name   string
+		change func(*Input)
+		action Action
+		reason string
+	}{
+		{"under the bound", func(in *Input) { in.ChatClosedFor = day - time.Minute }, None, ChatClosedReason},
+		{"at the bound", func(*Input) {}, AwaitUser, ChatClosedHoldReason},
+		{"no bound given", func(in *Input) { in.ChatClosedLimit = 0 }, None, ChatClosedReason},
+		{"open again", func(in *Input) { in.Obs.Gone, in.Control.Paused = false, true }, None, "paused"},
+		{"stopped", func(in *Input) { in.Control.Stop = true }, None, ObservedStopReason},
+		{"paused", func(in *Input) { in.Control.Paused = true }, None, "paused"},
+		{"already held", func(in *Input) { in.Control.AwaitingUser = true }, None, "awaiting user"},
+		{"deadline", func(in *Input) { in.DeadlineReached = true }, AwaitUser, "loop deadline reached; revise loop.limits.deadline before resuming"},
+		{"restricted turn", func(in *Input) { in.Obs.State, in.Obs.ErrorClass = Error, ErrRestricted }, AwaitUser, RestrictedReason},
+	} {
+		for _, wakes := range []bool{false, true} {
+			in := base()
+			in.ObservedOnly, in.ObservedWake = true, wakes
+			in.Obs.State, in.Obs.Gone = Idle, true
+			in.ChatClosedFor, in.ChatClosedLimit = day, day
+			tc.change(&in)
+			d := Decide(in)
+			if d.Action != tc.action || d.Reason != tc.reason {
+				t.Errorf("%s (wake_only %v): %s (%q), want %s (%q)", tc.name, wakes, d.Action, d.Reason, tc.action, tc.reason)
+			}
+			if d.ChatClosedHold != (tc.reason == ChatClosedHoldReason) || d.ChatClosed != (tc.reason == ChatClosedReason) {
+				t.Errorf("%s (wake_only %v): marked closed %v, closed hold %v", tc.name, wakes, d.ChatClosed, d.ChatClosedHold)
+			}
+		}
+	}
+	in := base()
+	in.Obs.State, in.Obs.Gone = Idle, true
+	in.ChatClosedFor, in.ChatClosedLimit = day, day
+	if d := Decide(in); d.Action != AwaitUser || d.Reason != TargetGoneReason || d.ChatClosedHold {
+		t.Errorf("control: a target that is not observed: %s (%q)", d.Action, d.Reason)
+	}
+}

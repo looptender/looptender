@@ -298,10 +298,33 @@ lines of the one configured session and, of those, only these:
   `session.ended`. The loop then says "chat closed; carries on when it is
   opened again". Checks go on, no wake is sent and no requested lane is
   started; a request that waits too long expires as usual.
-  - **It carries on by itself** when the same session reports again, for
-    example with `session.started` after it was opened again. Only an event
-    with exactly this session's id counts. A new session has another id, also
-    in the same folder, and changes nothing.
+  - **It carries on by itself** when the same session reports one of these
+    events: `session.started`, `turn.started`, `turn.ended`, or
+    `attention.needed` (a permission request, a question, a form, or an idle
+    or error notice). A request or question is then shown as waiting on a
+    person. A `session.heartbeat`, an `attention.cleared` and a second
+    `session.ended` or `session.forgotten` do not reopen it. Only an event with
+    exactly this session's id counts. A new session has another id, also in
+    the same folder, and changes nothing.
+  - **It does not wait for ever.** When the chat has stayed closed for
+    `sessionpipe.closed_hold_after` (24 hours by default, between `1h` and
+    `720h`), the loop holds for a person and sends one notice, as for any
+    hold: "the observed chat has stayed closed longer than
+    sessionpipe.closed_hold_after". Nothing is sent to the session. This is
+    what tells you when a program opened the work under a new session id,
+    as VS Code does, and as a terminal agent does unless it is resumed. Open
+    the same chat again, or set `sessionpipe.session` to the session that
+    replaced it, then resume the loop.
+    - The time runs by the clock, from the closing event's own time, and
+      includes time the computer slept. A laptop shut on Friday evening with
+      the chat closed finds the loop held on Monday.
+    - A resume, or any other change to the loop's controls, starts the time
+      again: a loop resumed while its chat is still closed waits another
+      `closed_hold_after`.
+    - A stop, a pause, the deadline and every hold listed next still come
+      first.
+    - `closed_hold_after` is a new configuration key. Configuration is read
+      strictly, so an earlier build refuses a configuration that sets it.
   - **Every other hold wins and stays.** A stop, a pause, a hold for a person,
     the send limit, the deadline and a declined turn are decided
     first and are not cleared by opening the chat. With `wake_only`, provider
@@ -853,6 +876,31 @@ saving check records that result in version 2 of the limits record. Until
 then, each read-only check can repeat the bounded search. An older build
 can reread the file after a downgrade.
 
+**An error notice is searched for once.** When the session reports an error
+notice and no failed turn, the events reader looks back once, at the check
+after the notice and over at most 4 MiB, for a failed turn it may have
+missed, and keeps the result with that notice:
+later checks do not search again until another error notice arrives. A
+read-only look made before the first saving check repeats it.
+
+**An events file over 4 MiB.** The look back covers the last 4 MiB. When the
+end of the last turn lies before that, the reader cannot match it, and the
+session reads unknown until its next turn. Nothing is sent from that
+reading.
+
+**Going back to an earlier build.** With a limits file, the events reader's
+record (`sessionpipe-read.json`) names more states of a session than an
+earlier build knows: a turn in progress, a failed turn, a chat closed with or
+without a failed turn, a chat reopened after one, and an error notice already
+searched for. The record keeps schema 4, because an earlier build can still
+read it: it reads such a state as unknown and sends nothing. The next
+`session.heartbeat` then reads as working, also for a chat that was closed,
+and the next turn event reads as usual. An earlier build also refuses the
+`limits_file` key, so remove the key before going back. Without a limits
+file the record holds only states an earlier build knows. The
+[rollback test](testing.md#what-the-rollback-test-covers) runs the previous
+release on such a record.
+
 **The class table.** A class maps only for the harness that sends it, and only
 as written:
 
@@ -882,7 +930,10 @@ or switch-back, so a limit never moves it. A limit gives five things:
   the next turn. Closing and reopening the same chat does not reset the
   allowance or erase a used wake. Nothing is sent while the chat is closed.
   A heartbeat after reopening means work is under way and prevents a wake,
-  even when the reset is due. A matched provider restriction still holds.
+  even when the reset is due, until the session sends an idle notice
+  (`attention.needed` of kind `idle`): it then reads as reopened after the
+  failed turn again, and the one wake for the reset can go. A matched
+  provider restriction still holds.
 - *A way to carry on.* `status` and `doctor` show a command that starts a lane
   meanwhile, which you run ([how](native-lanes.md#carry-on-at-a-limit)).
 - *No wake into a limit.* With `send: wake_only`, a session that is between

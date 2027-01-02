@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -151,7 +152,8 @@ func TestALoopCarriesOnWhenTheSameClosedChatIsOpenedAgain(t *testing.T) {
 func TestTheNextStepForAClosedChatIsToOpenItAgain(t *testing.T) {
 	st := statusOut{ControlState: "enabled", TargetConfigured: true, TargetAgent: agentRef{Observed: true}, Control: control.File{Enabled: true}}
 	st.Daemon.State = "responsive"
-	st.State.LastCheck = &state.Check{Action: "none", Reason: decide.ChatClosedReason}
+	st.State.LastCheck = &state.Check{Action: "none", Reason: "a reason another rule replaced"}
+	st.lastCheckCause = incident.ChatClosedCause
 	want := "open the chat again in its own program and the loop carries on by itself"
 	if got := statusNextStep(st); !strings.HasPrefix(got, want) {
 		t.Fatalf("next step %q", got)
@@ -164,7 +166,10 @@ func TestTheNextStepForAClosedChatIsToOpenItAgain(t *testing.T) {
 	for name, change := range map[string]func(*statusOut){
 		"paused":       func(s *statusOut) { s.ControlState = "paused" },
 		"not observed": func(s *statusOut) { s.TargetAgent.Observed = false },
-		"open":         func(s *statusOut) { s.State.LastCheck = &state.Check{Action: "none", Reason: "between turns"} },
+		"open":         func(s *statusOut) { s.lastCheckCause = "idle" },
+		"reason only": func(s *statusOut) {
+			s.lastCheckCause, s.State.LastCheck = "", &state.Check{Action: "none", Reason: decide.ChatClosedReason}
+		},
 	} {
 		other := st
 		change(&other)

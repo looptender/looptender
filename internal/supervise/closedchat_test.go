@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -144,5 +146,63 @@ func TestClosedChatProgressHoldLeavesTheReaderUntouched(t *testing.T) {
 	res := progressTick(t, w, t0.Add(time.Hour), "same")
 	if res.Action != string(decide.AwaitUser) || p.observed != before {
 		t.Fatalf("reopened at the progress limit: action %s, saving observations %d", res.Action, p.observed-before)
+	}
+}
+
+func TestAChatThatStaysClosedHoldsOnceWithOneNotice(t *testing.T) {
+	for _, send := range []string{"", config.SessionpipeSendWakeOnly} {
+		w, p := closedChatWorld(t, send)
+		w.cfg.Loop.Agent.Sessionpipe.ClosedHoldAfter = config.Duration{Duration: 6 * time.Hour}
+		p.obs = decide.Observation{State: decide.Idle, Gone: true, GoneSince: t0}
+		for at := t0.Add(time.Hour); at.Before(t0.Add(6 * time.Hour)); at = at.Add(time.Hour) {
+			if res := runTick(t, w, at); res.Action != string(decide.None) || res.Reason != decide.ChatClosedReason {
+				t.Fatalf("send %q, closed for %s: %s (%q)", send, at.Sub(t0), res.Action, res.Reason)
+			}
+		}
+		if len(w.reports) != 0 {
+			t.Fatalf("send %q: told a person before the bound: %s", send, w.reportTypes())
+		}
+		if res := runTick(t, w, t0.Add(6*time.Hour)); res.Action != string(decide.AwaitUser) || res.Reason != decide.ChatClosedHoldReason {
+			t.Fatalf("send %q, at the bound: %s (%q)", send, res.Action, res.Reason)
+		}
+		for i := range 4 {
+			if res := runTick(t, w, t0.Add(time.Duration(7+i)*time.Hour)); res.Reason != "awaiting user" {
+				t.Fatalf("send %q, held: %s (%q)", send, res.Action, res.Reason)
+			}
+		}
+		if len(w.reports) != 1 || w.reports[0].Type != "await_user" || len(p.sent) != 0 || p.stopped != 0 {
+			t.Fatalf("send %q: notices %s, sent %q, stopped %d; want one notice and nothing sent", send, w.reportTypes(), p.sent, p.stopped)
+		}
+		j, err := incident.Load(w.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		causes := map[string]bool{}
+		for _, r := range j.Records {
+			causes[r.Cause] = true
+		}
+		if !causes[incident.ChatClosedCause] || !causes[incident.ChatClosedHoldCause] {
+			t.Fatalf("send %q: recorded causes %v", send, causes)
+		}
+	}
+}
+
+func TestTheClosedBoundStartsAgainWhenAPersonChangesTheControls(t *testing.T) {
+	w, p := closedChatWorld(t, "")
+	now := time.Now().UTC()
+	closedAt := now.Add(-30 * time.Hour)
+	p.obs = decide.Observation{State: decide.Idle, Gone: true, GoneSince: closedAt}
+	setProgressHold(t, w.dir, control.File{Enabled: true, UpdatedAt: now.Add(-2 * time.Hour)})
+	if res := runTick(t, w, now); res.Action != string(decide.None) || res.Reason != decide.ChatClosedReason {
+		t.Fatalf("two hours after a person resumed it: %s (%q)", res.Action, res.Reason)
+	}
+	setProgressHold(t, w.dir, control.File{Enabled: true, UpdatedAt: now.Add(-25 * time.Hour)})
+	if res := runTick(t, w, now.Add(time.Minute)); res.Action != string(decide.AwaitUser) || res.Reason != decide.ChatClosedHoldReason {
+		t.Fatalf("a day after the controls last changed: %s (%q)", res.Action, res.Reason)
+	}
+	w, p = closedChatWorld(t, "")
+	p.obs = decide.Observation{State: decide.Idle, Gone: true}
+	if res := runTick(t, w, now); res.Action != string(decide.None) {
+		t.Fatalf("a closing time that is not known: %s (%q)", res.Action, res.Reason)
 	}
 }

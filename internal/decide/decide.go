@@ -52,6 +52,7 @@ type Observation struct {
 	Queued              int
 	Background          int
 	Gone                bool
+	GoneSince           time.Time
 	SessionLost         bool
 	SignInTo            string
 	Retrying            bool
@@ -97,6 +98,8 @@ type Input struct {
 	ObservedOnly      bool
 	ObservedWake      bool
 	ObservedReset     ObservedReset
+	ChatClosedFor     time.Duration
+	ChatClosedLimit   time.Duration
 	Obs               Observation
 	Control           Control
 	InWindow          bool
@@ -393,6 +396,8 @@ type Decision struct {
 	SpendHold           bool
 	BudgetLimitHold     bool
 	ProviderRestricted  bool
+	ChatClosed          bool
+	ChatClosedHold      bool
 }
 
 const SendLimitReason = "loop send limit reached; resume from Needs you in Looptender Studio to renew the allowance, or raise loop.limits.max_sends"
@@ -513,6 +518,7 @@ const NetworkDownReason = "network down; waiting for connectivity"
 
 const TargetGoneReason = "target gone (archived, deleted, or not found)"
 const ChatClosedReason = "chat closed; carries on when it is opened again"
+const ChatClosedHoldReason = "the observed chat has stayed closed longer than sessionpipe.closed_hold_after; open it again in its own program, or set sessionpipe.session to the session that replaced it, then resume"
 
 const HandoffDeferredReason = "handoff deferred: no fallback could be confirmed in this check; the next check retries"
 
@@ -535,7 +541,10 @@ func decideUngated(in Input) Decision {
 				return hold
 			}
 		}
-		return none(ChatClosedReason)
+		if in.ChatClosedLimit > 0 && in.ChatClosedFor >= in.ChatClosedLimit {
+			return Decision{Action: AwaitUser, Reason: ChatClosedHoldReason, ChatClosedHold: true}
+		}
+		return Decision{Action: None, Reason: ChatClosedReason, ChatClosed: true}
 	}
 	return d
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 )
 
@@ -36,4 +37,15 @@ func (t *tick) checksKeptRunning(since time.Time) bool {
 		usual = max(usual, g)
 	}
 	return t.now.Sub(since) <= missedGapFactor*usual
+}
+
+func (t *tick) chatClosedFor(obs decide.Observation, ctl control.File) time.Duration {
+	if !obs.Gone || obs.GoneSince.IsZero() {
+		return 0
+	}
+	since := obs.GoneSince
+	if ctl.UpdatedAt.After(since) && !ctl.UpdatedAt.After(t.now.Add(time.Minute)) {
+		since = ctl.UpdatedAt
+	}
+	return max(t.now.Sub(since), 0)
 }

@@ -31,6 +31,9 @@ func (t *tick) recordIncident(failed bool) (incident.Record, error) {
 	if t.incidentTimingCause != "" {
 		cause = t.incidentTimingCause
 	}
+	if t.chatClosedCause != "" && t.res.Action == t.chatClosedAction && t.res.Reason == t.chatClosedReason {
+		cause = t.chatClosedCause
+	}
 	r := incident.Record{Kind: "tick", Decisions: t.incidentDecisions, CheckStartedAt: t.now, Build: t.opts.Version, Adapter: t.incidentAdapter,
 		TargetKey: incident.TargetKey(t.incidentTarget), Observation: t.incidentObservation,
 		TargetKeyAfter: incident.TargetKey(t.res.Target), Probes: t.incidentProbes,
@@ -127,6 +130,13 @@ func (t *tick) decide(stage string, in decide.Input) decide.Decision {
 	d := decide.Decide(in)
 	t.incidentDecisions.Add(stage, in, d)
 	t.incidentLimitWait, t.stepWait = d.LimitWait, d.StepWait
+	t.chatClosedCause, t.chatClosedAction, t.chatClosedReason = "", string(d.Action), d.Reason
+	switch {
+	case d.ChatClosedHold:
+		t.chatClosedCause = incident.ChatClosedHoldCause
+	case d.ChatClosed:
+		t.chatClosedCause = incident.ChatClosedCause
+	}
 	t.limitResetsAt = time.Time{}
 	if d.LimitWait != "" && in.Obs.ResetsAt.After(t.now) {
 		t.limitResetsAt = in.Obs.ResetsAt

@@ -1358,6 +1358,11 @@
           "$ref": "#/$defs/duration",
           "default": "10m"
         },
+        "closed_hold_after": {
+          "$ref": "#/$defs/duration",
+          "default": "24h",
+          "description": "how long the observed chat may stay closed before the loop holds for a person; between 1h and 720h"
+        },
         "cli": {
           "type": "string",
           "default": "sessionpipe",

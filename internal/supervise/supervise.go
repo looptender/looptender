@@ -241,6 +241,9 @@ type tick struct {
 	resolvedMove             bool
 	afterSave                []func()
 	incidentTimingCause      string
+	chatClosedCause          string
+	chatClosedAction         string
+	chatClosedReason         string
 	lanesRetried             int
 	lanesAtLimit             int
 	limitedLanes             []laneAtLimit
@@ -1089,6 +1092,7 @@ func (t *tick) run() error {
 		ObservedWake:    t.observedWake(),
 		ObservedReset:   t.observedReset(agent),
 	}
+	in.ChatClosedFor, in.ChatClosedLimit = t.chatClosedFor(obs, ctl), agent.ClosedChatHoldAfter()
 	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
 	in.UnfamiliarTried, in.UnfamiliarFor = t.unfamiliarTry(target, obs)
 	in.SignInAcknowledged = t.signInAcknowledged(obs)

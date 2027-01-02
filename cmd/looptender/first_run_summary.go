@@ -10,6 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/diskspace"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -57,8 +58,22 @@ func observedSessionEnded(out *statusOut) bool {
 }
 
 func observedChatClosed(out *statusOut) bool {
-	c := out.State.LastCheck
-	return out.TargetAgent.Observed && out.ControlState == "enabled" && c != nil && c.Action == "none" && c.Reason == decide.ChatClosedReason
+	return out.TargetAgent.Observed && out.ControlState == "enabled" && out.lastCheckCause == incident.ChatClosedCause
+}
+
+func lastCheckCause(j incident.Journal, last *state.Check) string {
+	if last == nil {
+		return ""
+	}
+	for i := len(j.Records) - 1; i >= 0; i-- {
+		if r := j.Records[i]; r.Kind == "tick" {
+			if r.CheckStartedAt.Equal(last.At) && r.Action == last.Action {
+				return r.Cause
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 func statusNextStep(out statusOut) string {

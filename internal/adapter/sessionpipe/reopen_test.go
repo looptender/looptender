@@ -242,6 +242,22 @@ func TestReopenHeartbeat(t *testing.T) {
 					t.Fatalf("working after reopen: %+v", o)
 				}
 			}
+			f.append(tierLine(f.a.harness, 0, "attention.needed", 8, now, map[string]any{"kind": "idle"}))
+			o = f.observe(now)
+			switch kind {
+			case "missing":
+				if o.State != decide.Idle {
+					t.Fatalf("an idle notice after the heartbeat: %+v", o)
+				}
+			case "due":
+				if o.ErrorClass != decide.ErrRateLimit || f.a.load().Phase != "reopened_failed" {
+					t.Fatalf("an idle notice after the heartbeat: %+v, phase %q", o, f.a.load().Phase)
+				}
+			default:
+				if o.ErrorClass != decide.ErrRestricted {
+					t.Fatalf("an idle notice after the heartbeat: %+v", o)
+				}
+			}
 		})
 	}
 }

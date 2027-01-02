@@ -294,6 +294,8 @@ func (a *Adapter) recoverTurn(f *os.File, size int64, s *readState) {
 	if replayed && !prior.failedTurn() && (size <= MaxReadPerCheck || foundTurn) {
 		if closed {
 			s.Phase = "closed"
+		} else {
+			s.Phase = "noticed_error"
 		}
 		return
 	}
@@ -445,6 +447,7 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 			return nil
 		}
 	}
+	wasClosed := s.closed()
 	if !a.applyType(e, s) {
 		return nil
 	}
@@ -452,7 +455,7 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 		s.HasSeq, s.LastSeq = true, *e.Session.Seq
 	}
 	s.Seen = true
-	if at.After(s.LastAt) {
+	if at.After(s.LastAt) && !(wasClosed && s.closed()) {
 		s.LastAt = at
 	}
 	if (e.Type == "turn.started" || e.Type == "turn.ended") && at.After(s.LastTurnAt) {
@@ -463,6 +466,15 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 
 func (s readState) closed() bool {
 	return s.Phase == "ended" || s.Phase == "closed" || s.Phase == "closed_failed"
+}
+
+func (s *readState) reopen() {
+	switch s.Phase {
+	case "closed_failed":
+		s.Phase = "reopened_failed"
+	case "ended", "closed":
+		s.Phase = "idle"
+	}
 }
 
 func (s readState) failedTurn() bool {
@@ -535,6 +547,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 			if !opaqueID(d.AttentionID) {
 				return false
 			}
+			s.reopen()
 			tok := idToken(d.AttentionID)
 			for _, id := range s.Attention {
 				if id == tok {
@@ -547,7 +560,10 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 			}
 			s.Attention = append(s.Attention, tok)
 		case "idle", "error":
-			if !s.failedTurn() {
+			switch {
+			case s.Phase == "closed_failed", s.Phase == "working_failed" && d.Kind == "idle":
+				s.Phase = "reopened_failed"
+			case !s.failedTurn():
 				s.Phase = d.Kind
 			}
 		default:
@@ -593,7 +609,7 @@ func (a *Adapter) observationOf(s readState, caughtUp, silent bool) decide.Obser
 		return o
 	}
 	if s.closed() {
-		o.State, o.Gone = decide.Idle, true
+		o.State, o.Gone, o.GoneSince = decide.Idle, true, s.LastAt
 		return o
 	}
 	if silent || a.limitsFile != "" && s.failedTurn() && s.ErrorSeq == nil {
@@ -610,7 +626,7 @@ func (a *Adapter) observationOf(s readState, caughtUp, silent bool) decide.Obser
 		o.State = decide.Active
 	case s.Phase == "idle" || s.Phase == "reopened_failed":
 		o.State = decide.Idle
-	case s.Phase == "error" || s.Phase == "failed":
+	case s.Phase == "error" || s.Phase == "noticed_error" || s.Phase == "failed":
 		o.State, o.ErrorClass, o.ErrorTurn = decide.Error, decide.ErrUnknown, s.TurnID
 	}
 	return o
