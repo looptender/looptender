@@ -16,6 +16,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/goaltext"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/userdir"
 )
@@ -139,7 +140,7 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 		if spec == nil {
 			return errors.New("setup planned no goal record")
 		}
-		preview, err := startGoalPreview(e, plan, cfg, string(files["prompt.md"]), *spec)
+		preview, err := startGoalPreview(e, plan, cfg, string(files["prompt.md"]), *spec, "")
 		if err != nil {
 			return err
 		}
@@ -182,7 +183,7 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 	return startGoalLoop(e, o, name, cfg, progress)
 }
 
-func startGoalPreview(e env, plan initOptions, cfg *config.Config, rawPrompt string, spec control.GoalSpec) (string, error) {
+func startGoalPreview(e env, plan initOptions, cfg *config.Config, rawPrompt string, spec control.GoalSpec, goalText string) (string, error) {
 	if plan.decisions != nil || plan.feedbackRecords != nil || plan.reviewCarry != nil || (plan.agreement != nil && plan.agreement.State == initAgreementPlanned) {
 		return "", errors.New("setup plans a record that this review cannot show in the first message")
 	}
@@ -198,6 +199,12 @@ func startGoalPreview(e env, plan initOptions, cfg *config.Config, rawPrompt str
 	}
 	loop := cfg.Loop
 	loop.StateDir = scratch
+	if goalText != "" {
+		if _, err := goaltext.Capture(scratch, goalText, 1, time.Now()); err != nil {
+			return "", fmt.Errorf("the goal's text cannot be put into the first message: %v", err)
+		}
+		loop.GoalTextFile = goaltext.Path(scratch)
+	}
 	m, err := prompt.ComposeGoalPreview(loop, prompt.CurrentWakeText(rawPrompt, prompt.WakeFacts{NoChildren: true}), startGoalIDPlaceholder, spec)
 	if err != nil {
 		return "", err

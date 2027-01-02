@@ -410,6 +410,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return assignmentCommand(e, rest, doctorExecLimit(inventoryListLimit))
 	case "goal":
 		return goalCommand(e, rest)
+	case "goals":
+		return goalsCommand(e, rest)
 	case "prompt-policy":
 		return promptPolicyCommand(e, rest)
 	case "config":

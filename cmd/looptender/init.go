@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
@@ -21,6 +22,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/coordname"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/goaltext"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/loopcontext"
 	"github.com/looptender/looptender/internal/prompt"
@@ -104,6 +106,7 @@ type initOptions struct {
 	permissions      *initAgentPermissions
 	taskInline       bool
 	goalFile         string
+	goalText         string
 	review           initReview
 
 	configLoop     map[string]any
@@ -136,7 +139,14 @@ type initReview func(o initOptions, cfg *config.Config, files map[string][]byte)
 var errInitReviewDeclined = errors.New("the review was not confirmed")
 
 func setupLoopReviewed(e env, args []string, input io.Reader, lookPath func(string) (string, error), configure func(*initCreation), review initReview) int {
+	return setupLoopPreset(e, args, input, lookPath, configure, review, nil)
+}
+
+func setupLoopPreset(e env, args []string, input io.Reader, lookPath func(string) (string, error), configure func(*initCreation), review initReview, preset func(*initOptions)) int {
 	var o initOptions
+	if preset != nil {
+		preset(&o)
+	}
 	o.configureCreation = configure
 	o.review = review
 	var asJSON bool
@@ -685,7 +695,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		return errors.New("choose --task or --task-file, not both")
 	}
 	if o.nonInteractive {
-		if o.name == "" || o.agent == "" || (o.task == "" && o.taskFile == "" && o.goalFile == "") {
+		if o.name == "" || o.agent == "" || (o.task == "" && o.taskFile == "" && o.goalFile == "" && o.goalText == "") {
 			return errors.New("--non-interactive requires --name, --agent, and --task, --task-file or --goal-file")
 		}
 		return nil
@@ -1023,6 +1033,10 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		if o.goalFile, err = admitGoalFile(o.goalFile); err != nil {
 			return fail(err)
 		}
+	} else if o.goalText != "" {
+		if len(o.goalText) > goaltext.MaxBytes || !utf8.ValidString(o.goalText) || strings.TrimSpace(o.goalText) == "" {
+			return fail(errors.New("the goal's text must be UTF-8 text of at most 64 KiB and not empty; no setup written"))
+		}
 	} else if initTaskProblem(o.task) != nil {
 		return fail(fmt.Errorf("%w; no setup written", errInitTaskEmpty))
 	}
@@ -1246,6 +1260,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 			return fail(err)
 		}
 		loop["prompt_goal"] = true
+		if o.goalText != "" {
+			loop["goal_text_file"] = filepath.Join(o.directory, "state", goaltext.FileName)
+		}
 	}
 	if o.memory != nil {
 		loop["memory"] = o.memory
@@ -1273,7 +1290,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	files["prompt.md"] = []byte(initPrompt(o.task, filepath.Join(o.directory, config.FileName)))
 	if o.withGoal {
-		if o.goalFile == "" {
+		if o.goalFile == "" && o.goalText == "" {
 			files["task.md"] = []byte(o.task)
 			o.taskInline = initTaskInline(*o, cfg, runtime.GOOS)
 		}
