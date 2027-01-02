@@ -330,7 +330,7 @@ not know which backend a lane uses beyond that field.
 
 ## Authority this grants
 
-This changes two rules in [AGENTS.md](../../AGENTS.md) and
+The original command design changed two rules in [AGENTS.md](../../AGENTS.md) and
 [architecture](../architecture.md#rules-that-do-not-bend):
 
 1. *"It never edits, commits to, or merges repositories."* `lanes spawn`
@@ -339,8 +339,13 @@ This changes two rules in [AGENTS.md](../../AGENTS.md) and
    authority.
 2. *"It creates a conversation in exactly one case."* `lanes spawn` is a
    second case. It is opt-in per loop by a person, capped, and an unknown
-   outcome holds and is never retried. Spawn runs only when the coordinator
-   or a person runs the command. No tick or daemon spawns a lane.
+   outcome holds and is never retried. In the first slice, only the coordinator
+   or a person running the command could start a lane.
+
+Later changes allow the supervisor to [start a requested lane](../native-lanes.md#a-codex-coordinator-requests-the-supervisor-starts)
+and, in unreleased source, [move an existing lane at a usage limit](../native-lanes.md#moving-at-a-usage-limit).
+The latter can start a new session for the same lane only with a person's
+`lanes: new-provider` rule.
 
 Decisions, approved by the owner on 2026-12-07:
 

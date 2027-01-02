@@ -80,7 +80,7 @@ was seen on, and the detail below says where it came from.
 | [Context window reading](#context-window-reading) | yes · fixture | yes · fixture | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none | missing · none |
 | [Supervision context in sends](#supervision-context-in-sends) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | yes · fixture | missing · none | missing · none | yes · fixture | n/a | yes · fixture |
 | [Turn usage reading](#turn-usage-reading) | missing · none | missing · none | missing · none | yes · fixture | partial · live | missing · none | missing · none | missing · none | missing · none | missing · none |
-| [Handoff into a new conversation](#handoff-into-a-new-conversation) | yes · fixture | yes · fixture | yes · fixture | yes · fixture | partial · fixture | missing · none | yes · fixture | n/a | n/a | yes · fixture |
+| [Handoff into a new conversation](#handoff-into-a-new-conversation) | yes · fixture | yes · live | yes · fixture | yes · fixture | partial · fixture | missing · none | yes · fixture | n/a | n/a | yes · fixture |
 | [Run graph and looptender runs](#run-graph-and-looptender-runs) | yes · live | yes · fixture | yes · fixture | yes · fixture | yes · fixture | missing · none | missing · none | partial · fixture | n/a | partial · fixture |
 | [Stop and owned cancellation](#stop-and-owned-cancellation) | yes · live | yes · fixture | yes · fixture | yes · fixture | yes · live | yes · fixture | yes · fixture | partial · fixture | n/a | partial · fixture |
 | [Stop the lanes too](#stop-the-lanes-too) | yes · fixture | yes · fixture | n/a | n/a | n/a | missing · none | n/a | n/a | n/a | n/a |
@@ -244,7 +244,7 @@ Say from a structured record that a turn ended normally, and not by a refusal, a
 
 Normally hold a parent that is not in error while conversations it started are still working, and say which. A parent in error is recovered regardless.
 
-- **BB thread:** yes, evidence live. Direct child threads are listed and verified on each check. By provider: on Claude Code live, on Codex fixture. Lanes under a Codex parent, or under a parent on another provider, have not been seen live. [run-discovery.md#live-check-waiting-on](run-discovery.md#live-check-waiting-on) [`TestObserveActiveChildSuppressesParentUntilFinished`](../internal/adapter/bb/children_test.go)
+- **BB thread:** yes, evidence live. Direct child threads are listed and verified on each check. By provider: on Claude Code live, on Codex fixture. BB listed 50 lanes under the new Codex parent. That list does not show whether a check withheld a wake while a lane was working. [run-discovery.md#live-check-waiting-on](run-discovery.md#live-check-waiting-on) [`TestObserveActiveChildSuppressesParentUntilFinished`](../internal/adapter/bb/children_test.go)
 - **Claude Code headless:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
 - **Codex headless:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
 - **Grok Build (formerly Cursor) headless or ACP:** n/a. A headless turn has no child conversations outside its own process. Subagents the CLI starts live and end inside the turn.
@@ -412,7 +412,7 @@ Record the token counts the agent reports for each finished turn, for status onl
 
 Take the work over in a conversation that did not exist before the handoff.
 
-- **BB thread:** yes, evidence fixture. Opt-in: a candidate with bb.new_thread has looptender create the thread, within loop.limits.max_new_threads. [`TestHandoffToANewThreadCreatesItOnce`](../internal/supervise/newthread_test.go) [fallbacks.md](fallbacks.md)
+- **BB thread:** yes, evidence live. A candidate with bb.new_thread can receive a handoff in a new thread within loop.limits.max_new_threads. By provider: on Claude Code fixture, on Codex live. The January 1 handoff created a Codex thread. Claude Code was the source. Taking over in a new Claude Code thread remains unverified. [live-account-journey.md#bb-handoff-to-codex-2027-01-01](live-account-journey.md#bb-handoff-to-codex-2027-01-01) [`TestHandoffToANewThreadCreatesItOnce`](../internal/supervise/newthread_test.go) [fallbacks.md](fallbacks.md)
 - **Claude Code headless:** yes, evidence fixture. A headless candidate has no saved session, so the handoff brief starts one. [`TestClaudeTurnLifecycle`](../internal/adapter/runner/runner_test.go)
 - **Codex headless:** yes, evidence fixture. A headless candidate has no saved session, so the handoff brief starts one. [`TestCodexTurn`](../internal/adapter/runner/runner_test.go)
 - **Grok Build (formerly Cursor) headless or ACP:** partial, evidence fixture. With cursor.transport acp only: a candidate has no saved session, so the handoff brief opens one with session/new. A stand-in ACP agent took over through a supervisor tick; one that needed a sign-in held the loop for a person. [`TestGrokBuildCandidateTakesOverInANewConversation`](../internal/supervise/grok_candidate_test.go) [`TestGrokBuildCandidateThatNeedsASignInHoldsForAPerson`](../internal/supervise/grok_candidate_test.go)
