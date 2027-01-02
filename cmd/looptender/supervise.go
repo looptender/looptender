@@ -211,6 +211,14 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 }
 
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
+	opts := tickOptionsBase(e, cfg, dryRun)
+	if except := progressBesideExcept(cfg); len(except) > 0 {
+		opts.ReadProgress = readProgressExcept(except)
+	}
+	return opts
+}
+
+func tickOptionsBase(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
 		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, ClaudeLaneUsage: claudeLaneReader{dir: usageWatchAccountsDir, supported: panelQuotaProviderSupported("claude-code"), read: accountClaudeQuotaRead}, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
@@ -753,6 +761,7 @@ func archiveSignature(stateDir string) string {
 
 type statusOut struct {
 	holdStep                 string
+	ProgressBeside           *progressBesideView        `json:"progressBeside,omitempty"`
 	ConfigNotLoaded          bool                       `json:"configNotLoaded,omitempty"`
 	NetworkSeenDownAt        *time.Time                 `json:"networkSeenDownAt,omitempty"`
 	CoordinatorStart         *coordinatorStart          `json:"coordinatorStart,omitempty"`
@@ -1088,6 +1097,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	out.Device = deviceName()
 	out.ConfigNotLoaded = !cfg.IsLoaded()
+	out.ProgressBeside = progressBesideStatus(cfg)
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
@@ -1115,6 +1125,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if out.SessionClaim != "" {
 		fmt.Fprintf(w, "session:   %s\n", out.SessionClaim)
+	}
+	if out.ProgressBeside != nil {
+		fmt.Fprintf(w, "progress:  %s\n", out.ProgressBeside.line())
 	}
 	if ctl.PendingTransfer != nil {
 		fmt.Fprintf(w, "transfer: pending %s (%s -> %s); use transfer recover\n", ctl.PendingTransfer.ID, ctl.PendingTransfer.From, ctl.PendingTransfer.To)

@@ -56,6 +56,25 @@ type ReadPlan struct {
 	LeaveOut map[string]bool
 	StartAt  string
 	Lists    map[string]RecordedList
+	Except   []string
+}
+
+func exceptWithin(tree string, except []string) []string {
+	if len(except) == 0 {
+		return nil
+	}
+	if real, err := filepath.EvalSymlinks(tree); err == nil {
+		tree = real
+	}
+	var within []string
+	for _, path := range except {
+		rel, err := filepath.Rel(tree, path)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			continue
+		}
+		within = append(within, filepath.ToSlash(rel))
+	}
+	return within
 }
 
 type RecordedTree struct {
@@ -193,6 +212,7 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 				continue
 			}
 			tree.repository, tree.repositories, tree.key = i+1, len(repos), treeKey(tree.path)
+			tree.except = exceptWithin(tree.path, plan.Except)
 			if plan.LeaveOut[tree.key] {
 				unread = append(unread, tree.unread(GitBackedOff))
 				continue
@@ -356,7 +376,12 @@ func readTree(ctx context.Context, tree listedTree) treeResult {
 	}
 	sctx, stop := untilPatternPipe(tctx, tree.path, ".gitattributes")
 	defer stop()
-	digest, err := readTreeDigest(sctx, tree.path)
+	var digest string
+	if len(tree.except) > 0 {
+		digest, err = treeDigestExcept(sctx, tree.path, tree.except)
+	} else {
+		digest, err = readTreeDigest(sctx, tree.path)
+	}
 	if err == nil {
 		return treeResult{digest: digest}
 	}
@@ -374,6 +399,21 @@ func readTree(ctx context.Context, tree listedTree) treeResult {
 }
 
 func treeDigest(ctx context.Context, tree string) (string, error) {
+	return treeDigestExcept(ctx, tree, nil)
+}
+
+func exceptPathspec(except []string) []string {
+	if len(except) == 0 {
+		return nil
+	}
+	spec := []string{"--", ":(top)"}
+	for _, rel := range except {
+		spec = append(spec, ":(top,exclude,literal)"+rel)
+	}
+	return spec
+}
+
+func treeDigestExcept(ctx context.Context, tree string, except []string) (string, error) {
 	h := sha256.New()
 	head, err := git(ctx, tree, "log", "-1", "--no-show-signature", "--format=%H %ct")
 	if err != nil {
@@ -389,12 +429,12 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 		return "", fmt.Errorf("%s: git folder: %w", tree, err)
 	}
 	defer view.Close()
-	status, err := gitStatus(ctx, tree, view, "--untracked-files=no")
+	status, err := gitStatus(ctx, tree, view, append([]string{"--untracked-files=no"}, exceptPathspec(except)...)...)
 	if err != nil {
 		return "", fmt.Errorf("%s: git status: %w", tree, err)
 	}
 	fmt.Fprintf(h, "%s\x00", status)
-	out, err := gitView(ctx, tree, view, "diff", "--ignore-submodules=all", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD")
+	out, err := gitView(ctx, tree, view, append([]string{"diff", "--ignore-submodules=all", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD"}, exceptPathspec(except)...)...)
 	if err != nil {
 		return "", fmt.Errorf("%s: git diff: %w", tree, err)
 	}
@@ -428,8 +468,8 @@ func openView(ctx context.Context, tree string) (*gitexec.View, error) {
 	})
 }
 
-func gitStatus(ctx context.Context, tree string, view *gitexec.View, untracked string) (string, error) {
-	return gitView(ctx, tree, view, "status", "--porcelain", "--ignore-submodules=all", "--no-renames", untracked)
+func gitStatus(ctx context.Context, tree string, view *gitexec.View, rest ...string) (string, error) {
+	return gitView(ctx, tree, view, append([]string{"status", "--porcelain", "--ignore-submodules=all", "--no-renames"}, rest...)...)
 }
 
 func gitView(ctx context.Context, tree string, view *gitexec.View, args ...string) (string, error) {
@@ -588,6 +628,7 @@ type listedTree struct {
 	prunable, bare, recorded bool
 	repository, repositories int
 	key                      string
+	except                   []string
 }
 
 func (t listedTree) unread(code string) UnreadTree {

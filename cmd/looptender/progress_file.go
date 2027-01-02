@@ -25,7 +25,6 @@ const (
 	progressChecksKept     = 40
 	progressGoalLineRunes  = 300
 	progressLineTime       = "2006-01-02 15:04"
-	progressBesideMaxBytes = 256 << 10
 )
 
 func progressFilePath(cfgPath string) string {
@@ -62,7 +61,7 @@ type progressRecord struct {
 	GoalFile        string          `json:"goalFile"`
 	CreatedAt       time.Time       `json:"createdAt"`
 	MessageDiffered bool            `json:"messageDiffered,omitempty"`
-	Beside          string          `json:"beside,omitempty"`
+	Beside          *progressBeside `json:"beside,omitempty"`
 	Checks          []progressCheck `json:"checks,omitempty"`
 }
 
@@ -152,8 +151,10 @@ func progressGoalLine(path string) string {
 }
 
 func progressStatus(f progressFacts) (status string, checksExpected bool) {
-	status1 := "looptender status -c " + shellQuote(f.ConfigPath)
-	resume := "looptender resume -c " + shellQuote(f.ConfigPath)
+	return progressStatusWith(f, "looptender status -c "+shellQuote(f.ConfigPath), "looptender resume -c "+shellQuote(f.ConfigPath))
+}
+
+func progressStatusWith(f progressFacts, status1, resume string) (status string, checksExpected bool) {
 	switch f.Control {
 	case "completed":
 		return "DONE. The agent marked the goal complete, so it is not woken again. Looptender has not checked the work: look at the project. To give the agent more work, change the goal file, then run: " + resume, false
@@ -290,54 +291,7 @@ func progressFileProblem(cfg *config.Config, rec *progressRecord) error {
 }
 
 func writeProgressFile(cfg *config.Config, rec *progressRecord, res supervise.Result, now time.Time) error {
-	text := []byte(progressText(progressFactsOf(cfg, rec, res, now)))
-	if err := snapshot.WriteFileAtomic(rec.Path, text, 0o600, false); err != nil {
-		return err
-	}
-	if progressBesideOurs(rec) {
-		_ = rewriteProgressBeside(rec.Beside, progressBesideStarted(rec.Loop), text)
-	}
-	return nil
-}
-
-func progressBesidePath(goal string) string {
-	return strings.TrimSuffix(goal, filepath.Ext(goal)) + ".progress.md"
-}
-
-func progressBesideOurs(rec *progressRecord) bool {
-	if rec == nil || rec.Beside == "" || rec.GoalFile == "" || rec.Beside != progressBesidePath(rec.GoalFile) {
-		return false
-	}
-	folder := filepath.Dir(rec.Beside)
-	real, err := filepath.EvalSymlinks(folder)
-	return err == nil && real == folder
-}
-
-func progressBesideStarted(loop string) func([]byte) bool {
-	return func(old []byte) bool { return strings.HasPrefix(string(old), "Progress of "+loop+"\n") }
-}
-
-var errProgressBesideTaken = errors.New("a file with that name is already there, and looptender did not make it")
-
-func startProgressBeside(cfg *config.Config, now time.Time) (string, error) {
-	rec := loadProgressRecord(cfg.Loop.StateDir)
-	if !progressRecordOurs(cfg, rec) || rec.GoalFile == "" {
-		return "", errProgressNotOurs
-	}
-	path := progressBesidePath(rec.GoalFile)
-	text := []byte(progressText(progressFactsOf(cfg, rec, supervise.Result{Control: "disabled"}, now)))
-	if err := createProgressBeside(path, text); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			err = errProgressBesideTaken
-		}
-		return path, err
-	}
-	rec.Beside = path
-	if err := saveProgressRecord(cfg.Loop.StateDir, *rec); err != nil {
-		_ = os.Remove(path)
-		return path, err
-	}
-	return path, nil
+	return snapshot.WriteFileAtomic(rec.Path, []byte(progressText(progressFactsOf(cfg, rec, res, now))), 0o600, false)
 }
 
 func refreshProgressFile(cfg *config.Config, res supervise.Result, tickErr error, now time.Time) {
@@ -353,6 +307,9 @@ func refreshProgressFile(cfg *config.Config, res supervise.Result, tickErr error
 		}
 	}
 	_ = writeProgressFile(cfg, rec, res, now)
+	if refreshProgressBeside(rec, progressFactsOf(cfg, rec, res, now)) {
+		_ = saveProgressRecord(cfg.Loop.StateDir, *rec)
+	}
 }
 
 func createProgressFile(cfg *config.Config, goal string, now time.Time) (string, error) {
