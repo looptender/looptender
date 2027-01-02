@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -61,6 +62,7 @@ type progressRecord struct {
 	GoalFile        string          `json:"goalFile"`
 	CreatedAt       time.Time       `json:"createdAt"`
 	MessageDiffered bool            `json:"messageDiffered,omitempty"`
+	Beside          *progressBeside `json:"beside,omitempty"`
 	Checks          []progressCheck `json:"checks,omitempty"`
 }
 
@@ -150,8 +152,10 @@ func progressGoalLine(path string) string {
 }
 
 func progressStatus(f progressFacts) (status string, checksExpected bool) {
-	status1 := "looptender status -c " + shellQuote(f.ConfigPath)
-	resume := "looptender resume -c " + shellQuote(f.ConfigPath)
+	return progressStatusWith(f, "looptender status -c "+shellQuote(f.ConfigPath), "looptender resume -c "+shellQuote(f.ConfigPath))
+}
+
+func progressStatusWith(f progressFacts, status1, resume string) (status string, checksExpected bool) {
 	switch f.Control {
 	case "completed":
 		return "DONE. The agent marked the goal complete, so it is not woken again. Looptender has not checked the work: look at the project. To give the agent more work, change the goal file, then run: " + resume, false
@@ -291,19 +295,40 @@ func writeProgressFile(cfg *config.Config, rec *progressRecord, res supervise.Re
 	return snapshot.WriteFileAtomic(rec.Path, []byte(progressText(progressFactsOf(cfg, rec, res, now))), 0o600, false)
 }
 
-func refreshProgressFile(cfg *config.Config, res supervise.Result, tickErr error, now time.Time) {
+func refreshProgressFile(cfg *config.Config, res supervise.Result, tickErr error, now time.Time) error {
 	rec := loadProgressRecord(cfg.Loop.StateDir)
-	if progressFileProblem(cfg, rec) != nil {
-		return
+	if !progressRecordOurs(cfg, rec) {
+		return nil
 	}
+	ownFile := progressFileProblem(cfg, rec)
+	var unsaved error
 	checks := progressChecksWith(rec.Checks, progressCheck{At: now, State: res.State, Action: res.Action, Failed: tickErr != nil})
 	if len(checks) != len(rec.Checks) || (len(checks) > 0 && checks[0] != rec.Checks[0]) {
 		rec.Checks = checks
-		if saveProgressRecord(cfg.Loop.StateDir, *rec) != nil {
-			return
-		}
+		unsaved = progressRecordSave(cfg.Loop.StateDir, *rec)
 	}
-	_ = writeProgressFile(cfg, rec, res, now)
+	if ownFile == nil && unsaved == nil {
+		_ = writeProgressFile(cfg, rec, res, now)
+	}
+	if refreshProgressBeside(rec, progressFactsOf(cfg, rec, res, now)) {
+		unsaved = progressRecordSave(cfg.Loop.StateDir, *rec)
+	}
+	return unsaved
+}
+
+var progressUnsaved = struct {
+	sync.Mutex
+	told map[string]bool
+}{told: map[string]bool{}}
+
+func progressUnsavedOnce(stateDir string) bool {
+	progressUnsaved.Lock()
+	defer progressUnsaved.Unlock()
+	if progressUnsaved.told[stateDir] {
+		return false
+	}
+	progressUnsaved.told[stateDir] = true
+	return true
 }
 
 func createProgressFile(cfg *config.Config, goal string, now time.Time) (string, error) {
