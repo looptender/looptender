@@ -7,10 +7,10 @@ import (
 )
 
 func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
-	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("pause example-api and resume example-docs", "the reserve on Example A and on Example B", "nightly triage and the six-hour audit")
-	cat.AwayActive = true
-	cat = cat.WithRecords(Records{Schedules: []CatalogSchedule{{ID: "sch-nightly", Name: "Nightly triage", Enabled: true}, {ID: "sch-audit", Name: "Six-hour audit"}}, StartAtLogin: true})
+	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("pause example-api and resume example-docs", "the reserve on Example A and on Example B", "nightly triage and the six-hour audit", "a send allowance of 500, 101, 100, 0 or 40")
 	const loop, held = "l000000000001", "l000000000002"
+	cat.AwayActive = true
+	cat = cat.WithRecords(Records{Schedules: []CatalogSchedule{{ID: "sch-nightly", Name: "Nightly triage", Enabled: true}, {ID: "sch-audit", Name: "Six-hour audit"}}, StartAtLogin: true, SendAllowances: map[string]int64{loop: 100, held: 0}})
 	classes := []struct {
 		class    string
 		requests []string
@@ -36,6 +36,11 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 		}},
 		{"raises a cap or an effort", []string{
 			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":500}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":101}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":100}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":0}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `"}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":40,"renew":true}`,
 			`{"kind":"allowance","action":"set_send_allowance","key":"` + loop + `"}`,
 			`{"kind":"lane","action":"lanes_enable","key":"` + loop + `"}`,
 			`{"kind":"loop","action":"set_max_new_threads","key":"` + loop + `"}`,
@@ -136,6 +141,7 @@ func TestEveryRequestAskTakesIsListedWithItsClassAndWhyItIsAllowed(t *testing.T)
 		"account/set_account_reserve":      {"changes an account, a login or a hold", "the design keeps the personal reserve: it only keeps more of an account's usage back, and touches no login, credential or hold"},
 		"account/set_reserve":              {"changes an account, a login or a hold", "another spelling of set_account_reserve"},
 		"account/set_default_route_order":  {"changes an account, a login or a hold", "the design keeps this switch: it links the order of accounts a person set to the default route order, and touches no login, credential or hold"},
+		"loop/set_send_allowance":          {"raises a cap or an effort", "only a number below the allowance the loop has is taken, and the Routes review refuses it again if it would raise; raising and renewing are not taken"},
 		"away/end":                         {"starts or raises an away state", "ending only lowers: anyone may end an away state, and no request starts or raises one"},
 		"schedule/disable":                 {"creates a conversation", "a disabled schedule starts no session; enabling or running one is not taken"},
 		"settings/set_menu_start_at_login": {"reach and authority", "only off is taken, which removes a start at login and which anyone may do; on and the answer to its question are not taken"},

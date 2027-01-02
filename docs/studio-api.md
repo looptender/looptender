@@ -2896,7 +2896,11 @@ without side effects on `GET`.
      - `{"action": "move", "loop": "<optional key>", "id": "<route id>", "to": <1-based position>}`
      - `{"action": "off"|"on"|"remove", "loop": "<optional key>", "id": "<route id>"}`
      - `{"action": "follow_standard"|"own", "loop": "<key>"}`
-     - `{"action": "set_send_allowance", "loop": "<key>", "allowance": <positive integer>}`
+     - `{"action": "set_send_allowance", "loop": "<key>", "allowance": <positive integer>}`.
+       With `"lowerOnly": true`, which an Ask card's body carries, the review
+       is refused when the number is above the allowance the loop has at that
+       moment. `lowerOnly` takes no other value and is read only with this
+       action.
      - `{"action": "timing_off"|"timing_on"}`
      - `{"action": "set_timing_reserve", "loop": "<key>", "reserve": <0..99>}`
      Returns `{"schemaVersion": 2, "preview": ...}` or `{"schemaVersion": 2,
@@ -3163,7 +3167,7 @@ found", and one or two sentences for a tooltip. Studio shows `reason` with
 
 When present, `answer.prepare` is a single core-validated, non-executing action
 proposal (`kind`, `action`, target fields `key`, `id` (a schedule) or `account` / `reservePercent`
-/ `enabled`, core-generated `target`, `title` and `summary`, `preparePath`,
+/ `allowance` / `enabled`, core-generated `target`, `title` and `summary`, `preparePath`,
 `confirmPath`, `prepareBody`, `confirmBody`, and optional
 `requiresAllowChanges`). Studio uses `preparePath` / `prepareBody` and
 `confirmPath` / `confirmBody` with the person's session and `X-Keepgoing-Form`

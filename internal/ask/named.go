@@ -2,6 +2,7 @@ package ask
 
 import (
 	"slices"
+	"strconv"
 	"unicode"
 )
 
@@ -140,6 +141,10 @@ func (c Catalog) namesSchedule(id string) bool {
 		}
 	}
 	return target != nil && c.names(target, everything)
+}
+
+func (c Catalog) typedNumber(n int64) bool {
+	return c.anyName || c.typed([]string{strconv.FormatInt(n, 10)})
 }
 
 func unnamedOnly(raw []byte, c Catalog) bool {

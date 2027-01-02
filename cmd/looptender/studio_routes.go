@@ -171,6 +171,7 @@ type studioRouteActionRequest struct {
 	SwitchAt         map[string]float64 `json:"switchAt,omitempty"`
 	ExpectedRevision string             `json:"expectedRevision,omitempty"`
 	Allowance        *int64             `json:"allowance,omitempty"`
+	LowerOnly        bool               `json:"lowerOnly,omitempty"`
 	Reserve          *int64             `json:"reserve,omitempty"`
 	Account          string             `json:"account,omitempty"`
 	Model            string             `json:"model,omitempty"`
@@ -669,7 +670,7 @@ func decodeStudioRouteRequest(body io.Reader, prepare bool) (studioRouteActionRe
 	if err != nil || len(raw) == 0 {
 		return studioRouteActionRequest{}, false
 	}
-	allowed := []string{"action", "loop", "id", "to", "order", "disabled", "switchAt", "expectedRevision", "allowance", "reserve", "account", "model", "effort", "limit", "behavior", "newConversation", "at"}
+	allowed := []string{"action", "loop", "id", "to", "order", "disabled", "switchAt", "expectedRevision", "allowance", "lowerOnly", "reserve", "account", "model", "effort", "limit", "behavior", "newConversation", "at"}
 	if !strictJSONObjectKeys(raw, allowed, nil) {
 		return studioRouteActionRequest{}, false
 	}
@@ -771,9 +772,12 @@ func decodeStudioRouteRequest(body io.Reader, prepare bool) (studioRouteActionRe
 			return studioRouteActionRequest{}, false
 		}
 		for k := range seen {
-			if !slices.Contains([]string{"action", "loop", "allowance"}, k) {
+			if !slices.Contains([]string{"action", "loop", "allowance", "lowerOnly"}, k) {
 				return studioRouteActionRequest{}, false
 			}
+		}
+		if seen["lowerOnly"] && !req.LowerOnly {
+			return studioRouteActionRequest{}, false
 		}
 	case panelTimingOff, panelTimingOn:
 		if req.Loop != "" {
@@ -861,6 +865,9 @@ func (c *panelChanges) prepareStudioRoute(session string, req studioRouteActionR
 		}
 		if review.current == *req.Allowance {
 			return panelChangeReply{Result: &panelResult{Outcome: "unchanged", Text: "The send allowance is already " + strconv.FormatInt(*req.Allowance, 10) + ". Nothing was changed."}}, http.StatusOK
+		}
+		if req.LowerOnly && review.current != 0 && *req.Allowance > review.current {
+			return studioRouteRefused("The send allowance is now " + strconv.FormatInt(review.current, 10) + ", so " + strconv.FormatInt(*req.Allowance, 10) + " would raise it. Ask only lowers a send allowance; raise it on the Routes page. Nothing was changed."), http.StatusOK
 		}
 		value, err := panelRandom(32)
 		if err != nil {
