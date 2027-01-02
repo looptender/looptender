@@ -67,8 +67,8 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/memory-imports/prepare` | `POST`: prepare accepting or rejecting an imported memory proposal, accepting the rest of a run, or asking a loop for a context import; returns a review ([below](#imported-memory)) |
 | `/s/<segment>/api/v2/memory-imports/confirm` | `POST`: carry out a reviewed import action, once |
 | `/s/<segment>/api/v2/settings` | `GET`: host load/disk notice summary, notification choices and configured outbound channels, and per-session identifiers metadata ([below](#settings-and-notices)) |
-| `/s/<segment>/api/v2/settings/prepare` | `POST`: prepare a local person-only notification preference change (`set_notification_kind`, `set_browser_notifications`, `set_quiet_notifications`), returns a review |
-| `/s/<segment>/api/v2/settings/confirm` | `POST`: carry out a reviewed notification preference change, once |
+| `/s/<segment>/api/v2/settings/prepare` | `POST`: prepare a local person-only notification preference change (`set_notification_kind`, `set_browser_notifications`, `set_quiet_notifications`) or a change to the menu's Start at login setting (`set_menu_start_at_login`, `answer_menu_start_at_login_not_now`), returns a review |
+| `/s/<segment>/api/v2/settings/confirm` | `POST`: carry out a reviewed settings change, once |
 | `/s/<segment>/api/v2/approvals` | `GET`: pending handoff approvals and local-claim / enrollment grant requests with OS presence status ([below](#approvals)) |
 | `/s/<segment>/api/v2/approvals/prepare` | `POST`: prepare a strictly local person-only approval or rejection (`handoff` or `local_claim`), returns a review |
 | `/s/<segment>/api/v2/approvals/confirm` | `POST`: carry out a reviewed approval or rejection, once (with OS presence verification for grants) |
@@ -2641,6 +2641,40 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
     `Preview.form` token on `confirm` bound to a digest of
     `notify-settings.json` (`outcome: "review_again"` on reuse, expiry,
     cross-session use, or concurrent modification).
+- **Start at login (`menuLogin`).** Present on macOS in a local session,
+  absent on other systems and in remote Studio. `offered` is always `true`
+  when present; `startAtLogin` is the saved setting; `asked` is whether a
+  person has answered the setup question; `problem` is a fixed sentence when
+  this build cannot read the saved setting, and Studio then offers no switch;
+  `canTurnOff` is `true` when this session may turn the setting off, which is
+  any local session whose Studio allows changes or loop controls, and absent
+  with a `problem` or in a read-only session. Whether the menu registered
+  with macOS is not in this document; the menu and
+  `looptender menu login status` say it.
+- **Reviewed Start at login updates (`POST api/v2/settings/prepare` and
+  `confirm`).**
+  - `{"action": "set_menu_start_at_login", "enabled": true|false}`
+  - `{"action": "answer_menu_start_at_login_not_now"}` (no other field)
+  - `confirm` takes `{"action": "<the same action>"}` and the review's
+    `Preview.form`, like the notification updates, and is bound to the
+    setting as it was at `prepare` (`outcome: "review_again"` on reuse,
+    expiry, another action, or a setting that changed in between).
+  - **Guards:** turning it on and answering "not now" have the notification
+    updates' guards, checked at `prepare` and again at `confirm`: `403` for a
+    session without person authority, a Studio opened from a BB thread or a
+    supervised loop, a controls-only or read-only Studio, and remote Studio.
+    Turning it off (`"enabled": false`) is accepted from any local session
+    whose Studio allows changes or loop controls, and at `confirm` only with
+    an off review that same session prepared; read-only and remote Studio
+    are refused. An off from a session that is not a person's turns the
+    setting off and leaves `asked` as it was.
+  - **Refused with a result, nothing changed:** a system with no menu app
+    (`outcome: "refused"`), a saved setting this build cannot read, and
+    turning it on in an install that has no menu app, checked at `prepare`
+    and again at `confirm`.
+  - The person check is the one Studio uses for its other person-only
+    changes: how the Studio process was started and which session opened
+    the page. It is cooperative, not proof of a person.
 
 ## Schedules
 

@@ -51,6 +51,11 @@ func newGoalFixture(t *testing.T, name string) goalFixture {
 	t.Cleanup(func() {
 		initInputIsTerminal, coordinatorProfileByPerson, startDetached, startFirstSessionByPerson, startGoalOutputIsTerminal = oldTerminal, oldPerson, oldDetached, oldFirst, oldOutput
 	})
+	oldLaunches, oldOffers := coordinatorLaunchesDir, goalOffersDir
+	t.Cleanup(func() { coordinatorLaunchesDir, goalOffersDir = oldLaunches, oldOffers })
+	ownState := filepath.Join(f.root, "own-state")
+	coordinatorLaunchesDir = func() (string, error) { return filepath.Join(ownState, "coordinator-launches"), nil }
+	goalOffersDir = func() (string, error) { return filepath.Join(ownState, "goal-offers"), nil }
 	initInputIsTerminal = func(io.Reader) bool { return true }
 	startGoalOutputIsTerminal = func(io.Writer) bool { return true }
 	coordinatorProfileByPerson = func() bool { return true }
@@ -881,7 +886,7 @@ func TestStartGoalAgainSaysWhenTheLoopAlreadyRuns(t *testing.T) {
 func TestStartGoalAgainRecoversASetupThatDidNotStart(t *testing.T) {
 	f := newGoalFixture(t, "example-goal-stopped")
 	startDetached = func(env, string, string, bool) int { return exitFailed }
-	if code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n"); code != exitFailed || !strings.Contains(errOut, "set up but was not started") {
+	if code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n"); code != exitFailed || !strings.Contains(errOut, "ended without a clear result. The loop is held for you") {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
 	cfg, err := config.Load(f.cfgPath)
@@ -923,7 +928,8 @@ func TestStartGoalAgainRecoversASetupThatDidNotStart(t *testing.T) {
 		edit func(*control.File)
 		want string
 	}{
-		{"running", func(c *control.File) { c.Enabled = true }, "Status: RUNNING."},
+		{"held after the unclear start", func(c *control.File) { c.Enabled = true }, "Status: WAITING FOR YOU."},
+		{"running", func(c *control.File) { c.AwaitingUser, c.Note = false, "" }, "Status: RUNNING."},
 		{"paused", func(c *control.File) { c.Paused = true }, "Status: PAUSED."},
 		{"complete", func(c *control.File) { c.Paused, c.Completed = false, true }, "Status: DONE."},
 	} {
@@ -958,7 +964,7 @@ func TestStartGoalPreviewRefusesWhatItCannotShow(t *testing.T) {
 		{"a memory folder that cannot be named", initOptions{memoryDir: &initMemoryDirPlan{Path: filepath.Join("relative", "memory")}}, "memory folder cannot be named"},
 	} {
 		var out, errOut bytes.Buffer
-		text, err := startGoalPreview(env{context.Background(), &out, &errOut}, c.plan, cfg, "Example standing text.", spec)
+		text, err := startGoalPreview(env{context.Background(), &out, &errOut}, c.plan, cfg, "Example standing text.", spec, "")
 		if err == nil || !strings.Contains(err.Error(), c.want) || text != "" {
 			t.Errorf("%s: %q %v", c.name, text, err)
 		}
