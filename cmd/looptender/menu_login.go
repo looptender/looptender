@@ -160,14 +160,14 @@ func menuLoginReportKnown(c menuLoginChange) bool {
 	return false
 }
 
-func menuLoginAcquire(dir string) (*lock.Lock, error) {
+func menuLockAcquire(dir, name string) (*lock.Lock, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	var err error
 	for i := 0; i < 100; i++ {
 		var l *lock.Lock
-		if l, err = lock.AcquireNamed(dir, menuLoginLock); err == nil {
+		if l, err = lock.AcquireNamed(dir, name); err == nil {
 			return l, nil
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -191,7 +191,7 @@ func setMenuLogin(dir string, c menuLoginChange, person bool, now time.Time) (me
 	if dir == "" {
 		return menuLoginState{}, errors.New("no panel directory")
 	}
-	l, err := menuLoginAcquire(dir)
+	l, err := menuLockAcquire(dir, menuLoginLock)
 	if err != nil {
 		return menuLoginState{}, err
 	}
@@ -278,8 +278,11 @@ func menuLoginSentence(st menuLoginState) string {
 }
 
 func menuCommand(e env, args []string) int {
+	if len(args) >= 1 && (args[0] == "open" || args[0] == "status") {
+		return menuOpenCommand(e, args[0], args[1:])
+	}
 	if len(args) < 2 || args[0] != "login" {
-		e.errf("%s", menuLoginUsage)
+		e.errf("%s", menuOpenUsage)
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("menu login", flag.ContinueOnError)

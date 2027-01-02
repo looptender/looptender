@@ -181,7 +181,7 @@ func TestMenuLoginCommand(t *testing.T) {
 	if code, out, _ := run(false, dir, "login", "off"); code != exitOK || strings.TrimSpace(out) != "Start at login: off." {
 		t.Fatalf("off from an agent's session: %d %q", code, out)
 	}
-	for _, args := range [][]string{{"login"}, {"open"}, {"login", "maybe"}, {"login", "on", "extra"}, {"login", "on", "--json"}, {"login", "on", "--from", "system"}} {
+	for _, args := range [][]string{{"login"}, {"bogus"}, {"login", "maybe"}, {"login", "on", "extra"}, {"login", "on", "--json"}, {"login", "on", "--from", "system"}} {
 		if code, _, _ := run(true, dir, args...); code != exitUsage {
 			t.Errorf("%v: exit %d, want usage", args, code)
 		}

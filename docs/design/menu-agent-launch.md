@@ -5,9 +5,14 @@ Status: **accepted by the owner on 2027-01-02**, every
 question 7: the [rule text](#6-proposed-agentsmd-text) is in AGENTS.md with this
 acceptance, ahead of the code. **Built so far, in source only:** Start at login
 and the setup question, in the menu, `init` and `looptender menu login`
-([what it does](../../integrations/macos/README.md#start-at-login)). **Not
-built:** Studio's switch and Overview card, the `menu open` command and the
-limited menu opened at an agent's request. The page was written on 2027-01-02 against `main` at
+([what it does](../../integrations/macos/README.md#start-at-login)); and
+`looptender menu open` and `menu status` for a person, with the offer at the
+end of `init` in a person's terminal
+([what it does](../../integrations/macos/README.md#opening-the-menu-from-a-terminal)).
+An agent's session is refused by `menu open` until the limited menu exists.
+**Not built:** Studio's switch and Overview card, and the limited menu opened
+at an agent's request with its limits, its record fields and `init` in an
+agent's session. The page was written on 2027-01-02 against `main` at
 `fff563a13` and is kept as accepted; "proposed" and "recommended" below are the
 words it was accepted in.
 

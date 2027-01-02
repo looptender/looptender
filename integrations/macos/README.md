@@ -111,6 +111,18 @@ The menu compares the build it runs with the one installed now, from the file sy
 
 Before quitting, the menu checks the installed program: it must exist and be runnable and, in an app bundle, have a readable `Info.plist` that names that program and this app's bundle identifier, and pass `codesign --verify --deep --strict`. It then starts the new one with the same arguments, and quits only if that one is still running 1.5 seconds later. If a check fails, or the new menu does not stay up, this menu keeps running and says why in its last line (and in an alert when you chose the update). An automatic relaunch is tried once for each installed build, so a failing one never repeats; choosing the item yourself can be tried again. A relaunch registers nothing: while the system already lists the menu under Open at Login, the new build notes that and leaves the entry alone ([Start at login](#start-at-login)); the relaunched menu is an ordinary start of the same program. Not testable without the real app: the relaunch itself, the notification's permission and click, and a login-item start; the decisions and the file checks are tested.
 
+## Opening the menu from a terminal
+
+`looptender menu open` opens the menu app of the same install in the menu bar. It takes no path, argument or environment value: Looptender picks the app beside its own program in `builds/<id>/`, checks it as the menu checks a new build (`Info.plist`, bundle identifier, program name, `codesign --verify --deep --strict`), and asks the system's app launcher to open it in the background (`/usr/bin/open -g`). It registers nothing and does not turn on Start at login.
+
+- **A person's step, for now.** It opens the menu only from an ordinary terminal with no BB thread or supervisor marker on it or its parents (a cooperative check). From an agent's session it opens nothing and prints how the person can: run `looptender menu open` in their own terminal, or open Looptender from Finder. The menu an agent may ask for, which carries no person authority, is not built.
+- **Never a second menu.** A menu whose heartbeat is fresh and whose process is alive means "already running" and nothing is started.
+- **Only at the computer.** Nothing is opened over a remote login, outside the desktop session, or when another user is at the screen.
+- **Never retried.** After the launch, Looptender waits up to 10 seconds for a heartbeat from a new menu. Without one it says the start could not be confirmed, and does not try again.
+- **The record.** The last request is kept in `menu-open.json` (version 1, beside the notification settings): the time, who asked, the build, and the outcome. An agent's session is recorded by a hash of its marker, never the thread. `looptender menu status` prints it and says whether the menu is running; nothing reads it to grant anything.
+- **In `init`.** At the end of setup in a person's terminal, on an install with the menu app and no menu running, `init` asks "Open the Looptender menu now?" (Return means yes), then the Start at login question if it was never answered. `--no-menu` skips the offer, `--dry-run` opens nothing, and a run that cannot ask prints `Menu: not opened. Run looptender menu open.`
+- **Linux and Windows.** There is no menu app, and `menu open` says so.
+
 ## Start at login
 
 Off until a person says yes. The setting is one small record the `looptender` program keeps (`menu-login.json`, version 1, beside the notification settings); the menu reads it with every list read and brings the system's Login Items in line with it. Nothing about it changes supervision: your loops keep running whether or not the menu does.
