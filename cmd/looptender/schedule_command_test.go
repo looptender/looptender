@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,8 +68,34 @@ func (c *scheduleCLI) addSweep(want int, extra ...string) schedule.Schedule {
 	return added.Schedule
 }
 
+func scheduleSessionMarkers() []string {
+	return slices.DeleteFunc(slices.Clone(cortexAgentMarker), func(name string) bool { return name == menuOriginVar })
+}
+
+func TestScheduleIsRefusedWholeUnderTheMenuMarker(t *testing.T) {
+	c := newScheduleCLI(t)
+	scheduleFakeProjects(t)
+	scheduleAsPerson(t)
+	s := c.addSweep(exitOK)
+	for _, value := range []string{menuOriginAgent, ""} {
+		t.Setenv(menuOriginVar, value)
+		for _, args := range [][]string{
+			{"add", "--name", "Example sweep", "--command", schedule.CommandCortexAuditTurns, "--slug", "example-project", "--every", "24h"},
+			{"enable", s.ID, "--revision", s.Revision}, {"run-now", s.ID, "--revision", s.Revision}, {"tick"}, {"list"}, {"disable", s.ID},
+		} {
+			if out := c.run(exitFailed, args...); !strings.Contains(out, menuOriginRefusal) {
+				t.Fatalf("schedule %v under the menu marker (%q): %q", args, value, out)
+			}
+		}
+	}
+	os.Unsetenv(menuOriginVar)
+	if out := c.run(exitOK, "list"); !strings.Contains(out, s.ID) || strings.Count(out, s.ID) != 1 {
+		t.Fatalf("a refused command changed the schedules: %q", out)
+	}
+}
+
 func TestScheduleCommandJobIsAPersonStep(t *testing.T) {
-	for _, marker := range cortexAgentMarker {
+	for _, marker := range scheduleSessionMarkers() {
 		t.Run(marker, func(t *testing.T) {
 			c := newScheduleCLI(t)
 			scheduleFakeProjects(t)
@@ -151,7 +178,7 @@ func (r *scheduleKindRunner) Run(_ context.Context, job schedule.Job, started fu
 }
 
 func TestScheduleTickInAMarkedSessionLeavesCommandJobs(t *testing.T) {
-	for _, marker := range append([]string{""}, cortexAgentMarker...) {
+	for _, marker := range append([]string{""}, scheduleSessionMarkers()...) {
 		name := marker
 		if name == "" {
 			name = "person"
