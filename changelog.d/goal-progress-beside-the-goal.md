@@ -1,0 +1,1 @@
+- `looptender start --goal FILE --progress-beside` also writes the loop's progress file beside the goal file, as `NAME.progress.md`, on macOS and Linux. The review names the file; a file of your own with that name, or a link, is never written. See [start a loop from a text file](docs/any-editor.md#watching-progress).

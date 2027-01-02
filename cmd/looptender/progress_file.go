@@ -25,6 +25,7 @@ const (
 	progressChecksKept     = 40
 	progressGoalLineRunes  = 300
 	progressLineTime       = "2006-01-02 15:04"
+	progressBesideMaxBytes = 256 << 10
 )
 
 func progressFilePath(cfgPath string) string {
@@ -61,6 +62,7 @@ type progressRecord struct {
 	GoalFile        string          `json:"goalFile"`
 	CreatedAt       time.Time       `json:"createdAt"`
 	MessageDiffered bool            `json:"messageDiffered,omitempty"`
+	Beside          string          `json:"beside,omitempty"`
 	Checks          []progressCheck `json:"checks,omitempty"`
 }
 
@@ -288,7 +290,49 @@ func progressFileProblem(cfg *config.Config, rec *progressRecord) error {
 }
 
 func writeProgressFile(cfg *config.Config, rec *progressRecord, res supervise.Result, now time.Time) error {
-	return snapshot.WriteFileAtomic(rec.Path, []byte(progressText(progressFactsOf(cfg, rec, res, now))), 0o600, false)
+	text := []byte(progressText(progressFactsOf(cfg, rec, res, now)))
+	if err := snapshot.WriteFileAtomic(rec.Path, text, 0o600, false); err != nil {
+		return err
+	}
+	if progressBesideOurs(rec) {
+		_ = rewriteProgressBeside(rec.Beside, progressBesideStarted(rec.Loop), text)
+	}
+	return nil
+}
+
+func progressBesidePath(goal string) string {
+	return strings.TrimSuffix(goal, filepath.Ext(goal)) + ".progress.md"
+}
+
+func progressBesideOurs(rec *progressRecord) bool {
+	return rec != nil && rec.Beside != "" && rec.GoalFile != "" && rec.Beside == progressBesidePath(rec.GoalFile)
+}
+
+func progressBesideStarted(loop string) func([]byte) bool {
+	return func(old []byte) bool { return strings.HasPrefix(string(old), "Progress of "+loop+"\n") }
+}
+
+var errProgressBesideTaken = errors.New("a file with that name is already there, and looptender did not make it")
+
+func startProgressBeside(cfg *config.Config, now time.Time) (string, error) {
+	rec := loadProgressRecord(cfg.Loop.StateDir)
+	if !progressRecordOurs(cfg, rec) || rec.GoalFile == "" {
+		return "", errProgressNotOurs
+	}
+	path := progressBesidePath(rec.GoalFile)
+	text := []byte(progressText(progressFactsOf(cfg, rec, supervise.Result{Control: "disabled"}, now)))
+	if err := createProgressBeside(path, text); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			err = errProgressBesideTaken
+		}
+		return path, err
+	}
+	rec.Beside = path
+	if err := saveProgressRecord(cfg.Loop.StateDir, *rec); err != nil {
+		_ = os.Remove(path)
+		return path, err
+	}
+	return path, nil
 }
 
 func refreshProgressFile(cfg *config.Config, res supervise.Result, tickErr error, now time.Time) {
