@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Run the native race suite, with two disjoint command partitions per runner."""
 import collections
 import datetime
 import json
