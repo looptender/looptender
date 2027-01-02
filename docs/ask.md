@@ -116,6 +116,55 @@ Ask's own routes and caps) are dropped before the answer is stored or returned.
 On Windows, Studio refuses these changes, so an answer there never carries a
 proposal.
 
+The core keeps a request, and the loop of a link, only for a target the person
+named in their own messages in that conversation. A loop is named by its name
+or its key, an account by its label or its id. The whole name counts, in any
+case and spacing; when more than one whole name was typed, the longest one that
+fits decides, so a loop whose longer title repeats another loop's name is not
+named by it. A part of a name counts only when no whole name was typed, it has
+a word of at least three letters that is not a general word such as "loop" or
+"account", and no other loop or account has that part. A name two targets
+share names neither. A name the model found only in a tool result, such as a
+loop title or a memory record, is never enough: the request is dropped, and the
+answer ends with one fixed sentence that asks the person to name the target.
+A request with no target, such as the default route order, needs no name.
+
+Every request Ask takes is on one list in the core, and a request that is not
+on it is dropped before anything else is looked at. A test holds a row for
+each entry with the excluded class it comes nearest to and why it is allowed,
+and fails when an entry has no row.
+
+Each class of change Ask never prepares has a test that a request of that
+class is dropped: one that creates a conversation, loosens a permission, raises
+a cap or an effort, renews anything or resumes in any way but the one review of one loop, changes
+an account, a login or a hold, answers a prompt or an approval, starts or
+raises an away state, changes Ask itself, writes memory or rules, or extends
+reach and authority.
+
+### What happened to a prepared change
+
+When the person confirms or cancels the review of a prepared change, Studio's
+page tells Ask one word about it: `confirmed`, `cancelled`, `refused`,
+`changed` (the review no longer matched what is saved) or `uncertain`
+(Looptender did not answer). Ask keeps that word and the time with the answer,
+so the card still says it after the page is reloaded. No text is stored, only
+one of those five words. It is what the page reported, for the person's own
+history: the change itself is recorded where it always is, and nothing reads
+this word to decide anything. A word only moves forward: `confirmed` is not
+replaced by a later word, and `uncertain`, which means a confirm was sent and
+its result is not known, is replaced only by `confirmed`.
+
+## A link to the right page
+
+An answer that prepares nothing may carry one pointer, `open`, that Studio
+shows as a link: a page (Overview, Work, Accounts, Routes, Memory, Skills,
+Schedules or Settings), optionally one of that page's sections, and on Work and
+Routes optionally one loop. The core accepts only names from its own list and a
+loop that exists and is not archived, and writes the link's words; Studio
+builds the address from the names. The model cannot supply an address, a title
+or a field of its own: anything else drops the pointer. Following the link
+changes nothing.
+
 ## Setting fallbacks by asking
 
 Say it in your own words, for example "if our active coordinators hit the

@@ -3145,13 +3145,15 @@ requests alone while `changes` is `off`; every other `POST` is refused.
 | `GET api/v2/ask/<conversation>` | the conversation as stored |
 | `GET api/v2/ask/<conversation>/events` | server-sent events: `conversation` first, then `exchange` when an answer finishes |
 | `POST api/v2/ask/<conversation>/stop` | stops the running turn |
+| `POST api/v2/ask/<conversation>/outcome` | `{"exchange": "<id>", "outcome": "confirmed"\|"cancelled"\|"refused"\|"changed"\|"uncertain"}`: what happened to the review that answer prepared. Returns `{exchange, prepared}`. `400` for any other word or an answer that prepared nothing, `404` for an unknown conversation or answer. A stored `confirmed` is kept |
 | `POST api/v2/ask/clear` | deletes all history |
 
 An exchange has `question`, `route` (`account`, `label`, `provider`,
 `model`, `effort`), `outcome` (`answering`, `answered`, `limit`, `refused`,
 `unknown`, `tool_cap`, `time_cap`, `stopped`, `unavailable`), `answer`
 (`parts` of `t`, `loop`, `record` or `account`, `sources` of `call`, `label`
-and `readAt`, and optional `prepare`), `toolCalls` and `usage`. An
+and `readAt`, and optional `prepare`, `setup` or `open`), `toolCalls`, `usage`
+and, once the page reported it, `prepared` (`outcome` and `at`). An
 exchange that finished without an answer also has `errorClass` when the core
 knows one (`program`, `start`, `account`, `provider`, `config`, `tools`,
 `workdir`, `tool_restriction`, or a provider error class such as `auth` or
@@ -3167,6 +3169,14 @@ proposal (`kind`, `action`, target fields `key` or `account` / `reservePercent`
 `confirmPath` / `confirmBody` with the person's session and `X-Keepgoing-Form`
 header; Ask never calls `prepare` or `confirm` itself, and invalid or
 disallowed proposals are dropped by the core.
+
+`answer.open` is there only on an answer with no `prepare` and no `setup`: a
+[pointer to a Studio page](ask.md#a-link-to-the-right-page) with `page`,
+optional `section` and `loop` (a loop key), `target` (the loop's name) and a
+core-written `title`. It carries no address; Studio builds the link from the
+names, and shows none for a name it does not know. The schema gains
+`askPointer` and `askPreparedOutcome` when the core pins a Studio that has
+them; this file is a copy of Studio's.
 
 `answer.setup` is there when a person asked to
 [set fallbacks](ask.md#setting-fallbacks-by-asking). The core writes all of it,

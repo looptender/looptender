@@ -46,21 +46,35 @@ type RouteLabel struct {
 }
 
 type Exchange struct {
-	ID            string     `json:"id"`
-	Question      string     `json:"question"`
-	AskedAt       time.Time  `json:"askedAt"`
-	AnsweredAt    *time.Time `json:"answeredAt,omitempty"`
-	Route         RouteLabel `json:"route"`
-	RouteIndex    int        `json:"routeIndex"`
-	Outcome       Outcome    `json:"outcome"`
-	Answer        *Answer    `json:"answer,omitempty"`
-	ErrorClass    string     `json:"errorClass,omitempty"`
-	Reason        string     `json:"reason,omitempty"`
-	Detail        string     `json:"detail,omitempty"`
-	ToolCalls     int        `json:"toolCalls"`
-	Usage         TurnUsage  `json:"usage"`
-	LimitResetsAt *time.Time `json:"limitResetsAt,omitempty"`
-	RerunOf       string     `json:"rerunOf,omitempty"`
+	ID            string           `json:"id"`
+	Question      string           `json:"question"`
+	AskedAt       time.Time        `json:"askedAt"`
+	AnsweredAt    *time.Time       `json:"answeredAt,omitempty"`
+	Route         RouteLabel       `json:"route"`
+	RouteIndex    int              `json:"routeIndex"`
+	Outcome       Outcome          `json:"outcome"`
+	Answer        *Answer          `json:"answer,omitempty"`
+	ErrorClass    string           `json:"errorClass,omitempty"`
+	Reason        string           `json:"reason,omitempty"`
+	Detail        string           `json:"detail,omitempty"`
+	ToolCalls     int              `json:"toolCalls"`
+	Usage         TurnUsage        `json:"usage"`
+	LimitResetsAt *time.Time       `json:"limitResetsAt,omitempty"`
+	RerunOf       string           `json:"rerunOf,omitempty"`
+	Prepared      *PreparedOutcome `json:"prepared,omitempty"`
+}
+
+const (
+	PreparedConfirmed = "confirmed"
+	PreparedCancelled = "cancelled"
+	PreparedRefused   = "refused"
+	PreparedChanged   = "changed"
+	PreparedUncertain = "uncertain"
+)
+
+type PreparedOutcome struct {
+	Outcome string    `json:"outcome"`
+	At      time.Time `json:"at"`
 }
 
 type Conversation struct {

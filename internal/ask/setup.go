@@ -565,7 +565,7 @@ func (s *Service) answerSetup(ctx context.Context, a *Answer, text string, talk 
 		return
 	}
 	say := func(text string) { a.Parts = []Part{{T: text}} }
-	a.Prepare = nil
+	a.Prepare, a.Open = nil, nil
 	if s.readOnly || s.planSetup == nil {
 		say(setupNotHere)
 		return
