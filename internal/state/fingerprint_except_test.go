@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestReadProgressLeavesOutOnlyTheNamedPath(t *testing.T) {
@@ -140,6 +141,72 @@ func TestReadProgressAsksOnlyTheTreeThatHoldsTheFile(t *testing.T) {
 	for tree, was := range asked {
 		if was {
 			t.Fatalf("%s was asked about a file it does not hold", tree)
+		}
+	}
+}
+
+func TestReadProgressReadsTheParentFoldersOnceAndWithinTheGuard(t *testing.T) {
+	repo := worktreesRepo(t, 2)
+	lane := filepath.Join(filepath.Dir(repo), "lane-1")
+	notes := filepath.Join(lane, "notes")
+	if err := os.Mkdir(notes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan := ReadPlan{Except: func(string) bool { return false }, ExceptIn: filepath.Join(notes, "plan.progress.md")}
+	var mu sync.Mutex
+	looked := map[string]int{}
+	hang := make(chan struct{})
+	var hanging bool
+	old := identityStat
+	t.Cleanup(func() { identityStat = old })
+	identityStat = func(path string) (os.FileInfo, error) {
+		name := path
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			name = real
+		}
+		mu.Lock()
+		looked[name]++
+		wait := hanging && path == notes
+		mu.Unlock()
+		if wait {
+			<-hang
+		}
+		return old(path)
+	}
+	if r, err := ReadProgress(context.Background(), []string{repo}, plan); err != nil || len(r.Unread) > 0 {
+		t.Fatalf("%v %+v", err, r.Unread)
+	}
+	mu.Lock()
+	realLane, err := filepath.EvalSymlinks(lane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	once := looked[filepath.Join(realLane, "notes")] == 1 && looked[realLane] == 2 && len(looked) > 4
+	for name, times := range looked {
+		once = once && (times == 1 || name == realLane)
+	}
+	mu.Unlock()
+	if !once {
+		t.Fatalf("a parent folder was not read exactly once: %v", looked)
+	}
+	swapTreeTimeout(t, 300*time.Millisecond)
+	mu.Lock()
+	hanging = true
+	mu.Unlock()
+	started := time.Now()
+	r, err := ReadProgress(context.Background(), []string{repo}, plan)
+	took := time.Since(started)
+	close(hang)
+	waitNoStuckStats(t)
+	if err != nil || took > 10*time.Second {
+		t.Fatalf("a folder that does not answer made the reading wait %s: %v", took, err)
+	}
+	if len(r.Unread) != 3 {
+		t.Fatalf("trees not read: %+v", r.Unread)
+	}
+	for _, u := range r.Unread {
+		if u.Code != GitTimedOut && u.Code != GitReadingUnfinished {
+			t.Fatalf("%s was reported as %s", u.Path, u.Code)
 		}
 	}
 }
