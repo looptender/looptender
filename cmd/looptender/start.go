@@ -205,12 +205,21 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		if !ok {
 			return exitFailed
 		}
-		code := startViaService(e, executable, abs, cfg, allowShare)
-		if code != exitOK && slot.pending() {
-			e.errf("start: %s. To go on after checking it, run: looptender resume -c %s", unclearTerminalStartText(cfg.Loop.Name, abs, holdUnclearTerminalStart(slot, cfg.Loop.StateDir)), shellQuote(abs))
-			return code
+		refused := false
+		if slot != nil {
+			e.ctx = withStartNothingRan(e.ctx, &refused)
 		}
-		_ = slot.end(coordinatorLaunchDone, "")
+		code := startViaService(e, executable, abs, cfg, allowShare)
+		switch {
+		case code == exitOK:
+			_ = slot.end(coordinatorLaunchDone, "")
+		case !slot.pending():
+		case refused:
+			_ = slot.end(coordinatorLaunchFailed, plainStartRefused)
+			e.errf("start: no supervisor was started for loop %s and the loop is not held. This attempt is counted as one of the day's coordinator launches.", cfg.Loop.Name)
+		default:
+			e.errf("start: %s. To go on after checking it, run: looptender resume -c %s", unclearTerminalStartText(cfg.Loop.Name, abs, holdUnclearTerminalStart(slot, cfg.Loop.StateDir)), shellQuote(abs))
+		}
 		return code
 	}
 	return startForeground(e, cfg, abs, ready, allowShare)
@@ -520,6 +529,7 @@ func startViaService(e env, executable, abs string, cfg *config.Config, allowSha
 func startBackground(e env, executable, path string, allowShare bool) int {
 	if e.ctx.Err() != nil {
 		e.errf("start: cancelled before launching daemon")
+		startNothingRan(e.ctx)
 		return exitFailed
 	}
 	args := []string{"__start-background", "-c", path}
@@ -532,16 +542,19 @@ func startBackground(e env, executable, path string, allowShare bool) int {
 	cmd := exec.Command(executable, args...)
 	if err := detachDaemon(cmd); err != nil {
 		e.errf("start: %v", err)
+		startNothingRan(e.ctx)
 		return exitFailed
 	}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		e.errf("start: cannot create startup pipe")
+		startNothingRan(e.ctx)
 		return exitFailed
 	}
 	defer pipe.Close()
 	if err := cmd.Start(); err != nil {
 		e.errf("start: cannot launch background daemon")
+		startNothingRan(e.ctx)
 		return exitFailed
 	}
 	type result struct {
@@ -574,6 +587,7 @@ func startBackground(e env, executable, path string, allowShare bool) int {
 		}
 		if r.reply.Code != exitOK {
 			e.errf("%s", r.reply.Message)
+			startNothingRan(e.ctx)
 			return r.reply.Code
 		}
 		if r.reply.PID != cmd.Process.Pid || r.reply.Control == "" {

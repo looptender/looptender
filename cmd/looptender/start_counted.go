@@ -12,7 +12,20 @@ const (
 	plainStartLaunchReason = "coordinator_launch_refused"
 	plainStartNotRecorded  = "the launch could not be recorded, so nothing is started"
 	plainStartNotEnabled   = "the start from a terminal did not turn supervision on"
+	plainStartRefused      = "the start from a terminal was refused before a supervisor ran"
 )
+
+type startNothingRanKey struct{}
+
+func withStartNothingRan(ctx context.Context, refused *bool) context.Context {
+	return context.WithValue(ctx, startNothingRanKey{}, refused)
+}
+
+func startNothingRan(ctx context.Context) {
+	if refused, ok := ctx.Value(startNothingRanKey{}).(*bool); ok {
+		*refused = true
+	}
+}
 
 type launchCountedKey struct{}
 
