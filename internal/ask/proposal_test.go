@@ -32,7 +32,7 @@ const proposalFixtureSnapshot = `{
 }`
 
 func TestValidateProposalAcceptedCases(t *testing.T) {
-	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot))
+	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("pause example-api and resume example-docs", "the reserve on Example A and on Example B")
 
 	cases := []struct {
 		name               string
@@ -217,7 +217,7 @@ func TestValidateProposalAcceptedCases(t *testing.T) {
 }
 
 func TestValidateProposalDropsDisallowedAndInvalid(t *testing.T) {
-	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot))
+	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("pause example-api and resume example-docs", "the reserve on Example A and on Example B")
 
 	dropped := []struct {
 		name string
@@ -279,7 +279,7 @@ func TestValidateProposalDropsDisallowedAndInvalid(t *testing.T) {
 	if got := ValidateProposal(json.RawMessage(`{"kind":"loop","action":"pause","key":"l000000000001"}`), Catalog{}); got != nil {
 		t.Fatalf("empty catalog accepted proposal: %+v", got)
 	}
-	noAccts := ParseCatalog(json.RawMessage(`{"accounts":{"state":"unavailable","items":[{"id":"acct-a","label":"Example A"}]}}`))
+	noAccts := ParseCatalog(json.RawMessage(`{"accounts":{"state":"unavailable","items":[{"id":"acct-a","label":"Example A"}]}}`)).Saying("the reserve on Example A")
 	if got := ValidateProposal(json.RawMessage(`{"kind":"account","action":"set_account_reserve","account":"acct-a","reservePercent":20}`), noAccts); got != nil {
 		t.Fatalf("unavailable accounts catalog accepted reserve proposal: %+v", got)
 	}
@@ -444,7 +444,7 @@ func TestServiceProposalConcurrentRace(t *testing.T) {
 	}
 	svc := NewService(dir, Engines{"claude-code": eng}, proposalReader{snapshot: json.RawMessage(proposalFixtureSnapshot)}, accounts, "/example/looptender", func() time.Time { return now })
 
-	convID, exID, err := svc.Ask("set reserve to 20", "", "")
+	convID, exID, err := svc.Ask("set the reserve of Example A to 20", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

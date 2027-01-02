@@ -81,7 +81,7 @@ func TestReadOnlyStudioGetsNoProposal(t *testing.T) {
 		if readOnly {
 			f.svc.WithoutProposals()
 		}
-		ex := f.ask(t, "pause the example loop", "", "")
+		ex := f.ask(t, "pause example docs", "", "")
 		if ex.Outcome != Answered || (ex.Answer.Prepare == nil) != readOnly {
 			t.Errorf("read-only %v: %+v", readOnly, ex.Answer)
 		}
