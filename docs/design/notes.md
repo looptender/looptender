@@ -111,6 +111,12 @@ instead of piling them up. The watch ignores its own notes by their ids, and by 
 
 Neither way needs a Shortcut, an extra setup act, or anything beyond the permission to control Notes.
 
+**Advice for a goal that needs an image or a file: link to it.** Paste its address or its file path into
+the note as plain text, instead of putting the image or file in the note. Then the note has no attachment,
+Looptender can keep writing into it, and the agent gets something it can open. Use the plain address, not
+words turned into a link: a formatted link was seen to lose its target on a rewrite. Whether a plain
+address that Notes turns into a link by itself keeps working after a rewrite is not measured yet.
+
 Two things about writing into the goal note are not measured yet, and the design carries them as open
 risks: what a rewrite does to text a person typed in Notes itself (both tries put their text in by
 program), and what is lost when a person is typing in the note at the moment of a write. Writing through
@@ -353,6 +359,8 @@ with an image or any other attachment, a numbered list, a checklist or a link.
 - Anything with Shortcuts: whether generated files sign and import, what an append leaves untouched,
   ticking a box, pointing one Shortcut at a note, a background run.
 - Typing while a write happens, by any route.
+- A plain address pasted into a note, which Notes links by itself: how it reads, and whether it is still
+  the same text and still opens after a body rewrite.
 - The macOS prompt's wording (the terminal used was already allowed), whether Notes answers a program while
   closed, how fast a change reaches another device, whether a tag shows in a note's plain text.
 - Whether a move into the folder can be told apart from a late sync.
