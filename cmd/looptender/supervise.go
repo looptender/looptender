@@ -212,7 +212,7 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	opts := tickOptionsBase(e, cfg, dryRun)
-	if read := progressBesideExcept(cfg); read != nil {
+	if read := progressBesideExcept(cfg, dryRun); read != nil {
 		opts.ReadProgress = read
 	}
 	return opts
@@ -312,8 +312,8 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		fmt.Fprintln(e.stdout, string(out))
 	}
 	if !dryRun {
-		if unsaved := refreshProgressFile(cfg, res, err, time.Now()); unsaved != nil && progressUnsavedOnce(cfg.Loop.StateDir) {
-			e.errf("looptender's record of this loop's progress files could not be saved (%v); a progress file may be out of date, and status may not say why. This is said once", unsaved)
+		if unsaved := refreshProgressFile(cfg, res, err, time.Now()); unsaved != nil {
+			e.errf(progressUnsavedLine, unsaved)
 		}
 	}
 	if err != nil {

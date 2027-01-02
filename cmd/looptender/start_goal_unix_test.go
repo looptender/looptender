@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -300,4 +301,34 @@ func TestStartGoalRefusesAGoalClaudeCodeCannotRead(t *testing.T) {
 			t.Fatalf("%d %s %s", code, out, errOut)
 		}
 	})
+}
+
+func TestCheckSaysEachTimeThatTheProgressRecordWasNotSaved(t *testing.T) {
+	f := newGoalFixture(t, "example-goal-unsaved")
+	shownAndReceived(t, f)
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := loadProgressRecord(cfg.Loop.StateDir)
+	if rec == nil {
+		t.Fatal("no progress record")
+	}
+	rec.Checks = nil
+	if err := saveProgressRecord(cfg.Loop.StateDir, *rec); err != nil {
+		t.Fatal(err)
+	}
+	old := progressRecordSave
+	t.Cleanup(func() { progressRecordSave = old })
+	progressRecordSave = func(string, progressRecord) error { return errors.New("fictional save failure") }
+	for check := 1; check <= 2; check++ {
+		var out, errOut bytes.Buffer
+		tickOnce(env{context.Background(), &out, &errOut}, cfg, time.Now(), false, false)
+		if got := strings.Count(errOut.String(), "looptender's record of this loop's progress files could not be saved (fictional save failure)"); got != 1 {
+			t.Fatalf("check %d said it %d times:\n%s", check, got, errOut.String())
+		}
+		if !strings.Contains(errOut.String(), "Each check says this until the record can be saved") {
+			t.Fatalf("check %d:\n%s", check, errOut.String())
+		}
+	}
 }
