@@ -215,7 +215,7 @@ For agent-supplied text:
 
 ### A question and its answer
 
-A question follows the same flow as everything else. It appears in Looptender's block where it came up. Looptender then appends the heading `Answer` with a started list, `1. `. The person writes under it and ends with the ready phrase on its own last line. The work continues in a new Looptender block below. While it waits, the loop is held for the person, as today.
+A question follows the same flow as everything else. It appears in Looptender's block where it came up. Looptender then appends the heading `Answer`. The person writes under it and ends with the ready phrase on its own last line. The work continues in a new Looptender block below. While it waits, the loop is held for the person, as today.
 
 - **An answer is sent only when the ready phrase is there.** There is no pick-up after a pause, and no "Looks ready?" question for an answer.
 - The answer is delivered once as a reply under the existing reply rule. It carries no authority over controls, holds or caps, and is never read to decide anything.
@@ -250,7 +250,7 @@ At a confirmed start of a goal that names no existing project, Looptender create
 
 | Question | Proposal |
 | --- | --- |
-| The name | From the goal's first non-empty line, without a list number in front: lower case; letters and digits kept; everything else becomes a hyphen; repeated hyphens become one; none at either end; at most 40 characters. A line that leaves nothing gives `goal` |
+| The name | From the goal's first non-empty line: lower case; letters and digits kept; everything else becomes a hyphen; repeated hyphens become one; none at either end; at most 40 characters. A line that leaves nothing gives `goal` |
 | A name that exists | A number is added: `greeting-page-2`, up to `-99`, then the start is refused with the reason. An existing folder is never used, empty or not |
 | Names never used | `.` and `..`, names starting with a dot, and the names Windows reserves |
 | Links | None followed. If the home folder or the new path is a link, the start is refused |
@@ -286,9 +286,9 @@ A note and a text file work the same way and look the same. Each is one conversa
 
 ### What the person writes
 
-Whatever the person writes, a first goal, a change or an answer, is a numbered list, `1.` `2.` `3.`, ended by the ready phrase on its own last line. The default phrase is `build it`.
+Whatever the person writes, a first goal, a change or an answer, is ordinary text, ended by the ready phrase on its own last line. The default phrase is `build it`.
 
-- **The numbers are offered, not required.** Looptender's headings always start the list (`1. `), and the starter file shows the shape. A person who writes plain lines without numbers gets exactly the same result. Looptender never reads the numbers to decide anything.
+- **No shape is asked for** (decided 2027-01-02). Looptender neither requires nor offers numbers or any other layout, and reads none to decide anything. A person who likes lists may write one; it is text like any other.
 - **A first line `Project: name`** sends the conversation to an existing project a person enabled. No such line means a [new project folder](#where-a-new-project-goes).
 - **The ready phrase is what sends it.** A change or an answer is never picked up without it.
 - **"Looks ready?" after ten quiet minutes** is kept only for a first goal, and only while "start without asking" is off. That is the case where a person new to this forgets the phrase, and the question costs one click. It is never asked for a change or an answer, where a half-written line must not be sent. Dropping it altogether is an [open choice](#open-choices).
@@ -297,8 +297,8 @@ Whatever the person writes, a first goal, a change or an answer, is a numbered l
 
 - **It only appends.** It writes at the end of the note or file and never changes, moves or removes anything above, its own earlier blocks included.
 - **A block** begins with one fixed line and ends with another, so a reader sees which lines are Looptender's. A block holds few lines: started and where, its own status lines for that loop, results or an answer, a question, done. Looptender does not append a line for every check.
-- **The place to write next.** When a run finishes, Looptender appends the heading `Change` with a started list, `1. `. When the agent asks something, it appends `Answer` with `1. `.
-- **What counts as the person's text** is everything after the end of what Looptender last appended. Looptender knows where that is from its own record: the length and digest of the content up to that point. The marking lines decide nothing. So anyone who types a line that looks like a block's first line gains nothing by it, and a ready phrase inside a block is never a confirmation. An empty `1. ` is not a request.
+- **The place to write next.** When a run finishes, Looptender appends the heading `Change` on a line of its own. When the agent asks something, it appends `Answer`. The person writes under the heading.
+- **What counts as the person's text** is everything after the end of what Looptender last appended. Looptender knows where that is from its own record: the length and digest of the content up to that point. The marking lines decide nothing. So anyone who types a line that looks like a block's first line gains nothing by it, and a ready phrase inside a block is never a confirmation. A heading with nothing under it is not a request.
 - **Confirmation** of a change is the same as for a first goal: a review and one click, or the phrase alone when "start without asking" is on.
 
 ### When the note or file is not as Looptender left it
@@ -337,9 +337,9 @@ The new text, as the request. When it is a new revision, the earlier requests fo
 The same text is what a note in Notes and a file `greeting.txt` opened in TextEdit would show.
 
 ```text
-1. Add a greeting page.
-2. It greets the visitor by name.
-3. Done when the example tests pass.
+Add a greeting page.
+It greets the visitor by name.
+Done when the example tests pass.
 build it
 
 — Looptender —
@@ -349,7 +349,7 @@ Waiting for you.
 — end —
 
 Answer
-1. From a form.
+From a form.
 build it
 
 — Looptender —
@@ -359,8 +359,8 @@ Done 14:31. The agent says the goal is complete; Looptender did not check the wo
 — end —
 
 Change
-1. Make the greeting depend on the time of day.
-2. Keep the tests passing.
+Make the greeting depend on the time of day.
+Keep the tests passing.
 build it
 
 — Looptender —
@@ -368,7 +368,7 @@ New request taken 16:10 (revision 2). Working.
 — end —
 ```
 
-The three numbered lists and the three phrase lines are the person's. The blocks, and the heading lines `Answer` and `Change` with their `1. `, are appended by Looptender. Nothing above the end was ever changed.
+The three pieces of text and the three phrase lines are the person's. The blocks, and the heading lines `Answer` and `Change`, are appended by Looptender. Nothing above the end was ever changed.
 
 ### Worked example: a question about an existing project
 
@@ -376,7 +376,7 @@ A question is a goal whose result is an answer. There is one phrase and one path
 
 ```text
 Project: example-app
-1. What is the status of this project?
+What is the status of this project?
 build it
 
 — Looptender —
@@ -387,7 +387,6 @@ Done 09:19. The agent says the goal is complete; Looptender did not check the wo
 — end —
 
 Change
-1. 
 ```
 
 - The answer comes back as agent-supplied text, under the same sentence and limits as result lines and questions.
@@ -410,7 +409,7 @@ The text-file case is not a lesser variant. It is one watched folder, the twin o
 
 TextEdit saves rich text (`.rtf`) by default, and the accepted page reads only `.txt` and `.md`. The proposal is plain text first:
 
-- **A starter file.** Setup puts one file in the watched folder, a `.txt` that holds the numbered-list shape. Opening or duplicating it in TextEdit stays plain text, so nobody has to find Format, then Make Plain Text.
+- **A starter file.** Setup puts one file in the watched folder, a `.txt` with one short example of a goal in plain text and the ready phrase on its last line. Opening or duplicating it in TextEdit stays plain text, so nobody has to find Format, then Make Plain Text.
 - **An `.rtf` file is noticed by its name and never opened or modified.** Looptender answers it with one fixed line in a `.txt` of its own beside it, saying how to make the file plain text. It writes that line once per file.
 - **Reading or appending rich text is a later option,** only if the experiments below show it is safe. Appending to an `.rtf` would mean writing inside its formatting codes, before the closing brace, in a file whose structure another program owns. That is editing, not appending, and it is not proposed.
 
@@ -467,7 +466,7 @@ A watched folder in iCloud Drive makes the same files reachable from the phone's
 | 7 | `Project:` as the first line, and a new project when a goal says nothing | Accepted, in rule B and the new sentence |
 | 8 | A follow-up while the loop works becomes a reply | Accepted, in rule C. Under "start without asking" it is delivered as further goal text and never as a reply (row 3b, accepted on 2027-01-02) |
 | 9 | A text file is one file that reads as the conversation; two files only when a person turns appending off | Accepted, in rule C. Whether appending stays the default depends on the experiments |
-| 10 | The headings `Change` and `Answer`, each with a started list | A fixed heading with a started list is accepted, in rule C. The two words are this page's proposal |
+| 10 | The headings `Change` and `Answer` | A fixed heading is accepted, in rule C. On 2027-01-02 the numbered-list convention was dropped: the heading is a plain line with no started number, and a person writes ordinary text. Rule C still says the heading comes "with a started list"; those words are as accepted and are not changed here. The two heading words are this page's proposal |
 | 11 | Numbers: 5 result lines of 300 characters, one question and one answer of 1,000 characters, a 40-character folder name | Open; rule C says only that agent-supplied text is limited |
 | 12 | How the result is seen: the folder, then links the agent reports, then an opt-in page with its own design; no public tunnel | The folder's path and agent-reported links are allowed by rule C. Serving a page is open and needs its own sentence |
 | 13 | "Looks ready?" kept for a first goal only while "start without asking" is off | Rule A keeps the one question after ten minutes. Limiting it to a first goal is this page's proposal |
