@@ -88,6 +88,7 @@ func cortexIndexCommand(e env, args []string) int {
 	}
 	if !*private {
 		redactIndexFindings(out.Findings)
+		redactIndexSources(out.Indexes)
 	}
 	if *asJSON {
 		b, err := json.MarshalIndent(out, "", "  ")
@@ -250,6 +251,22 @@ func redactIndexFindings(findings []cortexindex.Finding) {
 	}
 }
 
+func redactIndexSources(sources []cortexindex.IndexSource) {
+	for i := range sources {
+		if i > 0 {
+			sources[i].Path = fmt.Sprintf("index_note_%d", i)
+		}
+	}
+}
+
+func writeIndexSources(w io.Writer, sources []cortexindex.IndexSource) {
+	parts := make([]string, 0, len(sources))
+	for _, s := range sources {
+		parts = append(parts, fmt.Sprintf("%s=%d", s.Path, s.Targets))
+	}
+	fmt.Fprintf(w, "files indexed from %s index_notes=%d\n", strings.Join(parts, " "), max(len(sources)-1, 0))
+}
+
 func writeIndexSize(w io.Writer, s cortexindex.Size) {
 	fmt.Fprintf(w, "index size bytes=%d lines=%d limit_bytes=%d limit_lines=%d limit_source=%s state=%s lines_past=%d entries_past=%d first_line_past=%d\n",
 		s.Bytes, s.Lines, s.LimitBytes, s.LimitLines, s.LimitSource, s.State, s.LinesPast, s.EntriesPast, s.FirstLinePast)
@@ -268,6 +285,7 @@ func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 		out.IndexLines, out.Links, out.LinksNotChecked, out.Notes, len(out.Findings), strings.Join(counts, " "),
 		out.SkippedPinned, out.SkippedSuperseded, out.SkippedFiles, out.Truncated, out.RecordsUnread)
 	writeIndexSize(w, out.Size)
+	writeIndexSources(w, out.Indexes)
 	fmt.Fprintf(w, "notes left out on purpose=%d", out.LeftOut)
 	if out.LeftOut > 0 && len(out.LeftOutNotes) == 0 {
 		fmt.Fprint(w, "; add --left-out to list them with their reasons")

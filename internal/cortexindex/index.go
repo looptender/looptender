@@ -113,6 +113,7 @@ type Report struct {
 	SkippedSuperseded int            `json:"skippedSuperseded"`
 	LeftOut           int            `json:"leftOut"`
 	LeftOutNotes      []LeftOutNote  `json:"leftOutNotes,omitempty"`
+	Indexes           []IndexSource  `json:"indexes"`
 	Counts            map[string]int `json:"counts"`
 	Findings          []Finding      `json:"findings"`
 }
@@ -151,8 +152,7 @@ func Check(in Input) Report {
 	firstTargets := map[string][]Line{}
 	var firstOrder, missingOrder []string
 	missing := map[string]*Finding{}
-	for _, l := range links {
-		r.Links++
+	locate := func(l link) (string, string, string) {
 		target := l.target
 		firstKey := ""
 		state := TargetNotChecked
@@ -175,6 +175,11 @@ func Check(in Input) Report {
 				state = in.Stat(rel)
 			}
 		}
+		return target, firstKey, state
+	}
+	for _, l := range links {
+		r.Links++
+		target, firstKey, state := locate(l)
 		line := Line{Number: l.line, Text: l.text}
 		switch state {
 		case TargetMissing:
@@ -205,6 +210,31 @@ func Check(in Input) Report {
 			}
 			firstTargets[firstKey] = append(firstTargets[firstKey], line)
 		}
+	}
+	listed := map[string]string{}
+	r.Indexes = []IndexSource{{Path: IndexName, Targets: len(indexed)}}
+	for _, n := range indexNotes(in.Index, in.Files) {
+		source := IndexSource{Path: n.path}
+		for _, l := range n.links {
+			target, _, state := locate(l)
+			switch state {
+			case TargetMissing:
+				m := missing[target]
+				if m == nil {
+					m = &Finding{Kind: FindingMissingTarget, Action: ActionFixOrRemoveLine, Target: target}
+					missing[target] = m
+					missingOrder = append(missingOrder, target)
+				}
+				m.Evidence = appendUnique(m.Evidence, missingInIndexNote(n, l))
+			case TargetPresent:
+				if _, inMain := indexed[target]; inMain || target == n.path || listed[target] != "" {
+					continue
+				}
+				listed[target] = n.path
+				source.Targets++
+			}
+		}
+		r.Indexes = append(r.Indexes, source)
 	}
 	size, past := measure(in.Index)
 	r.Size = size
@@ -251,7 +281,7 @@ func Check(in Input) Report {
 		f := Finding{Kind: FindingSupersededIndexed, Action: ActionRemoveLine, Target: p, Paths: []string{p}, Lines: lines, Evidence: s.evidence}
 		var unindexedBy []string
 		for _, b := range s.by {
-			if _, ok := indexed[b]; !ok {
+			if _, ok := indexed[b]; !ok && listed[b] == "" {
 				unindexedBy = append(unindexedBy, b)
 			}
 			f.Paths = appendUnique(f.Paths, b)
@@ -273,7 +303,7 @@ func Check(in Input) Report {
 		if !n.topLevel || n.description == "" {
 			continue
 		}
-		if _, ok := indexed[n.path]; ok {
+		if _, ok := indexed[n.path]; ok || listed[n.path] != "" {
 			continue
 		}
 		if _, ok := superseded[n.path]; ok {
