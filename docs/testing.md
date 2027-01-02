@@ -2282,9 +2282,10 @@ and runs the nineteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a p
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the Sessionpipe setup, the tested-versions record, the helper or the workflow, and by hand. It
 is not a required check. A job fails unless all nineteen tests pass by name, so a
-skipped test cannot pass it. The `finish` test is new in that list: it has passed on
-`ubuntu-24.04` in [one job](https://github.com/looptender/looptender/actions/runs/53270616276/job/164970143709)
-on `1bf374db3`, and its Windows form, which checks the refusal, has not run yet. Each run also carries four controls that must fail:
+skipped test cannot pass it. The `finish` test is new in that list: in
+[run 53272595445](https://github.com/looptender/looptender/actions/runs/53272595445) on `604c85b1a` it passed on
+[`ubuntu-24.04`](https://github.com/looptender/looptender/actions/runs/53272595445/job/164976554566) and, in its Windows form, which checks the refusal, on
+[`windows-2022`](https://github.com/looptender/looptender/actions/runs/53272595445/job/164976554962). Each run also carries four controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
