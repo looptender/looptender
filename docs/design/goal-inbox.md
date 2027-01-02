@@ -40,7 +40,7 @@ A source is a small piece of code that knows one place goals come from. The core
 | --- | --- | --- |
 | 1 | **An offer.** | The source hands over: its own name, the device's name, a project key, the goal text, and an opaque reference only the source understands. The core stores the reference and never reads it, shows it, or sends it anywhere. |
 | 2 | **A button that carries only an id.** | Each review gets a random, single-use id of at least 128 bits. A button, a Studio link and a terminal command carry that id and nothing else: no path, no project, no goal text. |
-| 3 | **Voiding.** | A source may declare its open offer void, with a reason from a closed list (`changed`, `removed`, `source_off`). The review is withdrawn where it was shown, and the person is told why in the same place. A tap on a void review starts nothing and says why. |
+| 3 | **Voiding.** | A source may declare its open offer void, with a reason from a closed list (`changed`, `removed`, `source_off`; the core itself adds `project_not_enabled` and `project_stopped` when a confirmation is refused for those reasons). The review is withdrawn where it was shown, and the person is told why in the same place. A tap on a void review starts nothing and says why. |
 | 4 | **Expiry and caps.** | An unanswered review expires. One review is open per device at a time. Reviews are capped per day. The source is told when its offer expired, was voided, was declined or was started, so it can delete what it kept. |
 | 5 | **The whole goal readable before the confirmation.** | See [the review](#the-review). |
 | 6 | **The start.** | With the same review, checks and caps as a coordinator launch confirmed in Studio (only a launch confirmed there may install the loop's user service): standard preset only, one launch at a time per device, capped per day, refused while a stop or pause stands, an unknown outcome holds the loop and is never retried. |
@@ -74,7 +74,8 @@ One rule for every source, a note or a file, so a person learns it once. The sig
 
 ```text
 offered -> reviewing -> confirmed -> started
-                |            \-> outcome unknown (held for a person, never retried)
+                |            |-> outcome unknown (held for a person, never retried)
+                |            \-> failed (a structured, definite "nothing started")
                 |-> declined
                 |-> expired
                 \-> void (changed, removed, source off)
@@ -83,9 +84,9 @@ offered -> reviewing -> confirmed -> started
 - **Offered.** A source offers a goal when it is [ready](#when-a-goal-is-ready). The core checks the offer: the source is on, the project is enabled for it, the text is valid UTF-8, not empty and within the size cap, and the day's cap on reviews is not used up. A refused offer is recorded with its reason and shown nowhere else.
 - **Reviewing.** The core prepares the launch review as Studio does today: preparing writes nothing to the project and starts nothing. It fixes the review's id and a digest over everything the review shows (goal text, project, route, preset, limits, device). Offers that arrive while a review is open wait in order.
 - **Confirmed.** The confirmation names the id. The core checks it is unused and unexpired, asks the source whether the offer still stands, builds the review again and compares the digest. If the route, the project's settings or the goal changed, nothing starts and a new review follows.
-- **Started, or outcome unknown.** The launch is the existing one. An unknown outcome holds the loop for a person, counts against the day's launches, and is never retried. The offer is closed and never offered again.
+- **Started, outcome unknown, or failed.** The launch is the existing one. An unknown outcome holds the loop for a person, counts against the day's launches, and is never retried. The offer is closed and never offered again. An offer is **failed** only when a structured result says definitely that nothing started; anything else that is not a confirmed start is an unknown outcome. A failed offer is closed, its goal text is deleted, and it is not offered again.
 
-An offer is kept in Looptender's own folder, never in the project and never in the inbox folder. The goal text is deleted when the offer is declined, expires or is voided. A started offer's text is kept as that loop's goal.
+An offer is kept in Looptender's own folder, never in the project and never in the inbox folder. The goal text is deleted when the offer is declined, expires, is voided or failed. A started offer's text is kept as that loop's goal.
 
 ### The goal is a copy
 
@@ -123,10 +124,10 @@ The review is the coordinator launch review, produced as plain text so every sur
 - the source, the device, and for a file its name and age ("saved 3 hours ago");
 - the project, by the name the person gave it;
 - the route, the permissions and writable folders of the standard preset, and the limits;
-- the goal: **whole** when it is short (up to 1,500 characters), otherwise its first lines, its length in lines and characters, and a way to read the rest before confirming;
+- the goal: **whole** when it is short (up to 1,500 characters), otherwise its first lines (at most 12 whole lines within 1,500 characters), its length in lines and characters, and a way to read the rest before confirming;
 - the caps, and that an unknown outcome holds.
 
-Goal text is always shown as plain text, never as markup, links or buttons. Control characters are removed for display and the review says how many were.
+Goal text is always shown as plain text, never as markup, links or buttons. **The text shown is the text sent.** Before anything else the core makes one cleaned text: line ends become plain line ends (including the Unicode line and paragraph separators); control characters, every invisible format character (zero-width characters, the byte-order mark, the soft hyphen, direction marks, the tag characters) and these other characters that draw nothing are removed: the variation selectors (U+FE00 to U+FE0F and U+E0100 to U+E01EF), the combining grapheme joiner (U+034F) and the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0); blank lines at the start and white space at the end are dropped. That cleaned text is what the review shows, what is stored, what the digest covers and what the agent receives. The review says how many characters were removed. Removing zero-width joiners and variation selectors can change how some emoji and some scripts are drawn; that is accepted so that a review cannot hide text.
 
 | Surface | How the review appears | How it is confirmed | Reading the rest of a long goal |
 | --- | --- | --- | --- |
@@ -143,12 +144,27 @@ Every surface confirms the same offer with the same id, and the first valid conf
 | Cap | Proposed value | Why |
 | --- | --- | --- |
 | Open reviews per device | 1 | One thing to decide at a time; a tap can never be for the wrong goal |
-| Reviews per day per device | 12 | A folder others can write must not be able to flood the chat |
-| Reviews per goal | 3 with the phrase, 1 without | A goal that is declined or expires three times is left alone until a person starts it by hand. A goal without the phrase is asked about once |
+| Reviews per day per device | 12, where a day is the last 24 hours | A folder others can write must not be able to flood the chat |
+| Reviews per goal | 3 with the phrase, 1 without, counted apart, so at most 4 in all | A goal that is declined or expires three times is left alone until a person starts it by hand. A goal without the phrase is asked about once |
 | Launches | The existing coordinator launch caps: one at a time per device, capped per day | One set of caps for every way a coordinator starts |
 | Goal size | 64 KiB | Matches Notes; a goal is a page, not a document |
 
-A cap that is used up refuses new offers until the next day and tells the person once, not once per file.
+A cap that is used up refuses new offers until enough earlier reviews are more than 24 hours old, and tells the person once, not once per file.
+
+### Details the core fixes
+
+These follow from the rules above and are how the core's package decides. Each has a table test.
+
+- **A goal's identity is its source and its file, not its content.** The counts per goal are kept under the source's name and the file's identity as the source gives it, so editing a goal does not reset them.
+- **Never retried holds for the goal, not only for one offer.** A goal whose start ended with an unknown outcome or failed is not offered again while its content is unchanged. After the content changes it may be offered again, marked as needing a person: it starts only on a person's own yes in a review, never from the ready phrase alone, whatever switch is on. When the earlier outcome was unknown, the offer also carries a fixed flag that the earlier start may still be running; the review shows one fixed sentence saying so, the review's digest covers it, and a confirmation is refused if the review did not show it. An unknown outcome also holds for a person. A goal that started is never offered again.
+- **A confirmed offer with no recorded outcome** (the process ended between the confirmation and the launch's result) reads as outcome unknown when it is next loaded, and never launches again.
+- **The day's count cannot be freed by the clock.** Reviews stamped in the future, or with no time, count against the day.
+- **A clock set back does not extend a review.** The review records when it opened; a confirmation at a time before that is refused. While the clock stays before the opening, the review neither confirms nor expires; that is accepted, since it ends when the clock is right again.
+- **A refused confirmation does not keep the one open slot.** When the project is no longer enabled or has a standing stop, the review is void with that reason. A paused inbox leaves the review open, since a pause is lifted.
+- **A stopped or paused goal uses no review.** An offer for a project with a standing stop, or while the inbox is paused, is refused when it is offered, with that reason, before any review opens, so it uses neither the goal's count nor the day's.
+- **Readiness is the core's own finding.** A source does not tell the core that a goal is ready; the core reads the phrase, the quiet wait and the counts itself, and refuses a phrase that is not allowed.
+- **The ready phrase** may not contain any character the cleaning removes. Runs of spaces and a non-breaking space inside the line count as one space.
+- **Surfaces the code refuses for now.** The Telegram tap is in rule A, but what may start the new loop's supervisor after a tap is not decided, so the core refuses that surface with a fixed reason until that sentence is accepted. A click on the menu app or a notification, and the ready phrase as the confirmation under a "start without asking" switch, are proposals; the core takes the surface and the switch as inputs and refuses them until their rule text is in `AGENTS.md`.
 
 ### What a confirmation proves
 
