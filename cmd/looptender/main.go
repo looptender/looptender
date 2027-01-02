@@ -120,6 +120,8 @@ Local client discovery:
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Windows only: serve the read-only old panel page on 127.0.0.1; elsewhere use panel
   panel                    Open Looptender Studio in your browser, starting it when needed; also status, stop, list
+  menu login               macOS: show or change whether the menu app starts at login (status, on, off, not-now);
+                           on and not-now only from a person's terminal, off from anywhere
   build list               List which build each registered loop, the BB plugin and the macOS menu runs, from saved records
   build replace|undo       Preview or confirm replacing a loop's private build with this executable, or undo it within 7 days (a person's terminal outside BB only)
   studio                   Open Looptender Studio in your browser, starting it when needed; also status, stop, list, remote
@@ -455,6 +457,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return dockCommand(e, rest)
 	case "panel":
 		return panelCommand(e, rest)
+	case "menu":
+		return menuCommand(e, rest)
 	case "build":
 		return buildCommand(e, rest)
 	case "studio":

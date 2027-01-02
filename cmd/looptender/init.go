@@ -627,6 +627,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			sh.command(cfgPath, "enable"), sh.command(cfgPath, "service", "install"))
 	}
 	warnInitNetworkCheck(e, initNetworkCheck(e.ctx, cfg.Loop, cfgPath))
+	initMenuLogin(e, o)
 	return exitOK
 }
 
