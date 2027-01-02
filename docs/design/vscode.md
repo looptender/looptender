@@ -67,8 +67,8 @@ day, on macOS with the same VS Code and Looptender versions.
 | 3. Leave a question open | `waiting on a person` | Yes |
 | 3. Answer, let the turn finish | `between turns` | Yes, but only once the turn ended. For the 20 seconds of work after the answer it still read `waiting on a person` |
 | 4. Open Studio in VS Code | A tab that shows the loop | Studio opened in a tab inside VS Code. Its Settings page was readable with the file list, the terminal and a chat panel open, and moving between pages worked. Whether it showed the loop was not reported, and its controls were not tried |
-| 5. Close the chat | Held for a person | When VS Code quit, and when the chat's tab was closed ([seen later that day](../testing.md#lanes-from-a-vs-code-chat-2027-01-01)). Hiding the panel or starting another chat left the session running |
-| 5. Open it again, send a message, resume | `between turns` | Yes. The loop stayed held until it was resumed, from a terminal, not Studio |
+| 5. Close the chat | The loop [waits](../sessionpipe.md#a-closed-chat-waits), with nothing held | Not seen: the build of that day held the loop for a person, when VS Code quit and when the chat's tab was closed ([seen later that day](../testing.md#lanes-from-a-vs-code-chat-2027-01-01)). Hiding the panel or starting another chat left the session running |
+| 5. Open it again, send a message | `between turns`, with no resume | Not seen: with the build of that day the loop stayed held until it was resumed, from a terminal, not Studio |
 
 **The late update** comes from the events: at tier 0, sessionpipe 0.22.1 sent
 nothing between the question and the end of the turn. Its
@@ -101,9 +101,10 @@ Looptender. Use an empty folder and no private work. It costs a few short turns.
 4. In VS Code's terminal, run `looptender studio --no-open` and select the
    address within 30 seconds. **Expected:** Studio opens in an editor tab and
    shows the loop.
-5. Close the chat's tab (hiding the panel is not enough), and run `tick` and `status`. **Expected:** the loop is held
-   for a person, because the session ended. Open the same chat, send a message,
-   resume the loop in Studio and run both again. **Expected:** `between turns`.
+5. Close the chat's tab (hiding the panel is not enough), and run `tick` and `status`. **Expected:** the loop
+   [waits](../sessionpipe.md#a-closed-chat-waits) because the session ended, and
+   nothing is held. Open the same chat, send a message and run both again,
+   without a resume. **Expected:** `between turns`.
 
 Note the four versions. For Codex, trust the hooks first (`codex`, then
 `/hooks`) and take the session id from `sessionpipe tail --tier 0 --json`.

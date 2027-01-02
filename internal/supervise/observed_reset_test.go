@@ -202,3 +202,96 @@ func TestObservedLimitResetKeepsADamagedWakeRecord(t *testing.T) {
 		t.Fatalf("damaged record changed: %q, %v", got, err)
 	}
 }
+
+func TestObservedLimitAcrossReopen(t *testing.T) {
+	for _, kind := range []string{"unknown", "future", "used", "due", "heartbeat due", "heartbeat missing"} {
+		t.Run(kind, func(t *testing.T) {
+			w, p, dir := limitedObservedWorld(t, time.Time{})
+			if err := os.Remove(filepath.Join(dir, "sessionpipe-limits.json")); err != nil {
+				t.Fatal(err)
+			}
+			cfg := w.cfg.Loop.Agent.Sessionpipe
+			cfg.StaleAfter.Duration = time.Hour
+			cfg.EventsFile, cfg.LimitsFile = filepath.Join(w.dir, "events.jsonl"), filepath.Join(w.dir, "limits.jsonl")
+			a := sessionpipe.New(*cfg, dir)
+			limit := t0.Add(2 * time.Second)
+			heartbeat := strings.HasPrefix(kind, "heartbeat")
+			kinds := []string{"session.started", "turn.started", "turn.ended", "limits.observed", "session.ended", "session.started"}
+			if heartbeat {
+				kinds = append(kinds, "session.heartbeat")
+			}
+			for tier, path := range []string{cfg.EventsFile, cfg.LimitsFile} {
+				if tier == 1 && kind == "heartbeat missing" {
+					continue
+				}
+				var lines strings.Builder
+				for i, typ := range kinds {
+					seq := i + 1
+					if typ == "session.heartbeat" {
+						seq++
+					}
+					data := map[string]any{}
+					switch typ {
+					case "turn.ended":
+						data["reason"] = "error"
+						if tier == 1 {
+							data["error"] = "rate_limit"
+						}
+					case "limits.observed":
+						if tier == 0 {
+							continue
+						}
+						window := map[string]any{"id": "five_hour", "used_percent": 100}
+						switch kind {
+						case "future":
+							window["resets_at"] = t0.Add(2 * time.Hour)
+						case "used", "due", "heartbeat due":
+							window["resets_at"] = t0.Add(time.Minute)
+						}
+						data["windows"] = []any{window}
+					}
+					b, err := json.Marshal(map[string]any{"protocol": 1, "type": typ, "time": t0.Add(time.Duration(i) * time.Second), "session": map[string]any{"id": "example", "seq": seq}, "harness": map[string]string{"name": "claude-code"}, "tier": tier, "data": data})
+					if err != nil {
+						t.Fatal(err)
+					}
+					lines.Write(b)
+					lines.WriteByte('\n')
+				}
+				if err := os.WriteFile(path, []byte(lines.String()), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			now := t0.Add(10 * time.Minute)
+			record := func() {
+				writeRecord(t, filepath.Join(dir, "sessionpipe-ask.json"), map[string]any{"startedAt": now, "outcome": "answered", "limitAt": limit})
+			}
+			p.onSend = record
+			if kind == "used" {
+				record()
+			}
+			for i := range 2 {
+				now = now.Add(5 * time.Minute)
+				a.CheckAt(now)
+				obs, err := a.Observe(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.obs = obs
+				res := runTick(t, w, now)
+				if heartbeat {
+					if obs.State != decide.Active || obs.Gone || len(p.sent) != 0 || res.Action == string(decide.Wake) {
+						t.Fatalf("heartbeat check %d: sent %d, action %s, observation %+v", i, len(p.sent), res.Action, obs)
+					}
+					continue
+				}
+				want := 0
+				if kind == "due" {
+					want = 1
+				}
+				if len(p.sent) != want || (kind == "due" && i == 0 && res.Reason != decide.LimitResetWakeReason) || obs.ErrorClass != decide.ErrRateLimit || obs.Gone {
+					t.Fatalf("check %d, sent %d, action %s, reason %q, observation %+v", i, len(p.sent), res.Action, res.Reason, obs)
+				}
+			}
+		})
+	}
+}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -148,32 +150,47 @@ func TestSessionpipePendingAndConcurrentDeliveryRefused(t *testing.T) {
 func TestSessionpipeOtherRejectionsDoNotAuthenticationPause(t *testing.T) {
 	for _, status := range []int{403, 429, 503} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
-			var posts atomic.Int32
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			posts := 0
+			receiver := pipeGateTransport(func(r *http.Request) (*http.Response, error) {
 				if r.Method == "GET" {
-					w.Write([]byte(`{"protocol":[1],"max_tier":0,"capabilities":["events"],"auth":["bearer"],"endpoints":{"events":"/events"}}`))
-					return
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"protocol":[1],"max_tier":0,"capabilities":["events"],"auth":["bearer"],"endpoints":{"events":"/events"}}`)), Header: make(http.Header)}, nil
 				}
-				posts.Add(1)
-				w.WriteHeader(status)
-			}))
-			defer srv.Close()
-			c := pipeConfig(t, srv.URL)
+				posts++
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+			})
+			c := pipeConfig(t, "http://127.0.0.1")
 			dir := t.TempDir()
 			for i := 0; i < 2; i++ {
 				r, err := NewRecorded(c, dir)
 				if err != nil {
 					t.Fatal(err)
 				}
+				r.(recorded).webhook.client = &http.Client{Transport: receiver}
 				if err = r.Report(context.Background(), Event{Type: "error"}); !errors.Is(err, ErrNoRetry) {
 					t.Fatal(err)
 				}
+				assertPipeRejection(t, dir, i, status)
 			}
 			g, err := LoadSessionpipeGate(dir)
-			if err != nil || g.Status != "ready" || posts.Load() != 2 {
-				t.Fatalf("%+v %v posts=%d", g, err, posts.Load())
+			if err != nil || g.Status != "ready" || posts != 2 {
+				t.Fatalf("%+v %v posts=%d", g, err, posts)
 			}
 		})
+	}
+}
+
+func assertPipeRejection(t *testing.T, dir string, index, status int) {
+	t.Helper()
+	h, err := LoadDeliveries(dir)
+	if err != nil || len(h.Records) != index+1 {
+		t.Fatalf("delivery records: %+v %v", h.Records, err)
+	}
+	d := h.Records[index]
+	if len(d.Attempts) != 1 {
+		t.Fatalf("delivery %d has %d attempts, outcome %q", index, len(d.Attempts), d.Outcome)
+	}
+	if a := d.Attempts[0]; a.Outcome != "protocol_failed" || a.HTTPStatus != status {
+		t.Fatalf("delivery %d was not rejected with %d: attempt outcome %q, HTTP status %d", index, status, a.Outcome, a.HTTPStatus)
 	}
 }
 

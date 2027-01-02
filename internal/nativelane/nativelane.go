@@ -320,6 +320,10 @@ func Enable(stateDir string, maxActive, maxPerDay int, provider string) error {
 }
 
 func EnableWith(stateDir string, maxActive, maxPerDay int, provider string, git GitOptions) error {
+	return EnableChecked(stateDir, maxActive, maxPerDay, provider, git, nil)
+}
+
+func EnableChecked(stateDir string, maxActive, maxPerDay int, provider string, git GitOptions, check func(File) error) error {
 	if err := ValidCaps(maxActive, maxPerDay); err != nil {
 		return err
 	}
@@ -333,6 +337,11 @@ func EnableWith(stateDir string, maxActive, maxPerDay int, provider string, git 
 		return errors.New("native lanes: lane Git is for Codex lanes only")
 	}
 	return update(stateDir, func(f *File) (bool, error) {
+		if check != nil {
+			if err := check(*f); err != nil {
+				return false, err
+			}
+		}
 		f.Enabled, f.MaxActive, f.MaxPerDay, f.LaneProvider = true, maxActive, maxPerDay, provider
 		f.LaneGit, f.LaneNetwork = git.On, git.Network
 		if provider == LegacyLaneProvider {

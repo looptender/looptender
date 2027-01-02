@@ -11,6 +11,7 @@ on:
       - internal/winbatch/**
       - cmd/looptender/doctor.go
       - cmd/looptender/doctor_sessionpipe*.go
+      - cmd/looptender/finish*.go
       - cmd/looptender/init_sessionpipe*.go
       - cmd/looptender/sessionpipe_wake_program_test.go
       - go.mod
@@ -103,10 +104,11 @@ jobs:
             TestRealProgramTierZeroFileReadsAsEachState
             TestRealProgramWakesASessionThatIsListening
             TestSetupAddsItsSinkToTheRealSessionpipeProgram
+            TestFinishAddsItsSinkToTheRealSessionpipeProgram
             TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
-          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestDoctorReadsTheRealTierOneSink$|TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram$|TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram$|TestAWakeSetupIsRefusedByTheRealSessionpipeProgramUntilBothStepsAreDone$|TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded$|TestSetupAddsItsSinkToTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
+          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestDoctorReadsTheRealTierOneSink$|TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram$|TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram$|TestAWakeSetupIsRefusedByTheRealSessionpipeProgramUntilBothStepsAreDone$|TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded$|TestFinishAddsItsSinkToTheRealSessionpipeProgram$|TestSetupAddsItsSinkToTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
       - name: Control, no program named, where the same tests fail instead of being skipped
         shell: bash
         env:

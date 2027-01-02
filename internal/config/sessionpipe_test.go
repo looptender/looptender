@@ -35,7 +35,7 @@ func TestSessionpipeTargetIsStandaloneAndPromptless(t *testing.T) {
 		t.Fatalf("an observed target without a prompt: %v", err)
 	}
 	a := cfg.Loop.Agent
-	if a.Sessionpipe == nil || a.Sessionpipe.CLI != "sessionpipe" || a.Provider != SessionpipeAdapter || a.Sessionpipe.StaleAfter.Duration != DefaultSessionpipeStaleAfter {
+	if a.Sessionpipe == nil || a.Sessionpipe.CLI != "sessionpipe" || a.Provider != SessionpipeAdapter || a.Sessionpipe.StaleAfter.Duration != DefaultSessionpipeStaleAfter || a.ClosedChatHoldAfter() != 24*time.Hour {
 		t.Fatalf("defaults: %+v %+v", a, a.Sessionpipe)
 	}
 	if !filepath.IsAbs(a.Sessionpipe.EventsFile) || filepath.Base(a.Sessionpipe.EventsFile) != "events.jsonl" {
@@ -48,15 +48,16 @@ func TestSessionpipeTargetIsStandaloneAndPromptless(t *testing.T) {
 		t.Fatal(a.Describe())
 	}
 	for name, tc := range map[string]struct{ extra, want string }{
-		"prompt":      {"  prompt: Fictional task.\n", "loop.prompt and loop.prompt_file must not be set"},
-		"prompt file": {"  prompt_file: task.md\n", "loop.prompt and loop.prompt_file must not be set"},
-		"fallbacks":   {"  fallbacks: fallbacks.yaml\n", "cannot have fallbacks"},
-		"switch-back": {"  switch_back:\n    enabled: true\n", "cannot have fallbacks"},
-		"timing":      {"  timing:\n    enabled: true\n", "loop.timing is not supported for an observed sessionpipe target"},
-		"bad session": {"", "sessionpipe.session must be <harness>:<id>"},
-		"no file":     {"", "sessionpipe.events_file is required"},
-		"short stale": {"", "sessionpipe.stale_after must be between"},
-		"no settings": {"", "sessionpipe"},
+		"prompt":       {"  prompt: Fictional task.\n", "loop.prompt and loop.prompt_file must not be set"},
+		"prompt file":  {"  prompt_file: task.md\n", "loop.prompt and loop.prompt_file must not be set"},
+		"fallbacks":    {"  fallbacks: fallbacks.yaml\n", "cannot have fallbacks"},
+		"switch-back":  {"  switch_back:\n    enabled: true\n", "cannot have fallbacks"},
+		"timing":       {"  timing:\n    enabled: true\n", "loop.timing is not supported for an observed sessionpipe target"},
+		"bad session":  {"", "sessionpipe.session must be <harness>:<id>"},
+		"no file":      {"", "sessionpipe.events_file is required"},
+		"short stale":  {"", "sessionpipe.stale_after must be between"},
+		"short closed": {"", "sessionpipe.closed_hold_after must be between 1h and 720h"},
+		"no settings":  {"", "sessionpipe"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			body := sessionpipeLoop + tc.extra
@@ -67,6 +68,8 @@ func TestSessionpipeTargetIsStandaloneAndPromptless(t *testing.T) {
 				body = strings.Replace(body, "    events_file: sessionpipe/events.jsonl\n", "", 1)
 			case "short stale":
 				body = strings.Replace(sessionpipeLoop, "events.jsonl\n", "events.jsonl\n    stale_after: 30s\n", 1)
+			case "short closed":
+				body = strings.Replace(sessionpipeLoop, "events.jsonl\n", "events.jsonl\n    closed_hold_after: 30m\n", 1)
 			case "no settings":
 				body = strings.SplitAfter(body, "  adapter: sessionpipe\n")[0]
 			}

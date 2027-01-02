@@ -23,6 +23,7 @@ import (
 type startGoalOptions struct {
 	goal, agent, project, name string
 	readOnly, foreground       bool
+	progressBeside             bool
 }
 
 const startGoalNotPerson = "start --goal stopped, nothing changed. Starting an agent's first session is a person's step, taken after reading a review. Run this command yourself in a terminal window, not from inside BB or from a session looptender supervises."
@@ -32,6 +33,17 @@ const startGoalNoTerminal = "start --goal stopped, nothing changed. You answer i
 const startGoalOutputHidden = "start --goal stopped, nothing changed. Its review must appear on your screen before you answer, and this command's output is going to a file or another program. Run it again without > or |."
 
 const startGoalIDPlaceholder = "made when you answer yes"
+
+const startGoalBesideTaken = "A file with this name already exists, so it will not be written. Progress is written only to the file above."
+
+func goalFileIsLink(path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	info, err := os.Lstat(abs)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
+}
 
 var startGoalOutputIsTerminal = func(w io.Writer) bool { return outputIsTerminal(w) }
 
@@ -45,6 +57,8 @@ type startGoalReview struct {
 	messageNote         string
 	wholeMessage        bool
 	progress            string
+	progressBeside      string
+	progressBesideNote  string
 	foreground          bool
 }
 
@@ -98,6 +112,15 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 		e.errf("start --goal: %v. Nothing changed", err)
 		return exitUsage
 	}
+	if o.progressBeside && !progressBesideSupported {
+		e.errf("start --goal: --progress-beside is for macOS and Linux. Nothing changed")
+		return exitUsage
+	}
+	if o.progressBeside && goalFileIsLink(o.goal) {
+		e.errf("start --goal: %s is a link to another file, and --progress-beside follows no link. Name the file itself, or leave out --progress-beside. Nothing changed", o.goal)
+		return exitUsage
+	}
+	besideTaken := false
 	project, err := startGoalProject(e.ctx, o.project, goal)
 	if err != nil {
 		e.errf("start --goal: %v. Nothing changed", err)
@@ -147,6 +170,12 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 		r := startGoalReview{name: name, goal: goal, goalBytes: goalBytes, project: plan.project, cfg: cfg, notices: initHeadlessNotices(plan, cfg.Loop.Agent), foreground: o.foreground, message: preview,
 			messageNote: "Where it says \"" + startGoalIDPlaceholder + "\", the goal record's id goes; that id is made when you answer yes. Nothing else differs.",
 			progress:    progressFilePath(filepath.Join(plan.directory, config.FileName))}
+		if o.progressBeside {
+			r.progressBeside = progressBesidePath(goal)
+			if besideTaken = progressBesideTaken(r.progressBeside); besideTaken {
+				r.progressBesideNote = startGoalBesideTaken
+			}
+		}
 		if plan.permissions != nil {
 			var b bytes.Buffer
 			plan.permissions.list(&b)
@@ -178,6 +207,12 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 	}
 	if progressErr != nil {
 		e.errf("start --goal: no progress file is written for this loop: %v. The loop starts without it; looptender status -c %s shows how it is doing", progressErr, shellQuote(cfgPath))
+	} else if o.progressBeside && !besideTaken {
+		if beside, err := startProgressBeside(cfg, time.Now()); err != nil {
+			e.errf("start --goal: no progress file is written beside the goal file (%s: %v). Progress is still written to looptender's own folder", beside, err)
+		} else {
+			progress = beside
+		}
 	}
 	return startGoalLoop(e, o, name, cfg, progress)
 }
@@ -290,6 +325,9 @@ func startGoalAgain(e env, o startGoalOptions, goal string, goalBytes int64, pro
 	case o.readOnly && len(saved) > 0:
 		e.errf("start --goal: loop %s was set up with permissions for its agent, and --read-only cannot take them away now. Leave out --read-only to go on with it, or add --name with a new name to set up a second loop. Nothing changed", name)
 		return exitUsage
+	case o.progressBeside:
+		e.errf("start --goal: loop %s is already set up for this goal file, and --progress-beside is chosen only when a loop is first set up. Leave out --progress-beside to go on with it, or add --name with a new name to set up a second loop. Nothing changed", name)
+		return exitUsage
 	case o.project != "" && (len(repos) == 0 || repos[0] != project):
 		e.errf("start --goal: loop %s is already set up for another project. Leave out --project to go on with it, or add --name with a new name to set up a second loop. Nothing changed", name)
 		return exitUsage
@@ -315,6 +353,12 @@ func startGoalAgain(e env, o startGoalOptions, goal string, goalBytes int64, pro
 	r := startGoalReview{name: name, goal: goal, goalBytes: goalBytes, cfg: cfg, permissions: saved, notices: savedGoalNotices(cfg, goal), message: m.Text, wholeMessage: true, progress: progress, foreground: o.foreground}
 	if len(repos) > 0 {
 		r.project = repos[0]
+	}
+	if progress != "" && progressBesideOurs(rec) {
+		r.progressBeside = rec.Beside.Path
+		if words, ok := progressBesideWords[rec.Beside.Problem]; ok {
+			r.progressBesideNote = "It is not written: " + words + "."
+		}
 	}
 	switch {
 	case rec != nil && rec.GoalFile == goal && rec.MessageDiffered:
@@ -608,6 +652,12 @@ func printStartGoalReview(w io.Writer, r startGoalReview) {
 	}
 	if r.progress != "" {
 		fmt.Fprintf(w, "Progress\n  %s\n  looptender writes it from its own records. It is in looptender's own folder, not in the project.\n", r.progress)
+	}
+	switch {
+	case r.progressBeside != "" && r.progressBesideNote != "":
+		fmt.Fprintf(w, "  %s\n  %s\n", r.progressBeside, r.progressBesideNote)
+	case r.progressBeside != "":
+		fmt.Fprintf(w, "  %s\n  A shorter text beside the goal file, changed only when the loop's state changes. It is the one file looptender writes outside its own folders, and text you add to it is overwritten.\n", r.progressBeside)
 	}
 	fmt.Fprintln(w)
 }

@@ -513,7 +513,10 @@ loop's BB thread), it starts nothing.
   process running as the same user could write one. While they are not, it
   refuses each lane request at its next check, held or not, and `lanes enable`
   first refuses any that is still there, so turning lanes on never starts an
-  earlier request. Lanes are never given the request folder.
+  earlier request. It removes them while it updates the lanes record and says
+  how many it removed and how many refusals it recorded. The removals stay
+  even when `lanes enable` then refuses and leaves lanes off: a removed
+  request is never put back. Lanes are never given the request folder.
 - **When the supervisor starts it.** Only at a check that has made its
   decision, sent anything that decision sends, and found nothing to hold: the loop enabled, not stopped, paused,
   held, awaiting a person or past its deadline; inside the loop's window;
@@ -846,6 +849,9 @@ loop:
   whose `sessionpipe.session` is not `claude-code:<id>`. An observed Codex
   session runs in Codex's sandbox, which cannot write the lanes record, and
   Looptender adds no folder to a session it did not start.
+- **The first time.** For a loop that is not on yet,
+  [`looptender finish`](sessionpipe.md#finishing-the-setup-in-one-review) can write
+  one Claude Code lane route and enable lanes after the same review (from v0.7.0).
 - **Enable.** As for any loop, a person enables lanes from an ordinary
   terminal with both caps. The lane provider is the provider of the lane
   routes; when they are on both providers, `--provider` names one. The review
@@ -984,6 +990,10 @@ session. Looptender sends nothing.
   started. With IDs, the first of those lanes to end; a named lane that has
   already ended is printed at once. A lane has ended when the lanes record
   says `settled`, `no_handoff`, `error` or `unknown`.
+- **A closed chat.** When the [chat a loop observes](sessionpipe.md#a-closed-chat-waits)
+  is closed, running lanes finish and no requested lane is started. You can
+  read an ended lane's result by ID even while the chat is closed. Without
+  IDs, the command skips lanes that ended before you started waiting.
 - **What it prints.** One fixed line per ended lane, the same pointer the
   finished-lane wake carries, never the lane's output:
 

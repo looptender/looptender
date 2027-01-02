@@ -476,3 +476,21 @@ func TestPeekReadsWithoutMovingTheReader(t *testing.T) {
 		t.Fatalf("the check after two peeks: %s gone %v, want idle, since it reads the end and the second start itself", o.State, o.Gone)
 	}
 }
+
+func TestReopeningSettlesOnlyEarlierAttention(t *testing.T) {
+	for _, end := range []string{"session.ended", "session.forgotten"} {
+		f := newFixture(t)
+		f.append(line("attention.needed", 1, t0, map[string]any{"attention_id": "old", "kind": "permission"}), line(end, 2, t0, nil), lineFor("another", 0, "session.started", 3, t0, nil))
+		if o := f.observe(t0); !o.Gone || o.AwaitingInput {
+			t.Fatalf("%s: %+v", end, o)
+		}
+		f.append(line("session.started", 3, t0, nil))
+		if o := f.observe(t0); o.Gone || o.AwaitingInput || o.State != decide.Idle {
+			t.Fatalf("reopened: %+v", o)
+		}
+		f.append(line("attention.needed", 4, t0, map[string]any{"attention_id": "new", "kind": "permission"}))
+		if o := f.observe(t0); !o.AwaitingInput || o.State != decide.Active {
+			t.Fatalf("new permission: %+v", o)
+		}
+	}
+}

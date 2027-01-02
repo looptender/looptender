@@ -60,25 +60,32 @@ what agent sessions are doing.
    looptender init --agent sessionpipe --session claude-code:<id>
    ```
 
-3. In VS Code's terminal, run `sessionpipe sink list`. Stop if the list is
-   unavailable or shows conflicting destinations. Reuse an active tier-0 sink
-   that writes a private events file. For example, if a second chat can use
-   `orchard.jsonl`, set its `sessionpipe.events_file` to that file's absolute
-   path. Leave the first chat's sink in place. If setup already added the sink,
-   skip the add. Only run the printed `sessionpipe sink add` command if the
-   name is unused and the destination is private and unused. A duplicate name
-   [replaces the existing sink](sessionpipe.md#letting-setup-add-the-sink).
-   Then send the chat one message.
-4. Run the lines it prints for turning the loop on: `enable` and `service
-   install`, or `start --background` in their place.
+3. On macOS or Linux, run the printed `looptender finish …` command in a
+   terminal that can discard queued input. [Review the sink and loop settings](sessionpipe.md#finishing-the-setup-in-one-review)
+   before typing `yes`. Read the remaining steps even if the command succeeds.
+   Resolve sink conflicts and complete any steps you left out. Skip steps
+   already completed.
+
+   For manual setup, run `sessionpipe sink list`. Stop if the list is
+   unavailable or shows conflicting writers for the file. Reuse an active
+   tier-0 sink by setting `sessionpipe.events_file` to its private file's
+   absolute path. A second chat can use the same `orchard.jsonl` as the first.
+   Skip the add if setup already added the sink. Only run the printed
+   `sessionpipe sink add` for an unused name and a private, unused destination.
+   A duplicate name [replaces the existing sink](sessionpipe.md#letting-setup-add-the-sink).
+   Run the printed `enable` command.
+
+4. Send the chat one message. Run the printed `service install` command or
+   `start --background` to keep checks running.
 5. Run the `doctor -c …` line it prints, and do what its last line says.
 6. Setup ends with a [short text for the chat](sessionpipe.md#the-text-for-the-chat),
    which tells its agent about the loop. Paste it if you ran setup in the terminal.
    Then [open Studio in a tab](#studio-in-a-tab).
 
 [A chat in VS Code](sessionpipe.md#a-chat-in-vs-code) has the details: questions
-that wait for you, closing the chat's tab or VS Code (the loop then holds for
-you), and Codex.
+that wait for you, closing the chat's tab or VS Code (the loop then
+[waits](sessionpipe.md#a-closed-chat-waits) for that chat to be opened again),
+and Codex.
 
 <a id="hand-over-a-goal"></a>
 

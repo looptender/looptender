@@ -92,6 +92,9 @@ func printChatShellSteps(w io.Writer, sh initShell, cfg *config.Config, cfgPath,
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "For you, in a terminal of your own. The chat's agent must not run these:")
 	fmt.Fprintln(w)
+	printInitStep(w, "The short way: one review and one typed yes, for the sink and for turning the loop on. It also says how to add wakes and lanes, and prints what is left:", sh.command(cfgPath, "finish"))
+	fmt.Fprintln(w, "Or one by one:")
+	fmt.Fprintln(w)
 	printInitStep(w, "1. "+sinkManual, sinkList, "\nOnly after checking the list and file access:", sink)
 	fmt.Fprintf(w, "%s\n\n", sinkHolds)
 	if serviceInstallCommand(cfgPath) != nil {
