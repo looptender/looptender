@@ -80,7 +80,7 @@ var goalFileWords = map[string]string{
 	goalFileChangedInWrite:             "it changed while Looptender was adding its block, so Looptender no longer writes to it",
 	goalFileChangedSince:               "its loop started, but the file changed after the review, so Looptender does not know where the confirmed text ends; nothing more is read from it, and nothing is added to it",
 	goalFileStarted:                    "its loop started and Looptender's block is at its end",
-	goalFileStartedBeside:              "its loop started; progress is in the progress file beside it, and the goal file is never written",
+	goalFileStartedBeside:              "its loop started; progress is in the progress file beside it, and the goal file is never written. Text added to it now is not read: picking up a change from a goal file whose progress is beside it is not built",
 	goalFileBesideProblem:              "its loop started, but the progress file beside it could not be made and is not made later; looptender status shows how the loop is doing",
 	goalFileRichText:                   "it holds rich text, not plain text, so it is not offered and not changed; save it as plain text",
 	goalFileOffered:                    "offered for a review; run looptender goals review",
@@ -195,7 +195,7 @@ type goalFileRecord struct {
 }
 
 func (r *goalFileRecord) mark() goalfiles.Mark {
-	return goalfiles.Mark{BeforeBytes: r.BeforeBytes, BeforeDigest: r.BeforeDigest, Block: r.Block, PutBack: r.PutBack, Beside: r.Beside}
+	return goalfiles.Mark{BeforeBytes: r.BeforeBytes, BeforeDigest: r.BeforeDigest, Block: r.Block, PutBack: r.PutBack}
 }
 
 func (r *goalFileRecord) see(seen goalFileSeen, now time.Time) bool {
@@ -523,21 +523,6 @@ func goalFileStartedWrite(set *goalFolderSettings, r *goalFileRecord, e goalOffe
 		return
 	}
 	now := goalFilesNow()
-	_, round, _ := goalfiles.SplitKey(e.Identity)
-	var before []byte
-	content, seen, problem := readGoalFile(set.Path, r.Name)
-	if problem == "" && (seen.Device != r.Device || seen.Inode != r.Inode) {
-		problem = goalFileAnother
-	}
-	if problem == "" {
-		d := goalFileDerive(set, r, content)
-		goal, _ := goalinbox.SplitGoal(d.text, set.Phrase)
-		if d.word != "" || d.round != round || goalinbox.GoalDigest(goal) != e.GoalDigest {
-			problem = goalFileChangedSince
-		} else {
-			before = content
-		}
-	}
 	dir, err := userdir.Config("loops", e.Loop)
 	var cfg *config.Config
 	if err == nil {
@@ -550,15 +535,11 @@ func goalFileStartedWrite(set *goalFolderSettings, r *goalFileRecord, e goalOffe
 		_, err = startProgressBeside(cfg, now)
 	}
 	r.Started, r.Project, r.Retry = true, e.Project, false
-	switch {
-	case problem != "":
-		r.Problem, r.State = problem, problem
-	case err != nil:
+	if err != nil {
 		r.Problem, r.State = goalFileBesideProblem, goalFileBesideProblem
-	default:
-		r.see(seen, now)
-		r.Round, r.Beside, r.BeforeBytes, r.BeforeDigest, r.State = round+1, true, len(before), goalfiles.Digest(before), goalFileStartedBeside
+		return
 	}
+	r.Beside, r.State = true, goalFileStartedBeside
 }
 
 func goalFileStatusCommand(loop string) string {

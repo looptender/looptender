@@ -331,9 +331,6 @@ func (s *goalsScanRun) offer(r *goalFileRecord, d goalFileOffer) {
 			word := goalFileChangeNoPhrase
 			if strings.TrimSpace(d.text) == "" {
 				word = goalFileStarted
-				if r.Beside {
-					word = goalFileStartedBeside
-				}
 			}
 			s.say(r, word)
 			return
@@ -373,6 +370,11 @@ func (s *goalsScanRun) file(r *goalFileRecord, seen goalFileSeen) {
 	if r.Problem != "" {
 		r.Retry = false
 		s.say(r, r.Problem)
+		return
+	}
+	if r.Started && r.Beside {
+		r.Retry = false
+		s.say(r, goalFileStartedBeside)
 		return
 	}
 	if !changed && !r.Retry && !owed {

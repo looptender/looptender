@@ -182,7 +182,6 @@ type Mark struct {
 	BeforeDigest string
 	Block        string
 	PutBack      int
-	Beside       bool
 }
 
 func MarkOf(before []byte, block string, putBack int) Mark {
@@ -215,7 +214,7 @@ func hasBlockLine(content []byte) bool {
 }
 
 func Read(content []byte, m Mark) Reading {
-	if m.Block == "" && !m.Beside {
+	if m.Block == "" {
 		if hasBlockLine(content) {
 			return Reading{State: Foreign}
 		}
@@ -225,9 +224,6 @@ func Read(content []byte, m Mark) Reading {
 		return Reading{State: ChangedAbove}
 	}
 	rest := content[m.BeforeBytes:]
-	if m.Beside {
-		return Reading{State: Intact, Text: string(rest)}
-	}
 	at := bytes.Index(rest, []byte(m.Block))
 	switch {
 	case at >= 0:
