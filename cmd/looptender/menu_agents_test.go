@@ -147,6 +147,7 @@ func TestMenuQuitFromItsOwnMenuHoldsAgentsUntilAPersonOpensIt(t *testing.T) {
 		t.Fatalf("an agent reopened a menu that was quit: %+v", rec)
 	}
 
+	beats := t.TempDir()
 	beat := func(pid string, marked, person bool) {
 		t.Helper()
 		menuLoginByPerson = func() bool { return person }
@@ -155,7 +156,7 @@ func TestMenuQuitFromItsOwnMenuHoldsAgentsUntilAPersonOpensIt(t *testing.T) {
 		} else {
 			os.Unsetenv(menuOriginVar)
 		}
-		if code, out := run("panel", "notify", "heartbeat", "--pid", pid, "--panel-directory", f.dir); code != exitOK {
+		if code, out := run("panel", "notify", "heartbeat", "--pid", pid, "--panel-directory", beats); code != exitOK {
 			t.Fatalf("heartbeat: %d %q", code, out)
 		}
 	}
@@ -176,7 +177,7 @@ func TestMenuQuitFromItsOwnMenuHoldsAgentsUntilAPersonOpensIt(t *testing.T) {
 		t.Fatal("a limited menu's heartbeat cleared the quit")
 	}
 	var last notifyMenuBeat
-	if !notifyRead(f.dir, notifyMenuFile, &last) || !last.Limited {
+	if !notifyRead(beats, notifyMenuFile, &last) || !last.Limited {
 		t.Fatalf("a limited menu's heartbeat does not say so: %+v", last)
 	}
 	beat("200", false, false)
@@ -188,7 +189,10 @@ func TestMenuQuitFromItsOwnMenuHoldsAgentsUntilAPersonOpensIt(t *testing.T) {
 		t.Fatal("a menu a person opened did not clear the quit")
 	}
 	var fresh notifyMenuBeat
-	if !notifyRead(f.dir, notifyMenuFile, &fresh) || fresh.Limited || fresh.PID != 300 {
+	if _, err := os.Lstat(filepath.Join(beats, menuAgentsFile)); err == nil {
+		t.Fatal("the heartbeat's own folder was used for the agents record")
+	}
+	if !notifyRead(beats, notifyMenuFile, &fresh) || fresh.Limited || fresh.PID != 300 {
 		t.Fatalf("a person's menu is marked limited: %+v", fresh)
 	}
 	menuLoginByPerson = func() bool { return false }
@@ -357,5 +361,118 @@ func TestMenuOpenForAPersonSaysWhenTheRunningMenuIsLimited(t *testing.T) {
 	}
 	if saved := f.saved(); saved == nil || saved.AskedBy != menuOpenByPerson {
 		t.Fatalf("an agent's request that started nothing replaced the record: %+v", saved)
+	}
+}
+
+func TestMenuAgentsAPersonDropsStartsDatedAhead(t *testing.T) {
+	ahead := func(t *testing.T) *menuOpenFake {
+		t.Helper()
+		f := newMenuOpenFake(t, "darwin", false, true)
+		if rec := openMenu(context.Background(), f.dir); rec.Outcome != menuOpenStarted {
+			t.Fatalf("%+v", rec)
+		}
+		delete(f.alive, f.beatPID)
+		f.beatPID++
+		f.now = f.now.Add(-48 * time.Hour)
+		if rec := openMenu(context.Background(), f.dir); rec.Reason != menuOpenTooSoon {
+			t.Fatalf("%+v", rec)
+		}
+		return f
+	}
+	starts := func(f *menuOpenFake) int {
+		agents, problem := readMenuAgents(f.dir)
+		if problem != "" {
+			t.Fatal(problem)
+		}
+		return len(agents.Starts)
+	}
+	agentOpens := func(t *testing.T, f *menuOpenFake) {
+		t.Helper()
+		menuLoginByPerson = func() bool { return false }
+		for pid := range f.alive {
+			delete(f.alive, pid)
+		}
+		f.beatPID++
+		if rec := openMenu(context.Background(), f.dir); rec.Outcome != menuOpenStarted {
+			t.Fatalf("an agent's request after a person dropped the start dated ahead: %+v", rec)
+		}
+	}
+	t.Run("menu agents on", func(t *testing.T) {
+		f := ahead(t)
+		var out bytes.Buffer
+		if code := menuCommand(env{context.Background(), &out, &out}, []string{"agents", "on"}); code != exitFailed || starts(f) != 1 {
+			t.Fatalf("an agent's session dropped the start: %d %q", code, out.String())
+		}
+		if code := menuCommand(env{context.Background(), &out, &out}, []string{"agents", "off"}); code != exitOK || starts(f) != 1 {
+			t.Fatalf("off dropped the start: %d", code)
+		}
+		menuLoginByPerson = func() bool { return true }
+		if code := menuCommand(env{context.Background(), &out, &out}, []string{"agents", "on"}); code != exitOK || starts(f) != 0 {
+			t.Fatalf("a person's on kept the start dated ahead: %d, %d starts", code, starts(f))
+		}
+		agentOpens(t, f)
+	})
+	t.Run("a person's menu open", func(t *testing.T) {
+		f := ahead(t)
+		menuLoginByPerson = func() bool { return true }
+		if rec := openMenu(context.Background(), f.dir); rec.Outcome != menuOpenStarted || starts(f) != 0 {
+			t.Fatalf("%+v, %d starts", rec, starts(f))
+		}
+		agentOpens(t, f)
+	})
+	t.Run("a person's menu heartbeat", func(t *testing.T) {
+		f := ahead(t)
+		menuLoginByPerson = func() bool { return true }
+		menuAgentsBeat(300)
+		if starts(f) != 0 {
+			t.Fatalf("%d starts", starts(f))
+		}
+		agentOpens(t, f)
+	})
+	t.Run("an earlier start is kept", func(t *testing.T) {
+		f := newMenuOpenFake(t, "darwin", false, true)
+		if rec := openMenu(context.Background(), f.dir); rec.Outcome != menuOpenStarted {
+			t.Fatalf("%+v", rec)
+		}
+		f.now = f.now.Add(time.Minute)
+		if err := setMenuAgents(f.dir, true, true, f.now); err != nil || starts(f) != 1 {
+			t.Fatalf("%v, %d starts", err, starts(f))
+		}
+	})
+}
+
+func TestInitNamesTheOffCommandToAnAgentOnARefusal(t *testing.T) {
+	for _, tc := range []struct {
+		rec   menuOpenRecord
+		names bool
+	}{
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenStarted}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRunning}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRunning, Reason: menuOpenOtherFirst}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenUnknown}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenQuit}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenEarlier}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenTooSoon}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenDayCap}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenLoopHeld}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenNoDesktop}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenNoSetting}, true},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenAgentsOff}, false},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenNoApp}, false},
+		{menuOpenRecord{AskedBy: menuOpenByAgent, Outcome: menuOpenRefused, Reason: menuOpenNoSystem}, false},
+	} {
+		line := menuOpenInitLine(tc.rec, "/example")
+		if got := strings.Count(line, "looptender menu agents off"); (got == 1) != tc.names || got > 1 {
+			t.Errorf("%+v: %q", tc.rec, line)
+		}
+	}
+	f := newMenuOpenFake(t, "darwin", false, true)
+	if err := menuAgentsQuit(f.dir, 100, f.now); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	initMenuOpen(env{context.Background(), &out, &out}, initOptions{})
+	if out.String() != "Menu: not opened (it was quit from its own menu; agents do not reopen it). Open Looptender from Finder. To stop agents asking for it: looptender menu agents off.\n" || len(f.launched) != 0 {
+		t.Fatalf("%q", out.String())
 	}
 }

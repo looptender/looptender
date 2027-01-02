@@ -527,7 +527,7 @@ func TestInitOffersTheMenuOnlyToAPersonAtATerminal(t *testing.T) {
 		{"an agent's session is not asked and gets a limited menu", false, true, initOptions{terminal: true}, false, "no\n", false, 1, "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off.\n"},
 		{"an agent's session that cannot ask", false, true, initOptions{}, false, "", false, 1, "limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off.\n"},
 		{"an agent's session with --no-menu", false, true, initOptions{noMenu: true}, false, "", false, 0, ""},
-		{"an agent's session while a menu runs", false, true, initOptions{}, true, "", false, 0, "Menu: already running.\n"},
+		{"an agent's session while a menu runs", false, true, initOptions{}, true, "", false, 0, "Menu: already running. To stop agents asking for it: looptender menu agents off.\n"},
 		{"an agent's session on an install without the app", false, false, initOptions{}, false, "", false, 0, "Menu: not opened (this install has no menu app). Open Studio with looptender panel.\n"},
 		{"a menu already running", true, true, initOptions{terminal: true}, true, "yes\n", false, 0, ""},
 		{"an install without the app", true, false, initOptions{terminal: true}, false, "yes\n", false, 0, ""},

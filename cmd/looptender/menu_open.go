@@ -357,7 +357,7 @@ func openMenu(ctx context.Context, dir string) menuOpenRecord {
 		rec.Outcome, rec.Reason, rec.Limited = menuOpenRunning, menuOpenOtherFirst, true
 	case f.person:
 		rec.Outcome = menuOpenStarted
-		menuAgentsPersonMenu(dir, 0)
+		menuAgentsPersonMenu(dir, 0, now)
 	case !beat.Limited:
 		rec.Outcome, rec.Reason, rec.Limited = menuOpenRunning, menuOpenOtherFirst, false
 		_ = menuAgentsStartConfirmed(dir)
@@ -418,6 +418,15 @@ func menuOpenLine(rec menuOpenRecord, dir string) string {
 		return "Menu: not opened (the saved record of menu requests is damaged and was left as it is). It only holds the last request, so you may delete it and run this again: " + filepath.Join(dir, menuOpenFile)
 	}
 	return "Menu: not opened (the saved record of menu requests cannot be used by this build; it was left as it is). Open Looptender from Finder."
+}
+
+func menuOpenInitLine(rec menuOpenRecord, dir string) string {
+	line := menuOpenLine(rec, dir)
+	switch {
+	case strings.Contains(line, menuAgentsOffCommand), rec.Reason == menuOpenAgentsOff, rec.Reason == menuOpenNoSystem, rec.Reason == menuOpenNoApp:
+		return line
+	}
+	return line + " To stop agents asking for it: " + menuAgentsOffCommand + "."
 }
 
 func menuOpenExit(rec menuOpenRecord) int {
@@ -528,7 +537,8 @@ func initMenuOpen(e env, o initOptions) {
 	}
 	dir := menuOpenDir()
 	if !menuLoginByPerson() {
-		fmt.Fprintln(e.stdout, menuOpenLine(openMenu(e.ctx, dir), dir))
+		rec := openMenu(e.ctx, dir)
+		fmt.Fprintln(e.stdout, menuOpenInitLine(rec, dir))
 		return
 	}
 	if app, _, _ := menuOpenInstalled(); app == "" {

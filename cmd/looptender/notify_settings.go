@@ -192,7 +192,7 @@ func panelNotifyCommand(e env, args []string) int {
 			e.errf("panel notify: could not save")
 			return exitFailed
 		}
-		menuAgentsBeat(dir, *pid)
+		menuAgentsBeat(*pid)
 		if *notifying {
 			checkRouterPointers(e.ctx, "")
 		}

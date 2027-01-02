@@ -116,8 +116,9 @@ func setMenuAgents(dir string, allow, person bool, now time.Time) error {
 	}
 	at := now.UTC()
 	return updateMenuAgents(dir, !allow, func(rec *menuAgentsRecord) bool {
+		dropped := allow && menuAgentsDropAhead(rec, at)
 		if rec.Off == !allow && rec.ChangedAt != nil {
-			return false
+			return dropped
 		}
 		rec.Off, rec.ChangedAt = !allow, &at
 		return true
@@ -151,13 +152,36 @@ func menuAgentsQuit(dir string, pid int, now time.Time) error {
 	})
 }
 
-func menuAgentsPersonMenu(dir string, pid int) {
+func menuAgentsAhead(starts []time.Time, now time.Time) bool {
+	for _, at := range starts {
+		if at.After(now) {
+			return true
+		}
+	}
+	return false
+}
+
+func menuAgentsDropAhead(rec *menuAgentsRecord, now time.Time) bool {
+	if !menuAgentsAhead(rec.Starts, now) {
+		return false
+	}
+	var kept []time.Time
+	for _, at := range rec.Starts {
+		if !at.After(now) {
+			kept = append(kept, at)
+		}
+	}
+	rec.Starts = kept
+	return true
+}
+
+func menuAgentsPersonMenu(dir string, pid int, now time.Time) {
 	rec, problem := readMenuAgents(dir)
-	if problem != "" || (rec.UnknownAt == nil && (rec.QuitFromMenuAt == nil || rec.QuitPID == pid)) {
+	if problem != "" || (rec.UnknownAt == nil && !menuAgentsAhead(rec.Starts, now) && (rec.QuitFromMenuAt == nil || rec.QuitPID == pid)) {
 		return
 	}
 	_ = updateMenuAgents(dir, false, func(rec *menuAgentsRecord) bool {
-		changed := rec.UnknownAt != nil
+		changed := menuAgentsDropAhead(rec, now) || rec.UnknownAt != nil
 		rec.UnknownAt = nil
 		if rec.QuitFromMenuAt != nil && rec.QuitPID != pid {
 			rec.QuitFromMenuAt, rec.QuitPID, changed = nil, 0, true
@@ -166,15 +190,16 @@ func menuAgentsPersonMenu(dir string, pid int) {
 	})
 }
 
-func menuAgentsBeat(dir string, pid int) {
+func menuAgentsBeat(pid int) {
 	if pid <= 0 || menuOriginMarked() {
 		return
 	}
+	dir, now := menuOpenDir(), menuOpenSys.now()
 	rec, problem := readMenuAgents(dir)
-	if problem != "" || (rec.UnknownAt == nil && rec.QuitFromMenuAt == nil) || !menuLoginByPerson() {
+	if problem != "" || (rec.UnknownAt == nil && rec.QuitFromMenuAt == nil && !menuAgentsAhead(rec.Starts, now)) || !menuLoginByPerson() {
 		return
 	}
-	menuAgentsPersonMenu(dir, pid)
+	menuAgentsPersonMenu(dir, pid, now)
 }
 
 var menuOpenLoop = func() string {
