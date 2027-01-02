@@ -198,7 +198,7 @@ With the setting unset every message is byte-identical to before; a fixture chec
 
 ### The goal in the person's own words
 
-Off by default, and nothing sets it yet: it is the part of a [goal folder](design/goal-inbox.md) that carries what a person wrote to the agent, built ahead of the review that will store the text.
+Off by default. Only [the terminal review of an offered goal](design/goal-inbox.md#the-terminal-review-as-built) sets it, when a person answers yes; no source offers a goal yet, so no loop has it today. It is the part of a [goal folder](design/goal-inbox.md) that carries what a person wrote to the agent.
 
 A goal record holds a title and references, not the task itself. When a person confirms a goal they wrote, the text they confirmed is stored once as `goal.md` in the loop's state folder, with `goal-text.json` beside it: the text's SHA-256 digest, its length in bytes, the time it was stored and the goal revision it belongs to. Both files are private to the user (mode 0600), and a finished pair is never overwritten; the text is at most 64 KiB. If storing stopped half way and left the text without its record, the next attempt replaces that text; a record without its text is left alone and holds the loop. A record written by a newer build (another version, or a field this build does not know) is not read or rewritten, and holds the loop the same way.
 
