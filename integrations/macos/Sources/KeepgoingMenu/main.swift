@@ -677,32 +677,42 @@ extension MenuApp {
         loginWorking = true
         DispatchQueue.global(qos: .utility).async { [self] in
             let status = loginItem.status
-            let step = LoginStart.decide(LoginStart.Input(setting: setting, status: status, bundlePath: bundle,
-                                                          registeredPath: UserDefaults.standard.string(forKey: LoginStart.registeredPathKey), tried: tried))
-            var registered: Bool? = nil
-            var turnedOff = false
+            let step = LoginStart.decide(LoginStart.Input(setting: setting, status: status, bundlePath: bundle, tried: tried))
+            var said: String? = nil
+            var reported = false
             switch step {
             case .nothing:
                 break
             case .register:
-                registered = (try? loginItem.register()) != nil
-            case .remember:
-                registered = true
+                var failure: (serviceManagement: Bool, code: Int)? = nil
+                do {
+                    try loginItem.register()
+                } catch {
+                    let problem = error as NSError
+                    failure = (problem.domain.contains("SMAppService"), problem.code)
+                }
+                let report = LoginStart.afterRegister(error: failure, status: loginItem.status)
+                reported = (try? client.open(.loginReport(report))) != nil
+                switch report {
+                case .registered: break
+                case .failed: said = LoginStart.couldNotRegister
+                case .unconfirmed: said = LoginStart.couldNotConfirm
+                }
+            case .confirm:
+                reported = (try? client.open(.loginReport(.registered))) != nil
             case .unregister:
                 try? loginItem.unregister()
-                registered = false
             case .turnSettingOff:
-                turnedOff = (try? client.open(.loginStart(.systemOff))) != nil
+                reported = (try? client.open(.loginStart(.systemOff))) != nil
+                if reported { said = LoginStart.turnedOffBySystem }
             }
             let after = step == .nothing ? status : loginItem.status
             DispatchQueue.main.async { [self] in
                 loginWorking = false
                 loginStatus = after
                 if step != .nothing { loginTried.insert(step) }
-                if registered == true { UserDefaults.standard.set(bundle, forKey: LoginStart.registeredPathKey) }
-                if registered == false || turnedOff { UserDefaults.standard.removeObject(forKey: LoginStart.registeredPathKey) }
-                if turnedOff {
-                    notice = LoginStart.turnedOffBySystem
+                if let said { notice = said }
+                if reported {
                     refresh()
                 } else {
                     render()

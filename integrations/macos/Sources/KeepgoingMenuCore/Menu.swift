@@ -186,6 +186,7 @@ public enum MenuCommand: Equatable {
     case relaunchMenu
     case toggleAutoUpdate
     case loginStart(LoginChoice)
+    case loginReport(LoginReport)
     case review(LoopAction, key: String)
     case apply(LoopAction, key: String, expect: String, lanes: Bool, immediately: Bool, dropQueued: Bool = false)
     case reviewAll(LoopAction)
@@ -556,6 +557,7 @@ public enum MenuBuilder {
             return NoticeKinds.all.contains { $0.kind == kind } ? ["panel", "notify", "set", "--kind", kind, on ? "--on" : "--off"] : nil
         case .notifyHeartbeat(let notifying, let pid): return pid > 0 ? ["panel", "notify", "heartbeat", "--notifying=" + (notifying ? "true" : "false"), "--pid=" + String(pid)] : nil
         case .loginStart(let choice): return LoginStart.arguments(choice)
+        case .loginReport(let report): return LoginStart.arguments(report)
         case .quit, .relaunchMenu, .toggleAutoUpdate, .toggleNoticeKind: return nil
         }
     }

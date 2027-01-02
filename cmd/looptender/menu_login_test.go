@@ -159,6 +159,7 @@ func TestMenuLoginCommand(t *testing.T) {
 		return code, out.String(), errOut.String()
 	}
 	dir := menuLoginWorld(t, "darwin", true)
+	menuLoginInstall(t, true)
 
 	if code, out, _ := run(false, dir, "login", "status"); code != exitOK || !strings.Contains(out, "has not been answered yet") {
 		t.Fatalf("status before any answer: %d %q", code, out)
@@ -277,5 +278,265 @@ func TestPanelListCarriesStartAtLoginOnlyOnMacOS(t *testing.T) {
 				t.Fatalf("list carried %+v", got)
 			}
 		})
+	}
+}
+
+type menuLoginProc struct {
+	parent, uid int
+	env         []string
+}
+
+type menuLoginProcs map[int]menuLoginProc
+
+func (p menuLoginProcs) parent(pid int) (int, int, error) {
+	proc, ok := p[pid]
+	if !ok {
+		return 0, 0, errors.New("no such process")
+	}
+	return proc.parent, proc.uid, nil
+}
+
+func (p menuLoginProcs) environ(pid int) ([]string, error) {
+	return p[pid].env, nil
+}
+
+func menuLoginRealCheck(t *testing.T, menuEnv []string) string {
+	t.Helper()
+	for _, name := range completionMarkers {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldOS, oldChain := menuLoginOS, menuLoginChain
+	menuLoginOS = "darwin"
+	menuLoginChain = menuLoginProcs{
+		os.Getpid(): {parent: 700, uid: os.Getuid(), env: []string{"HOME=/Users/example"}},
+		700:         {parent: 1, uid: os.Getuid(), env: menuEnv},
+	}
+	t.Cleanup(func() { menuLoginOS, menuLoginChain = oldOS, oldChain })
+	menuLoginInstall(t, true)
+	return t.TempDir()
+}
+
+func TestMenuLoginRealPersonCheckReadsTheEnvironmentAndTheParents(t *testing.T) {
+	run := func(dir string, args ...string) (int, string) {
+		var out bytes.Buffer
+		code := menuCommand(env{context.Background(), &out, &out}, append(args, "--panel-directory", dir))
+		return code, out.String()
+	}
+	initAsks := func(t *testing.T) (string, *menuLoginState) {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "state")
+		old := panelStateBase
+		panelStateBase = func() (string, error) { return dir, nil }
+		t.Cleanup(func() { panelStateBase = old })
+		var out bytes.Buffer
+		e := env{context.Background(), &out, &out}
+		initMenuLogin(e, initOptions{terminal: true, prompter: initPrompter{e: e, r: bufio.NewReader(strings.NewReader("yes\n"))}})
+		return out.String(), readMenuLoginState(panelClientsDir(""))
+	}
+	refused := func(t *testing.T, dir string) {
+		t.Helper()
+		for _, verb := range []string{"on", "not-now"} {
+			if code, out := run(dir, "login", verb, "--from", "menu"); code != exitFailed || !strings.Contains(out, "a person's step") {
+				t.Errorf("%s: %d %q", verb, code, out)
+			}
+		}
+		if st := readMenuLoginState(dir); st.StartAtLogin || st.Asked {
+			t.Errorf("a refused change was saved: %+v", st)
+		}
+		out, st := initAsks(t)
+		if out != menuLoginNotAsked+"\n" || st.Asked || st.StartAtLogin {
+			t.Errorf("init: %q %+v", out, st)
+		}
+		if code, out := run(dir, "login", "off", "--from", "menu"); code != exitOK || strings.TrimSpace(out) != "Start at login: off, and the setup question has not been answered yet." {
+			t.Errorf("off must stay open to anyone: %d %q", code, out)
+		}
+	}
+
+	t.Run("no marker anywhere is a person", func(t *testing.T) {
+		dir := menuLoginRealCheck(t, []string{"HOME=/Users/example"})
+		if code, out := run(dir, "login", "on", "--from", "menu"); code != exitOK || !strings.HasPrefix(out, "Start at login: on.") {
+			t.Fatalf("%d %q", code, out)
+		}
+		out, st := initAsks(t)
+		if !strings.Contains(out, menuLoginQuestion) || !st.Asked || !st.StartAtLogin {
+			t.Fatalf("init: %q %+v", out, st)
+		}
+	})
+	for _, marker := range completionMarkers {
+		t.Run(marker+" in the environment", func(t *testing.T) {
+			dir := menuLoginRealCheck(t, []string{"HOME=/Users/example"})
+			t.Setenv(marker, "example")
+			refused(t, dir)
+		})
+		t.Run(marker+" present and empty in the environment", func(t *testing.T) {
+			dir := menuLoginRealCheck(t, []string{"HOME=/Users/example"})
+			t.Setenv(marker, "")
+			refused(t, dir)
+		})
+		t.Run(marker+" on the menu that ran the command", func(t *testing.T) {
+			refused(t, menuLoginRealCheck(t, []string{"HOME=/Users/example", marker + "=example"}))
+		})
+	}
+}
+
+func TestMenuLoginOnNeedsAMenuAppInTheInstall(t *testing.T) {
+	dir := menuLoginWorld(t, "darwin", true)
+	menuLoginInstall(t, false)
+	var out, errOut bytes.Buffer
+	code := menuCommand(env{context.Background(), &out, &errOut}, []string{"login", "on", "--panel-directory", dir})
+	if code != exitFailed || strings.TrimSpace(errOut.String()) != menuLoginNoApp || out.Len() != 0 {
+		t.Fatalf("%d %q %q", code, out.String(), errOut.String())
+	}
+	if st := readMenuLoginState(dir); st.StartAtLogin || st.Asked {
+		t.Fatalf("%+v", st)
+	}
+	out.Reset()
+	if code := menuCommand(env{context.Background(), &out, &errOut}, []string{"login", "off", "--panel-directory", dir}); code != exitOK {
+		t.Fatalf("off without a menu app: %d", code)
+	}
+}
+
+func TestMenuLoginRecordsWhatTheMenuReportsAboutRegistering(t *testing.T) {
+	run := func(dir string, args ...string) (int, string, menuLoginState) {
+		var out bytes.Buffer
+		code := menuCommand(env{context.Background(), &out, &out}, append(args, "--panel-directory", dir))
+		return code, strings.TrimSpace(out.String()), *readMenuLoginState(dir)
+	}
+	dir := menuLoginWorld(t, "darwin", false)
+	menuLoginInstall(t, true)
+
+	if code, _, st := run(dir, "login", menuLoginReportFailed, "--from", "system", "--error", "service-management:4"); code != exitOK || st.Register != "" || st.StartAtLogin {
+		t.Fatalf("a report while off must change nothing: %d %+v", code, st)
+	}
+	menuLoginByPerson = func() bool { return true }
+	if code, out, st := run(dir, "login", "on", "--from", "menu"); code != exitOK || st.Register != menuLoginRegisterPending || !strings.Contains(out, "adds itself to Login Items") {
+		t.Fatalf("on: %d %q %+v", code, out, st)
+	}
+	menuLoginByPerson = func() bool { return false }
+	code, out, st := run(dir, "login", menuLoginReportFailed, "--from", "system", "--error", "service-management:4")
+	if code != exitOK || st.Register != menuLoginRegisterFailed || st.RegisterErr != "service-management 4" || !st.StartAtLogin {
+		t.Fatalf("register-failed: %d %+v", code, st)
+	}
+	if out != "Start at login: not registered. macOS did not add the menu to Login Items (error service-management 4). Turn it off and on again in the menu to try again." {
+		t.Fatalf("%q", out)
+	}
+	if _, status, _ := run(dir, "login", "status"); status != out || strings.Contains(status, "Start at login: on") {
+		t.Fatalf("status after a failed registration: %q", status)
+	}
+	code, out, st = run(dir, "login", menuLoginReportUnconfirmed, "--from", "system")
+	if code != exitOK || st.Register != menuLoginRegisterUnconfirmed || st.RegisterErr != "" || !strings.HasPrefix(out, "Start at login: not confirmed.") || strings.Contains(out, "removed") {
+		t.Fatalf("register-unconfirmed: %d %q %+v", code, out, st)
+	}
+	code, out, st = run(dir, "login", menuLoginReportRegistered, "--from", "system")
+	if code != exitOK || st.Register != "" || out != "Start at login: on." || !st.Asked {
+		t.Fatalf("registered: %d %q %+v", code, out, st)
+	}
+	for _, args := range [][]string{
+		{"login", menuLoginReportRegistered},
+		{"login", menuLoginReportRegistered, "--from", "menu"},
+		{"login", menuLoginReportFailed, "--from", "system"},
+		{"login", menuLoginReportFailed, "--from", "system", "--error", "example"},
+		{"login", menuLoginReportFailed, "--from", "system", "--error", "other:12345678901"},
+		{"login", menuLoginReportRegistered, "--from", "system", "--error", "other:1"},
+		{"login", "off", "--error", "other:1"},
+	} {
+		if code, _, after := run(dir, args...); code != exitUsage || after != st {
+			t.Errorf("%v: exit %d, state %+v", args, code, after)
+		}
+	}
+	if code, _, st := run(dir, "login", "off"); code != exitOK || st.StartAtLogin || st.Register != "" {
+		t.Fatalf("off: %d %+v", code, st)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, menuLoginFile))
+	if err != nil || strings.Contains(string(raw), "register") {
+		t.Fatalf("off must clear what was recorded about registering: %s %v", raw, err)
+	}
+}
+
+func TestMenuLoginOffWorksWithARecordThisBuildCannotRead(t *testing.T) {
+	for name, body := range map[string]string{"not json": "{", "newer version": `{"version":2,"startAtLogin":true}`} {
+		t.Run(name, func(t *testing.T) {
+			dir := menuLoginWorld(t, "darwin", false)
+			menuLoginInstall(t, true)
+			path := filepath.Join(dir, menuLoginFile)
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			code := menuCommand(env{context.Background(), &out, &out}, []string{"login", "off", "--from", "menu", "--panel-directory", dir})
+			st := readMenuLoginState(dir)
+			if code != exitOK || !st.OffRequested || st.Problem == "" || st.StartAtLogin {
+				t.Fatalf("%d %q %+v", code, out.String(), st)
+			}
+			if !strings.Contains(out.String(), "off was asked for") || !strings.Contains(out.String(), "cannot be read by this build") || !strings.Contains(out.String(), "left as it is") {
+				t.Fatalf("%q", out.String())
+			}
+			if got, _ := os.ReadFile(path); string(got) != body {
+				t.Fatalf("the record was changed: %q", got)
+			}
+			menuLoginByPerson = func() bool { return true }
+			out.Reset()
+			if code := menuCommand(env{context.Background(), &out, &out}, []string{"login", "on", "--panel-directory", dir}); code != exitFailed {
+				t.Fatalf("on with an unreadable record: %d %q", code, out.String())
+			}
+			if got, _ := os.ReadFile(path); string(got) != body {
+				t.Fatalf("the record was changed by on: %q", got)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if st := readMenuLoginState(dir); st.OffRequested || st.Problem != "" {
+				t.Fatalf("the request must not outlive the unreadable record: %+v", st)
+			}
+			off := false
+			if _, err := setMenuLogin(dir, menuLoginChange{on: &off, from: menuLoginFromTerminal}, false, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, menuLoginOffFile)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a saved record must remove the request: %v", err)
+			}
+		})
+	}
+}
+
+func TestInitStartAtLoginIgnoresTypedAheadAndReportsInJSON(t *testing.T) {
+	menuLoginWorld(t, "darwin", true)
+	menuLoginInstall(t, true)
+	dir := filepath.Join(t.TempDir(), "state")
+	old := panelStateBase
+	panelStateBase = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { panelStateBase = old })
+
+	if got := initMenuLoginJSON(); got == nil || got.State != "not_asked" || got.StartAtLogin || got.Text != menuLoginNotAsked {
+		t.Fatalf("%+v", got)
+	}
+	raw, err := json.Marshal(initReport{MenuLogin: initMenuLoginJSON()})
+	if err != nil || !strings.Contains(string(raw), `"menuLogin":{"state":"not_asked","startAtLogin":false,"text":"Start at login: not asked.`) {
+		t.Fatalf("%s %v", raw, err)
+	}
+
+	typed := bufio.NewReader(strings.NewReader("yes\n"))
+	if _, err := typed.Peek(1); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	e := env{context.Background(), &out, &out}
+	initMenuLogin(e, initOptions{terminal: true, prompter: initPrompter{e: e, r: typed}})
+	if st := readMenuLoginState(panelClientsDir("")); st.Asked || st.StartAtLogin {
+		t.Fatalf("input typed before the question answered it: %+v %q", st, out.String())
+	}
+
+	if _, err := setMenuLogin(panelClientsDir(""), menuLoginChange{answer: true, from: menuLoginFromTerminal}, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := initMenuLoginJSON(); got != nil {
+		t.Fatalf("an answered question must not be reported as not asked: %+v", got)
+	}
+	menuLoginOS = "linux"
+	if got := initMenuLoginJSON(); got != nil {
+		t.Fatalf("linux: %+v", got)
 	}
 }

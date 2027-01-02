@@ -343,6 +343,9 @@ With the login item:
   `looptender`. The menu brings the system's registration in line with it each
   time it starts and when the setting changes: registers when the setting is
   on and the system says it is not registered, unregisters when it is off.
+  (As built after review: it registers only once, right after a person turns
+  the setting on. Later, "on" with no entry means the person removed it, in
+  any build, and the menu turns the setting off instead of registering.)
 - An update relaunch registers nothing. The system keeps one entry for the
   app's identifier, so the new build finds it listed and leaves it alone;
   re-registering would only repeat the system's notice. (As first written,

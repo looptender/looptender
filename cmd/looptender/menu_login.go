@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 
 const (
 	menuLoginFile    = "menu-login.json"
+	menuLoginOffFile = "menu-login-off.json"
 	menuLoginLock    = "menu-login"
 	menuLoginVersion = 1
 
@@ -30,17 +32,29 @@ const (
 	menuLoginProblemUnreadable = "unreadable"
 	menuLoginProblemNewer      = "newer_version"
 
+	menuLoginRegisterPending     = "pending"
+	menuLoginRegisterFailed      = "failed"
+	menuLoginRegisterUnconfirmed = "unconfirmed"
+
+	menuLoginReportRegistered  = "registered"
+	menuLoginReportFailed      = "register-failed"
+	menuLoginReportUnconfirmed = "register-unconfirmed"
+
 	menuLoginQuestion     = "Start the Looptender menu when you log in to this Mac?"
 	menuLoginQuestionMore = "Your loops keep running either way; this only puts the menu in the menu bar for you. You can change it later in the menu or in Studio's Settings."
 	menuLoginNotAsked     = "Start at login: not asked. Only a person can answer; it is off. Turn it on in the menu or in Studio's Settings."
 	menuLoginNotOffered   = "Start at login is not offered on this system: there is no menu app here."
+	menuLoginNoApp        = "Start at login was not turned on: this install has no menu app to start. Install Looptender with its menu app, then run this again."
 	menuLoginUsage        = "usage: looptender menu login status [--json] | on | off | not-now  [--from init|menu|studio|terminal|system] [--panel-directory DIR]"
 )
 
 var (
 	errMenuLoginNotPerson = errors.New("turning on Start at login, or answering its question, is a person's step: it is accepted only from an ordinary terminal outside BB, a menu a person opened, or a person's own Studio session")
 	errMenuLoginUnusable  = errors.New("the saved Start at login setting cannot be read by this build, so it was left as it is")
-	errMenuLoginFrom      = errors.New("--from is init, menu, studio or terminal, and system only with off")
+	errMenuLoginFrom      = errors.New("--from is init, menu, studio or terminal, and system only with off and with the menu's own reports")
+	errMenuLoginReport    = errors.New("--error is service-management or other, a colon and the system's error number, and is given only with register-failed")
+
+	menuLoginErrorPattern = regexp.MustCompile(`^(service-management|other):-?[0-9]{1,9}$`)
 )
 
 var (
@@ -58,7 +72,15 @@ type menuLoginRecord struct {
 	AskedAt      *time.Time `json:"askedAt,omitempty"`
 	AnsweredFrom string     `json:"answeredFrom,omitempty"`
 	ChangedFrom  string     `json:"changedFrom,omitempty"`
+	Register     string     `json:"register,omitempty"`
+	RegisterErr  string     `json:"registerError,omitempty"`
 	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+type menuLoginOffRequest struct {
+	Version int       `json:"version"`
+	At      time.Time `json:"at"`
+	From    string    `json:"from"`
 }
 
 type menuLoginState struct {
@@ -66,12 +88,17 @@ type menuLoginState struct {
 	StartAtLogin bool   `json:"startAtLogin"`
 	Asked        bool   `json:"asked"`
 	Problem      string `json:"problem,omitempty"`
+	Register     string `json:"register,omitempty"`
+	RegisterErr  string `json:"registerError,omitempty"`
+	OffRequested bool   `json:"offRequested,omitempty"`
 }
 
 type menuLoginChange struct {
-	on     *bool
-	answer bool
-	from   string
+	on          *bool
+	answer      bool
+	report      string
+	reportError string
+	from        string
 }
 
 func menuLoginOffered() bool { return menuLoginOS == "darwin" }
@@ -97,15 +124,38 @@ func readMenuLoginRecord(dir string) (menuLoginRecord, string) {
 
 func readMenuLoginState(dir string) *menuLoginState {
 	rec, problem := readMenuLoginRecord(dir)
-	return &menuLoginState{Offered: menuLoginOffered(), StartAtLogin: rec.StartAtLogin, Asked: rec.AskedAt != nil, Problem: problem}
+	st := &menuLoginState{Offered: menuLoginOffered(), StartAtLogin: rec.StartAtLogin, Asked: rec.AskedAt != nil, Problem: problem}
+	if rec.StartAtLogin {
+		st.Register, st.RegisterErr = rec.Register, rec.RegisterErr
+	}
+	if problem != "" {
+		var off menuLoginOffRequest
+		st.OffRequested = notifyRead(dir, menuLoginOffFile, &off) && off.Version == menuLoginVersion
+	}
+	return st
 }
 
 func menuLoginFromKnown(from string, c menuLoginChange) bool {
+	if c.report != "" {
+		return from == menuLoginFromSystem && c.on == nil && !c.answer
+	}
 	switch from {
 	case menuLoginFromInit, menuLoginFromMenu, menuLoginFromStudio, menuLoginFromTerminal:
 		return true
 	case menuLoginFromSystem:
 		return c.on != nil && !*c.on && !c.answer
+	}
+	return false
+}
+
+func menuLoginReportKnown(c menuLoginChange) bool {
+	switch c.report {
+	case "":
+		return c.reportError == ""
+	case menuLoginReportRegistered, menuLoginReportUnconfirmed:
+		return c.reportError == ""
+	case menuLoginReportFailed:
+		return menuLoginErrorPattern.MatchString(c.reportError)
 	}
 	return false
 }
@@ -129,10 +179,13 @@ func setMenuLogin(dir string, c menuLoginChange, person bool, now time.Time) (me
 	if !menuLoginOffered() {
 		return menuLoginState{}, errors.New(menuLoginNotOffered)
 	}
+	if !menuLoginReportKnown(c) {
+		return menuLoginState{}, errMenuLoginReport
+	}
 	if !menuLoginFromKnown(c.from, c) {
 		return menuLoginState{}, errMenuLoginFrom
 	}
-	if !person && (c.answer || c.on == nil || *c.on) {
+	if !person && c.report == "" && (c.answer || c.on == nil || *c.on) {
 		return *readMenuLoginState(dir), errMenuLoginNotPerson
 	}
 	if dir == "" {
@@ -144,20 +197,42 @@ func setMenuLogin(dir string, c menuLoginChange, person bool, now time.Time) (me
 	}
 	defer l.Release()
 	rec, problem := readMenuLoginRecord(dir)
-	if problem != "" {
-		return *readMenuLoginState(dir), errMenuLoginUnusable
-	}
 	at := now.UTC()
+	if problem != "" {
+		if c.on == nil || *c.on || c.answer {
+			return *readMenuLoginState(dir), errMenuLoginUnusable
+		}
+		if err := notifyWrite(dir, menuLoginOffFile, menuLoginOffRequest{Version: menuLoginVersion, At: at, From: c.from}); err != nil {
+			return *readMenuLoginState(dir), err
+		}
+		return *readMenuLoginState(dir), nil
+	}
+	if c.report != "" && !rec.StartAtLogin {
+		return *readMenuLoginState(dir), nil
+	}
 	rec.Version, rec.UpdatedAt = menuLoginVersion, at
+	switch c.report {
+	case menuLoginReportRegistered:
+		rec.Register, rec.RegisterErr = "", ""
+	case menuLoginReportFailed:
+		rec.Register, rec.RegisterErr = menuLoginRegisterFailed, strings.Replace(c.reportError, ":", " ", 1)
+	case menuLoginReportUnconfirmed:
+		rec.Register, rec.RegisterErr = menuLoginRegisterUnconfirmed, ""
+	}
 	if c.on != nil {
 		rec.StartAtLogin, rec.ChangedFrom = *c.on, c.from
+		rec.Register, rec.RegisterErr = "", ""
+		if *c.on {
+			rec.Register = menuLoginRegisterPending
+		}
 	}
-	if person && c.from != menuLoginFromSystem && rec.AskedAt == nil {
+	if person && c.report == "" && c.from != menuLoginFromSystem && rec.AskedAt == nil {
 		rec.AskedAt, rec.AnsweredFrom = &at, c.from
 	}
 	if err := notifyWrite(dir, menuLoginFile, rec); err != nil {
 		return menuLoginState{}, err
 	}
+	_ = os.Remove(filepath.Join(dir, menuLoginOffFile))
 	return *readMenuLoginState(dir), nil
 }
 
@@ -184,10 +259,18 @@ func installedMenuApp() string {
 
 func menuLoginSentence(st menuLoginState) string {
 	switch {
+	case st.Problem != "" && st.OffRequested:
+		return "Start at login: off was asked for. The saved setting cannot be read by this build (" + st.Problem + ") and was left as it is; the menu removes itself from Login Items the next time it runs."
 	case st.Problem != "":
 		return "Start at login: off. The saved setting cannot be read by this build (" + st.Problem + "); it was left as it is."
-	case st.StartAtLogin:
+	case st.StartAtLogin && st.Register == menuLoginRegisterFailed:
+		return "Start at login: not registered. macOS did not add the menu to Login Items (error " + st.RegisterErr + "). Turn it off and on again in the menu to try again."
+	case st.StartAtLogin && st.Register == menuLoginRegisterUnconfirmed:
+		return "Start at login: not confirmed. The menu asked macOS to add it to Login Items, and macOS does not list it. Look in System Settings under Login Items, or turn it off and on again in the menu."
+	case st.StartAtLogin && st.Register == menuLoginRegisterPending:
 		return "Start at login: on. The menu adds itself to Login Items in System Settings the next time it runs."
+	case st.StartAtLogin:
+		return "Start at login: on."
 	case st.Asked:
 		return "Start at login: off."
 	}
@@ -203,6 +286,7 @@ func menuCommand(e env, args []string) int {
 	fs.SetOutput(io.Discard)
 	panelDir := fs.String("panel-directory", "", "")
 	from := fs.String("from", menuLoginFromTerminal, "")
+	reportError := fs.String("error", "", "")
 	asJSON := fs.Bool("json", false, "")
 	if fs.Parse(args[2:]) != nil || fs.NArg() != 0 {
 		e.errf("%s", menuLoginUsage)
@@ -225,7 +309,13 @@ func menuCommand(e env, args []string) int {
 		fmt.Fprintln(e.stdout, menuLoginSentence(*st))
 		return exitOK
 	case "on":
+		if installedMenuApp() == "" {
+			e.errf("%s", menuLoginNoApp)
+			return exitFailed
+		}
 		change = menuLoginChange{on: &on, from: *from}
+	case menuLoginReportRegistered, menuLoginReportFailed, menuLoginReportUnconfirmed:
+		change = menuLoginChange{report: args[1], reportError: *reportError, from: *from}
 	case "off":
 		change = menuLoginChange{on: &off, from: *from}
 	case "not-now":
@@ -234,13 +324,13 @@ func menuCommand(e env, args []string) int {
 		e.errf("%s", menuLoginUsage)
 		return exitUsage
 	}
-	if *asJSON {
+	if *asJSON || (*reportError != "" && change.report != menuLoginReportFailed) {
 		e.errf("%s", menuLoginUsage)
 		return exitUsage
 	}
 	st, err := setMenuLogin(dir, change, menuLoginByPerson(), time.Now())
 	switch {
-	case errors.Is(err, errMenuLoginFrom):
+	case errors.Is(err, errMenuLoginFrom), errors.Is(err, errMenuLoginReport):
 		e.errf("menu login: %v", err)
 		return exitUsage
 	case err != nil:
@@ -249,6 +339,23 @@ func menuCommand(e env, args []string) int {
 	}
 	fmt.Fprintln(e.stdout, menuLoginSentence(st))
 	return exitOK
+}
+
+type initMenuLoginReport struct {
+	State        string `json:"state"`
+	StartAtLogin bool   `json:"startAtLogin"`
+	Text         string `json:"text"`
+}
+
+func initMenuLoginJSON() *initMenuLoginReport {
+	if !menuLoginOffered() || installedMenuApp() == "" {
+		return nil
+	}
+	st := readMenuLoginState(panelClientsDir(""))
+	if st.Asked || st.Problem != "" {
+		return nil
+	}
+	return &initMenuLoginReport{State: "not_asked", Text: menuLoginNotAsked}
 }
 
 func initMenuLogin(e env, o initOptions) {
@@ -264,7 +371,7 @@ func initMenuLogin(e env, o initOptions) {
 		fmt.Fprintln(e.stdout, menuLoginNotAsked)
 		return
 	}
-	if !o.terminal {
+	if !o.terminal || !o.prompter.flush() || !o.prompter.canSeeTypedAhead() {
 		return
 	}
 	fmt.Fprintln(e.stdout, menuLoginQuestionMore)
