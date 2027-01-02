@@ -1445,6 +1445,9 @@ func (t *tick) run() error {
 		_, canRetry := a.(adapter.TurnRetrier)
 		res.Recovery = string(decide.RecoverBy(decide.Decision{Action: decide.Reprompt}, obs, canRetry))
 	}
+	if errors.Is(actErr, prompt.ErrGoalText) {
+		actErr = t.holdForGoalText()
+	}
 	if errors.Is(actErr, state.ErrSendLimit) || errors.Is(actErr, state.ErrSendLedger) {
 		actErr = t.sendAllowanceFailure(actErr)
 	}

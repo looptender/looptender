@@ -526,6 +526,9 @@ func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 			*p = resolve(base, *p)
 		}
 	}
+	if l.GoalTextFile != "" && !goaltext.Inside(l.StateDir, l.GoalTextFile) {
+		return nil, fmt.Errorf("%s: loop.goal_text_file must be %s in the loop's own state folder", path, goaltext.FileName)
+	}
 	if l.Report != nil && l.Report.SecretFile != "" {
 		l.Report.SecretFile = resolve(base, l.Report.SecretFile)
 	}
@@ -917,13 +920,8 @@ func (c *Config) Validate() error {
 			add("loop.pr_backlog: %v", err)
 		}
 	}
-	if l.GoalTextFile != "" {
-		if !l.PromptGoal {
-			add("loop.goal_text_file needs loop.prompt_goal: true")
-		}
-		if !goaltext.Inside(l.StateDir, l.GoalTextFile) {
-			add("loop.goal_text_file must be %s in the loop's own state folder", goaltext.FileName)
-		}
+	if l.GoalTextFile != "" && !l.PromptGoal {
+		add("loop.goal_text_file needs loop.prompt_goal: true")
 	}
 	if l.PromptGoalOnChange && !l.PromptGoal {
 		add("loop.prompt_goal_on_change needs loop.prompt_goal: true")
