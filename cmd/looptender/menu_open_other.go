@@ -15,6 +15,6 @@ func menuOpenDesktop(context.Context) string {
 	return "there is no menu app on this system"
 }
 
-func menuOpenLaunch(context.Context, string) error {
+func menuOpenLaunch(context.Context, string, bool) error {
 	return errors.New("there is no menu app on this system")
 }

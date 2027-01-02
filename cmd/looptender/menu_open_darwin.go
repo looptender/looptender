@@ -60,10 +60,10 @@ func menuOpenDesktop(ctx context.Context) string {
 	return ""
 }
 
-func menuOpenLaunch(ctx context.Context, app string) error {
+func menuOpenLaunch(ctx context.Context, app string, forAgent bool) error {
 	if !filepath.IsAbs(app) {
 		return errors.New("the menu app path is not absolute")
 	}
-	_, err := menuOpenRun(ctx, "/usr/bin/open", "-g", app)
+	_, err := menuOpenRun(ctx, "/usr/bin/open", menuOpenLaunchArguments(app, forAgent)...)
 	return err
 }

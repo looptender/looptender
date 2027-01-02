@@ -330,6 +330,12 @@ func menuCommand(e env, args []string) int {
 	if len(args) >= 1 && (args[0] == "open" || args[0] == "status") {
 		return menuOpenCommand(e, args[0], args[1:])
 	}
+	if len(args) >= 1 && args[0] == "agents" {
+		return menuAgentsCommand(e, args[1:])
+	}
+	if len(args) >= 1 && args[0] == "quit-recorded" {
+		return menuQuitCommand(e, args[1:])
+	}
 	if len(args) < 2 || args[0] != "login" {
 		e.errf("%s", menuOpenUsage)
 		return exitUsage

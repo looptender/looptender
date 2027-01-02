@@ -30,21 +30,28 @@ const (
 	menuOpenRefused = "refused"
 	menuOpenUnknown = "unknown"
 
-	menuOpenNoSystem   = "no_menu_on_this_system"
-	menuOpenNoApp      = "no_menu_app_in_install"
-	menuOpenAppFailed  = "menu_app_not_verified"
-	menuOpenNoDesktop  = "no_desktop_session"
-	menuOpenAgentAsked = "agent_session"
-	menuOpenBusy       = "another_request_running"
-	menuOpenNoRecord   = "record_not_usable"
-	menuOpenBadRecord  = "record_damaged"
+	menuOpenNoSystem  = "no_menu_on_this_system"
+	menuOpenNoApp     = "no_menu_app_in_install"
+	menuOpenAppFailed = "menu_app_not_verified"
+	menuOpenNoDesktop = "no_desktop_session"
+	menuOpenAgentsOff = "turned_off_for_agents"
+	menuOpenNoSetting = "agents_setting_not_readable"
+	menuOpenQuit      = "quit_from_menu"
+	menuOpenEarlier   = "earlier_start_unknown"
+	menuOpenLoopHeld  = "loop_not_running"
+	menuOpenTooSoon   = "too_soon"
+	menuOpenDayCap    = "daily_cap"
+	menuOpenBusy      = "another_request_running"
+	menuOpenNoRecord  = "record_not_usable"
+	menuOpenBadRecord = "record_damaged"
 
 	menuOpenWait = 10 * time.Second
 	menuOpenPoll = 250 * time.Millisecond
 
 	menuOpenQuestion     = "Open the Looptender menu now? It sits in the menu bar, shows your loops and opens Studio."
 	menuOpenNotAskedLine = "Menu: not opened. Run looptender menu open."
-	menuOpenUsage        = "usage: looptender menu open | status [--json] [--panel-directory DIR] | login status|on|off|not-now"
+	menuOpenUsage        = "usage: looptender menu open | status [--json] [--panel-directory DIR] | login status|on|off|not-now | agents status|on|off"
+	menuOpenAgentWord    = "--opened-for-agent"
 )
 
 var menuOpenApps = []struct{ app, program string }{
@@ -60,6 +67,7 @@ type menuOpenRecord struct {
 	Build   string    `json:"build,omitempty"`
 	Outcome string    `json:"outcome"`
 	Reason  string    `json:"reason,omitempty"`
+	Limited bool      `json:"limited,omitempty"`
 }
 
 type menuOpenFacts struct {
@@ -70,6 +78,12 @@ type menuOpenFacts struct {
 	running       bool
 	desktop       string
 	recordProblem string
+	agents        string
+	quit          bool
+	earlier       bool
+	loop          string
+	tooSoon       bool
+	dayFull       bool
 }
 
 type menuOpenDecision struct {
@@ -81,7 +95,7 @@ type menuOpenDecision struct {
 type menuOpenSystem struct {
 	verifyApp func(ctx context.Context, app, program string) string
 	desktop   func(ctx context.Context) string
-	launch    func(ctx context.Context, app string) error
+	launch    func(ctx context.Context, app string, forAgent bool) error
 	alive     func(pid int) bool
 	now       func() time.Time
 	sleep     func(time.Duration)
@@ -102,23 +116,50 @@ func decideMenuOpen(f menuOpenFacts) menuOpenDecision {
 	refuse := func(reason string) menuOpenDecision {
 		return menuOpenDecision{outcome: menuOpenRefused, reason: reason}
 	}
+	record := func() (menuOpenDecision, bool) {
+		switch {
+		case f.recordProblem == menuLoginProblemNewer:
+			return refuse(menuOpenNoRecord), true
+		case f.recordProblem != "":
+			return refuse(menuOpenBadRecord), true
+		}
+		return menuOpenDecision{}, false
+	}
 	switch {
 	case f.os != "darwin":
 		return refuse(menuOpenNoSystem)
-	case !f.person:
-		return refuse(menuOpenAgentAsked)
 	case f.running:
 		return menuOpenDecision{outcome: menuOpenRunning}
 	case f.app == "":
 		return refuse(menuOpenNoApp)
+	}
+	if !f.person {
+		if d, bad := record(); bad {
+			return d
+		}
+		switch {
+		case f.agents != "":
+			return refuse(f.agents)
+		case f.quit:
+			return refuse(menuOpenQuit)
+		case f.earlier:
+			return refuse(menuOpenEarlier)
+		case f.loop != "":
+			return refuse(f.loop)
+		case f.tooSoon:
+			return refuse(menuOpenTooSoon)
+		case f.dayFull:
+			return refuse(menuOpenDayCap)
+		}
+	}
+	switch {
 	case f.appProblem != "":
 		return refuse(menuOpenAppFailed)
 	case f.desktop != "":
 		return refuse(menuOpenNoDesktop)
-	case f.recordProblem == menuLoginProblemNewer:
-		return refuse(menuOpenNoRecord)
-	case f.recordProblem != "":
-		return refuse(menuOpenBadRecord)
+	}
+	if d, bad := record(); bad {
+		return d
 	}
 	return menuOpenDecision{launch: true}
 }
@@ -169,12 +210,17 @@ func menuOpenBeat(dir string) notifyMenuBeat {
 	return beat
 }
 
-func menuOpenRunningPID(dir string, now time.Time) int {
+func menuOpenRunningBeat(dir string, now time.Time) (notifyMenuBeat, bool) {
 	beat := menuOpenBeat(dir)
 	age := now.Sub(beat.At)
 	if beat.PID <= 0 || beat.At.IsZero() || age < -time.Minute || age >= notifyMenuFresh || !menuOpenSys.alive(beat.PID) {
-		return 0
+		return notifyMenuBeat{}, false
 	}
+	return beat, true
+}
+
+func menuOpenRunningPID(dir string, now time.Time) int {
+	beat, _ := menuOpenRunningBeat(dir, now)
 	return beat.PID
 }
 
@@ -222,6 +268,26 @@ func menuOpenAwaitStart(dir string, before int, since time.Time) bool {
 	}
 }
 
+func menuOpenLaunchArguments(app string, forAgent bool) []string {
+	if forAgent {
+		return []string{"-g", app, "--args", menuOpenAgentWord}
+	}
+	return []string{"-g", app}
+}
+
+func menuOpenAgentFacts(f *menuOpenFacts, dir string, now time.Time) {
+	rec, problem := readMenuAgents(dir)
+	switch {
+	case problem != "":
+		f.agents = menuOpenNoSetting
+	case rec.Off:
+		f.agents = menuOpenAgentsOff
+	}
+	f.quit, f.earlier = rec.QuitFromMenuAt != nil, rec.UnknownAt != nil
+	f.tooSoon, f.dayFull = menuAgentsPace(rec.Starts, now)
+	f.loop = menuOpenLoop()
+}
+
 func openMenu(ctx context.Context, dir string) menuOpenRecord {
 	now := menuOpenSys.now().UTC()
 	rec := menuOpenRecord{Version: menuOpenVersion, At: now, AskedBy: menuOpenByPerson}
@@ -231,11 +297,16 @@ func openMenu(ctx context.Context, dir string) menuOpenRecord {
 	}
 	var program string
 	f.app, program, rec.Build = menuOpenInstalled()
+	running := func() {
+		var beat notifyMenuBeat
+		beat, f.running = menuOpenRunningBeat(dir, now)
+		rec.Limited = f.running && beat.Limited
+	}
 	if dir != "" && f.os == "darwin" {
-		f.running = menuOpenRunningPID(dir, now) != 0
+		running()
 	}
 	early := decideMenuOpen(f)
-	if early.outcome == menuOpenRefused && (early.reason == menuOpenNoSystem || early.reason == menuOpenNoApp || early.reason == menuOpenAgentAsked) {
+	if early.outcome == menuOpenRefused && (early.reason == menuOpenNoSystem || early.reason == menuOpenNoApp) {
 		rec.Outcome, rec.Reason = early.outcome, early.reason
 		return rec
 	}
@@ -250,8 +321,11 @@ func openMenu(ctx context.Context, dir string) menuOpenRecord {
 	}
 	defer l.Release()
 	_, f.recordProblem = readMenuOpenRecord(dir)
-	f.running = menuOpenRunningPID(dir, now) != 0
-	if !f.running {
+	running()
+	if !f.person {
+		menuOpenAgentFacts(&f, dir, now)
+	}
+	if !f.running && (f.person || decideMenuOpen(f).launch) {
 		f.appProblem = menuOpenSys.verifyApp(ctx, f.app, program)
 		if f.appProblem == "" {
 			f.desktop = menuOpenSys.desktop(ctx)
@@ -259,28 +333,42 @@ func openMenu(ctx context.Context, dir string) menuOpenRecord {
 	}
 	d := decideMenuOpen(f)
 	rec.Outcome, rec.Reason = d.outcome, d.reason
-	if d.launch {
-		rec.Outcome = menuOpenUnknown
-		if notifyWrite(dir, menuOpenFile, rec) != nil {
-			rec.Outcome, rec.Reason = menuOpenRefused, menuOpenNoRecord
-			return rec
+	if !d.launch {
+		if f.person && f.recordProblem == "" {
+			_ = notifyWrite(dir, menuOpenFile, rec)
 		}
-		earlier := menuOpenBeat(dir).PID
-		if menuOpenSys.launch(ctx, f.app) == nil && menuOpenAwaitStart(dir, earlier, now) {
-			rec.Outcome = menuOpenStarted
+		return rec
+	}
+	rec.Outcome, rec.Limited = menuOpenUnknown, !f.person
+	if (!f.person && menuAgentsStartBegins(dir, now) != nil) || notifyWrite(dir, menuOpenFile, rec) != nil {
+		rec.Outcome, rec.Reason, rec.Limited = menuOpenRefused, menuOpenNoRecord, false
+		return rec
+	}
+	earlier := menuOpenBeat(dir).PID
+	if menuOpenSys.launch(ctx, f.app, !f.person) == nil && menuOpenAwaitStart(dir, earlier, now) {
+		rec.Outcome = menuOpenStarted
+		if f.person {
+			menuAgentsPersonMenu(dir, 0)
+		} else {
+			_ = menuAgentsStartConfirmed(dir)
 		}
 	}
-	if f.recordProblem == "" {
-		_ = notifyWrite(dir, menuOpenFile, rec)
-	}
+	_ = notifyWrite(dir, menuOpenFile, rec)
 	return rec
 }
 
 func menuOpenLine(rec menuOpenRecord, dir string) string {
+	agent := rec.AskedBy == menuOpenByAgent
 	switch rec.Outcome {
 	case menuOpenStarted:
+		if agent {
+			return "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls."
+		}
 		return "Menu: opened. It is in the menu bar."
 	case menuOpenRunning:
+		if rec.Limited && !agent {
+			return "Menu: already running, limited: it was opened at an agent's request or from an agent's session. Quit it and run this again for full controls."
+		}
 		return "Menu: already running."
 	case menuOpenUnknown:
 		return "Menu: the start could not be confirmed and was not retried. Open Looptender from Finder."
@@ -294,11 +382,24 @@ func menuOpenLine(rec menuOpenRecord, dir string) string {
 		return "Menu: not opened (the menu app in this install did not pass its checks). Run looptender doctor, or install again."
 	case menuOpenNoDesktop:
 		return "Menu: not opened (no desktop session). Open Looptender from Finder when you are at the computer."
-	case menuOpenAgentAsked:
-		return "Menu: not opened (this build does not open the menu from an agent's session). The person can open it themselves: run looptender menu open in their own terminal, or open Looptender from Finder."
+	case menuOpenAgentsOff:
+		return "Menu: not opened (turned off for agents). Open Looptender from Finder."
+	case menuOpenNoSetting:
+		return "Menu: not opened (the setting that lets agents open the menu could not be read). Open Looptender from Finder."
+	case menuOpenQuit:
+		return "Menu: not opened (it was quit from its own menu; agents do not reopen it). Open Looptender from Finder."
+	case menuOpenEarlier:
+		return "Menu: not opened (an earlier start for an agent could not be confirmed; agents do not try again). Open Looptender from Finder."
+	case menuOpenLoopHeld:
+		return "Menu: not opened (this session's loop is stopped, paused, waiting for a person, complete or not enabled, or its controls could not be read). Open Looptender from Finder."
+	case menuOpenTooSoon, menuOpenDayCap:
+		return "Menu: not opened (agents open it at most once in 10 minutes and 6 times a day). Open Looptender from Finder."
 	case menuOpenBusy:
 		return "Menu: not opened (another menu open is running). Try again in a moment."
 	case menuOpenBadRecord:
+		if agent {
+			return "Menu: not opened (the saved record of menu requests is damaged and was left as it is). Open Looptender from Finder."
+		}
 		return "Menu: not opened (the saved record of menu requests is damaged and was left as it is). It only holds the last request, so you may delete it and run this again: " + filepath.Join(dir, menuOpenFile)
 	}
 	return "Menu: not opened (the saved record of menu requests cannot be used by this build; it was left as it is). Open Looptender from Finder."
@@ -312,11 +413,13 @@ func menuOpenExit(rec menuOpenRecord) int {
 }
 
 type menuStatus struct {
-	Offered   bool            `json:"offered"`
-	Installed bool            `json:"installed"`
-	Running   bool            `json:"running"`
-	Last      *menuOpenRecord `json:"last,omitempty"`
-	Problem   string          `json:"problem,omitempty"`
+	Offered   bool              `json:"offered"`
+	Installed bool              `json:"installed"`
+	Running   bool              `json:"running"`
+	Limited   bool              `json:"limited,omitempty"`
+	Agents    *menuAgentsStatus `json:"agents,omitempty"`
+	Last      *menuOpenRecord   `json:"last,omitempty"`
+	Problem   string            `json:"problem,omitempty"`
 }
 
 func readMenuStatus(dir string) menuStatus {
@@ -326,17 +429,23 @@ func readMenuStatus(dir string) menuStatus {
 	}
 	app, _, _ := menuOpenInstalled()
 	st.Installed = app != ""
-	st.Running = menuOpenRunningPID(dir, menuOpenSys.now()) != 0
+	var beat notifyMenuBeat
+	beat, st.Running = menuOpenRunningBeat(dir, menuOpenSys.now())
+	st.Limited = st.Running && beat.Limited
+	agents := readMenuAgentsStatus(dir, menuOpenSys.now())
+	st.Agents = &agents
 	st.Last, st.Problem = readMenuOpenRecord(dir)
 	return st
 }
 
-func menuStatusLines(st menuStatus) []string {
+func menuStatusLines(st menuStatus, dir string) []string {
 	if !st.Offered {
 		return []string{"There is no menu app on this system. Open Studio with `looptender panel`."}
 	}
 	var lines []string
 	switch {
+	case st.Running && st.Limited:
+		lines = append(lines, "Menu: running, limited: it was opened at an agent's request or from an agent's session.")
 	case st.Running:
 		lines = append(lines, "Menu: running.")
 	case st.Installed:
@@ -359,6 +468,9 @@ func menuStatusLines(st menuStatus) []string {
 			what += ", " + strings.ReplaceAll(st.Last.Reason, "_", " ")
 		}
 		lines = append(lines, fmt.Sprintf("Last request: %s, by %s: %s.", st.Last.At.UTC().Format(time.RFC3339), by, what))
+	}
+	if st.Agents != nil {
+		lines = append(lines, menuAgentsLine(*st.Agents, dir))
 	}
 	return lines
 }
@@ -385,7 +497,7 @@ func menuOpenCommand(e env, verb string, args []string) int {
 			_ = json.NewEncoder(e.stdout).Encode(st)
 			return exitOK
 		}
-		for _, line := range menuStatusLines(st) {
+		for _, line := range menuStatusLines(st, dir) {
 			fmt.Fprintln(e.stdout, line)
 		}
 		return exitOK
@@ -396,13 +508,17 @@ func menuOpenCommand(e env, verb string, args []string) int {
 }
 
 func initMenuOpen(e env, o initOptions) {
-	if o.noMenu || !menuLoginOffered() || !menuLoginByPerson() {
+	if o.noMenu || !menuLoginOffered() {
+		return
+	}
+	dir := menuOpenDir()
+	if !menuLoginByPerson() {
+		fmt.Fprintln(e.stdout, menuOpenLine(openMenu(e.ctx, dir), dir))
 		return
 	}
 	if app, _, _ := menuOpenInstalled(); app == "" {
 		return
 	}
-	dir := menuOpenDir()
 	if menuOpenRunningPID(dir, menuOpenSys.now()) != 0 {
 		return
 	}
