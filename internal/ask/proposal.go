@@ -60,10 +60,24 @@ type CatalogSchedule struct {
 	Enabled bool
 }
 
+type CatalogStep struct {
+	Rank     int
+	Model    string
+	Label    string
+	Names    []string
+	Disabled bool
+}
+
+const (
+	maxCatalogSteps = 65
+	maxStepModel    = 128
+)
+
 type Records struct {
 	Schedules      []CatalogSchedule
 	StartAtLogin   bool
 	SendAllowances map[string]int64
+	Steps          map[string][]CatalogStep
 }
 
 type Catalog struct {
@@ -74,6 +88,7 @@ type Catalog struct {
 	Schedules         []CatalogSchedule
 	StartAtLogin      bool
 	SendAllowances    map[string]int64
+	Steps             map[string][]CatalogStep
 	Typed             [][]string
 	anyName           bool
 }
@@ -86,6 +101,19 @@ func (c Catalog) WithRecords(r Records) Catalog {
 		}
 	}
 	c.StartAtLogin = r.StartAtLogin
+	c.Steps = make(map[string][]CatalogStep, len(r.Steps))
+	for key, steps := range r.Steps {
+		if _, ok := c.Loops[key]; !ok || len(steps) > maxCatalogSteps {
+			continue
+		}
+		kept := make([]CatalogStep, 0, len(steps))
+		for _, s := range steps {
+			if label := strings.TrimSpace(s.Label); s.Rank >= 2 && s.Rank <= maxCatalogSteps && s.Model != "" && len(s.Model) <= maxStepModel && label != "" {
+				kept = append(kept, CatalogStep{Rank: s.Rank, Model: s.Model, Label: label, Names: slices.Clone(s.Names), Disabled: s.Disabled})
+			}
+		}
+		c.Steps[key] = kept
+	}
 	c.SendAllowances = make(map[string]int64, len(r.SendAllowances))
 	for key, current := range r.SendAllowances {
 		if _, ok := c.Loops[key]; ok && current >= 0 {
@@ -182,6 +210,7 @@ var proposalActions = []string{
 	"account/set_account_reserve", "account/set_reserve", "account/set_default_route_order",
 	"away/end", "schedule/disable", "settings/set_menu_start_at_login",
 	"loop/set_send_allowance", "loops/pause",
+	"loop/step_off", "loop/step_on",
 }
 
 func ProposalActions() []string { return slices.Clone(proposalActions) }
@@ -355,7 +384,8 @@ func validateSettingsProposal(in rawProposal, catalog Catalog) *Proposal {
 }
 
 func validateLoopProposal(in rawProposal, catalog Catalog) *Proposal {
-	if in.Account != "" || in.ReservePercent != nil || in.Enabled != nil || in.Name != "" {
+	stepAction := in.Action == "step_off" || in.Action == "step_on"
+	if in.Account != "" || in.ReservePercent != nil || in.Enabled != nil || (in.Name != "") != stepAction {
 		return nil
 	}
 	if !proposalTokenPattern.MatchString(in.Key) {
@@ -398,6 +428,29 @@ func validateLoopProposal(in rawProposal, catalog Catalog) *Proposal {
 	}
 	if in.Allowance != nil {
 		return nil
+	}
+	if stepAction {
+		step, ok := catalog.stepNamed(loop.Key, in.Name)
+		if in.Mode != "" || !ok || step.Disabled != (in.Action == "step_on") {
+			return nil
+		}
+		action, title := "off", "Turn off the step "+step.Label+" for "+target
+		if in.Action == "step_on" {
+			action, title = "on", "Turn on the step "+step.Label+" for "+target
+		}
+		return &Proposal{
+			Kind:                 "loop",
+			Action:               in.Action,
+			Key:                  loop.Key,
+			Target:               target,
+			Title:                title,
+			Summary:              notChangedYet,
+			PreparePath:          "api/v2/routes/prepare",
+			ConfirmPath:          "api/v2/routes/confirm",
+			PrepareBody:          map[string]any{"action": action, "loop": loop.Key, "rank": step.Rank, "model": step.Model},
+			ConfirmBody:          map[string]any{"action": action, "loop": loop.Key},
+			RequiresAllowChanges: true,
+		}
 	}
 	switch in.Action {
 	case "pause", "stop", "resume":

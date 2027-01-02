@@ -140,6 +140,29 @@ func (c Catalog) namesLoops(keys map[string]bool) bool {
 	return true
 }
 
+func (c Catalog) stepNamed(loop, said string) (CatalogStep, bool) {
+	words := SetupWords(said)
+	steps := c.Steps[loop]
+	if len(words) == 0 || len(words) > setupMostNames {
+		return CatalogStep{}, false
+	}
+	everything := make([][]string, 0, len(steps))
+	for _, s := range steps {
+		everything = append(everything, s.Names)
+	}
+	var found []CatalogStep
+	for _, s := range steps {
+		meant := slices.ContainsFunc(s.Names, func(alias string) bool { return SetupHasWords(SetupWords(alias), words) })
+		if meant && c.names(s.Names, everything) {
+			found = append(found, s)
+		}
+	}
+	if len(found) != 1 {
+		return CatalogStep{}, false
+	}
+	return found[0], true
+}
+
 func (c Catalog) namesAccount(id string) bool {
 	acct, ok := c.Accounts[id]
 	if !ok {

@@ -60,7 +60,22 @@ func (r studioAskReader) Records(ctx context.Context) ask.Records {
 	}
 	if doc, err := r.api.buildRoutes(false); err == nil {
 		out.SendAllowances = map[string]int64{}
+		out.Steps = map[string][]ask.CatalogStep{}
 		for _, loop := range doc.Loops {
+			if loop.Mode == "own" && !loop.ListUnreadable && slices.Contains(loop.Can, "off") && slices.Contains(loop.Can, "on") {
+				steps := []ask.CatalogStep{}
+				for _, row := range loop.Routes {
+					if row.NotInList || row.Model == "" {
+						continue
+					}
+					label := strings.TrimSpace(row.ProviderName + " " + row.Model)
+					if row.Effort != "" {
+						label += " (" + row.Effort + ")"
+					}
+					steps = append(steps, ask.CatalogStep{Rank: row.Rank, Model: row.Model, Label: label, Names: []string{row.Model, row.ProviderName + " " + row.Model}, Disabled: row.Disabled})
+				}
+				out.Steps[loop.Key] = steps
+			}
 			if sa := loop.SendAllowance; sa != nil && !sa.Unreadable && slices.Contains(loop.Can, panelSendAllowanceAction) {
 				out.SendAllowances[loop.Key] = sa.Max
 			}

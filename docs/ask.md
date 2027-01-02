@@ -106,6 +106,7 @@ and Start at login setting:
 | `account` | `set_account_reserve` (alias `set_reserve`) | live accounts catalog available; known account `id`; `reservePercent` 0–50 in 5% steps | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
 | `account` | `set_default_route_order` | live accounts catalog available; explicit boolean `enabled` | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
 | `loop` | `set_send_allowance` | live non-archived loop `key` whose send allowance was read; `allowance` is a whole number above zero and below the current allowance, or any such number when the loop has none | `POST api/v2/routes/prepare` with `lowerOnly` → `confirm` (`--allow-changes`) |
+| `loop` | `step_off`, `step_on` | live non-archived loop `key` with its own list, readable, that may be edited; `name` holds the person's words for one step, a model or a provider, that fit exactly one step of that list; the step is on for `step_off` and off for `step_on` | `POST api/v2/routes/prepare` with the step's place and model → `confirm` (`--allow-changes`) |
 | `loops` | `pause` | `keys` holds 2 to 16 different live non-archived loops, each with `pause` in its live `can`; the person named each one, or said all, every, each or everything and the list is every loop that can be paused; no other field | `POST api/v2/loops/all/prepare` with `only` → `confirm` |
 | `away` | `end` | the snapshot shows an away state that is active and readable; no other field | `POST api/v2/away/prepare` → `confirm` |
 | `schedule` | `disable` | `name` holds the person's words; exactly one schedule has that name or id, ignoring case, and it is enabled | `POST api/v2/schedules/prepare` → `confirm` |
@@ -125,6 +126,12 @@ state, and never turns Start at login on or answers its question. Each confirm
 is the page's own: ending away mode, disabling a schedule and turning Start at
 login off go through the same review and the same refusals as on the Overview,
 Schedules and Settings pages.
+
+A fallback step is turned off or on only in a loop's own list, one step to a
+card. The standard list, which other loops follow, is not changed this way, and
+no step is added, moved or removed. The request carries the step's place in the
+list and its model, never a route identifier; the Routes review finds the step
+again and answers `review_again` when another model is at that place.
 
 Several loops go into one pause and nothing else: stopping, resuming and route
 changes stay one loop to a card. More than sixteen loops are not one card.
