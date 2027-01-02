@@ -247,7 +247,7 @@ func cortexIndexStat(dir string) func(string) string {
 
 func redactIndexFindings(findings []cortexindex.Finding) {
 	for i, f := range findings {
-		findings[i] = cortexindex.Finding{File: f.File, Kind: f.Kind, Action: f.Action, Pinned: f.Pinned}
+		findings[i] = cortexindex.Finding{File: f.File, Kind: f.Kind, Action: f.Action, Pinned: f.Pinned, Origin: f.Origin}
 	}
 }
 
@@ -303,6 +303,9 @@ func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 		line := fmt.Sprintf("finding %d %s action=%s proposal=%s/%s", i+1, f.Kind, f.Action, cortexindex.ProposalDir, f.File)
 		if f.Pinned {
 			line += " pinned"
+		}
+		if f.Origin == cortexindex.OriginIndexNote {
+			line += " origin=" + f.Origin
 		}
 		fmt.Fprintln(w, line)
 		if !private {

@@ -447,7 +447,24 @@ func cortexMemoryNames(root string) []cortexindex.File {
 	return files
 }
 
-func cortexCheckIndexLine(line string, index []byte, skipLine int, files []cortexindex.File, stat func(string) string) string {
+func cortexListedInIndexNotes(root string, index []byte, files []cortexindex.File) map[string]string {
+	withContent := append([]cortexindex.File(nil), files...)
+	linked := map[string]bool{}
+	for _, t := range cortexindex.IndexTargets(index, files) {
+		linked[t.Path] = true
+	}
+	for i, f := range withContent {
+		if !linked[f.Path] || strings.Contains(f.Path, "/") || f.Path == cortexindex.IndexName {
+			continue
+		}
+		if data, err := readCortexRecordFile(filepath.Join(root, filepath.FromSlash(f.Path)), cortexIndexMaxFileBytes); err == nil {
+			withContent[i].Content = data
+		}
+	}
+	return cortexindex.ListedInIndexNotes(index, withContent)
+}
+
+func cortexCheckIndexLine(root, line string, index []byte, skipLine int, files []cortexindex.File, stat func(string) string) string {
 	if line == "" || strings.ContainsAny(line, "\r\n") || len(line) > cortexMaxIndexLine || !utf8.ValidString(line) {
 		return "line_invalid"
 	}
@@ -468,6 +485,12 @@ func cortexCheckIndexLine(line string, index []byte, skipLine int, files []corte
 			if have.Path == t.Path {
 				return "duplicate_target"
 			}
+		}
+	}
+	listed := cortexListedInIndexNotes(root, index, files)
+	for _, t := range targets {
+		if listed[t.Path] != "" {
+			return "listed_in_an_index_note"
 		}
 	}
 	return ""
@@ -557,7 +580,7 @@ func cortexIndexLineCommand(e env, args []string, nowFn func() time.Time) int {
 			return cortexSafeFail(e, name, *f.asJSON, "invalid_arguments")
 		}
 		op = &cortexWriteOp{rel: cortexindex.IndexName, journal: cortexjournal.OpIndexAdd, update: func(op *cortexWriteOp) ([]byte, error) {
-			if c := cortexCheckIndexLine(line, op.before, 0, files, stat); c != "" {
+			if c := cortexCheckIndexLine(root, line, op.before, 0, files, stat); c != "" {
 				return nil, cortexCodeErr(c)
 			}
 			return cortexAppendLine(op.before, line), nil
@@ -584,7 +607,7 @@ func cortexIndexLineCommand(e env, args []string, nowFn func() time.Time) int {
 			if at < 0 {
 				return nil, cortexCodeErr("old_line_not_found")
 			}
-			if c := cortexCheckIndexLine(newText, op.before, at+1, files, stat); c != "" {
+			if c := cortexCheckIndexLine(root, newText, op.before, at+1, files, stat); c != "" {
 				return nil, cortexCodeErr(c)
 			}
 			old := lines[at]
@@ -690,7 +713,7 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 					return true
 				}
 			}
-			return false
+			return cortexListedInIndexNotes(root, index, files)[noteRel] != ""
 		}
 		noteName := strings.TrimSuffix(path.Base(noteRel), ".md")
 		noteOp := &cortexWriteOp{rel: noteRel, create: true, journal: cortexjournal.OpAppend, update: func(op *cortexWriteOp) ([]byte, error) {

@@ -38,6 +38,10 @@ const (
 	FindingLeftOutIndexed     = "left_out_but_indexed"
 	FindingLeftOutRule        = "left_out_rule"
 	FindingLeftOutUnreadable  = "left_out_unreadable"
+	FindingIndexNoteNotLinked = "index_note_not_linked"
+
+	OriginMainIndex = "main_index"
+	OriginIndexNote = "index_note"
 
 	ActionFixOrRemoveLine   = "fix_link_or_remove_index_line"
 	ActionFixLink           = "fix_link"
@@ -55,7 +59,7 @@ const (
 	TargetNotChecked        = "not_checked"
 )
 
-var FindingKinds = []string{FindingMissingTarget, FindingDuplicateIndexLine, FindingSupersededIndexed, FindingUnindexedNote, FindingSameName, FindingSameText, FindingIndexOverLimit, FindingLeftOutIndexed, FindingLeftOutRule, FindingLeftOutUnreadable}
+var FindingKinds = []string{FindingMissingTarget, FindingDuplicateIndexLine, FindingSupersededIndexed, FindingUnindexedNote, FindingSameName, FindingSameText, FindingIndexOverLimit, FindingLeftOutIndexed, FindingLeftOutRule, FindingLeftOutUnreadable, FindingIndexNoteNotLinked}
 
 var (
 	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
@@ -99,6 +103,7 @@ type Finding struct {
 	Reason       string   `json:"reason,omitempty"`
 	ProposedLine string   `json:"proposedLine,omitempty"`
 	Pinned       bool     `json:"pinned,omitempty"`
+	Origin       string   `json:"origin,omitempty"`
 }
 
 type Report struct {
@@ -123,6 +128,12 @@ type note struct {
 	supersedes, supersededBy        []string
 	modified                        time.Time
 	topLevel                        bool
+}
+
+type listing struct {
+	index string
+	line  int
+	text  string
 }
 
 type link struct {
@@ -185,7 +196,7 @@ func Check(in Input) Report {
 		case TargetMissing:
 			m := missing[target]
 			if m == nil {
-				m = &Finding{Kind: FindingMissingTarget, Action: ActionFixOrRemoveLine, Target: target}
+				m = &Finding{Kind: FindingMissingTarget, Action: ActionFixOrRemoveLine, Target: target, Origin: OriginMainIndex}
 				missing[target] = m
 				missingOrder = append(missingOrder, target)
 			}
@@ -211,30 +222,73 @@ func Check(in Input) Report {
 			firstTargets[firstKey] = append(firstTargets[firstKey], line)
 		}
 	}
-	listed := map[string]string{}
-	r.Indexes = []IndexSource{{Path: IndexName, Targets: len(indexed)}}
-	for _, n := range indexNotes(in.Index, in.Files) {
+	listed := map[string]listing{}
+	var noteDuplicates []Finding
+	followed := indexNotes(in.Index, in.Files)
+	fromMain := len(indexed)
+	isFollowed := map[string]bool{}
+	for _, n := range followed {
+		isFollowed[n.path] = true
+		if _, counted := indexed[n.path]; counted {
+			fromMain--
+		}
+	}
+	r.Indexes = []IndexSource{{Path: IndexName, Targets: fromMain}}
+	for _, n := range followed {
 		source := IndexSource{Path: n.path}
+		firstInNote := map[string][]link{}
+		var firstInNoteOrder []string
 		for _, l := range n.links {
-			target, _, state := locate(l)
+			target, firstKey, state := locate(l)
+			if target == IndexName || target == n.path {
+				continue
+			}
 			switch state {
 			case TargetMissing:
 				m := missing[target]
 				if m == nil {
-					m = &Finding{Kind: FindingMissingTarget, Action: ActionFixOrRemoveLine, Target: target}
+					m = &Finding{Kind: FindingMissingTarget, Action: ActionFixOrRemoveLine, Target: target, Origin: OriginIndexNote}
 					missing[target] = m
 					missingOrder = append(missingOrder, target)
 				}
 				m.Evidence = appendUnique(m.Evidence, missingInIndexNote(n, l))
 			case TargetPresent:
-				if _, inMain := indexed[target]; inMain || target == n.path || listed[target] != "" {
+				if l.first {
+					if _, seen := firstInNote[firstKey]; !seen {
+						firstInNoteOrder = append(firstInNoteOrder, firstKey)
+					}
+					firstInNote[firstKey] = append(firstInNote[firstKey], l)
+				}
+				if _, inMain := indexed[target]; inMain {
 					continue
 				}
-				listed[target] = n.path
+				if _, have := listed[target]; have {
+					continue
+				}
+				listed[target] = listing{index: n.path, line: l.line, text: l.text}
 				source.Targets++
 			}
 		}
+		for _, key := range firstInNoteOrder {
+			lines := firstInNote[key]
+			if len(lines) < 2 {
+				continue
+			}
+			ev := make([]string, 0, len(lines))
+			for _, l := range lines {
+				ev = append(ev, n.path+" line "+strconv.Itoa(l.line)+" opens with a link to "+key)
+			}
+			noteDuplicates = append(noteDuplicates, Finding{Kind: FindingDuplicateIndexLine, Action: ActionRemoveLine, Target: key, Paths: []string{strings.SplitN(key, "#", 2)[0], n.path}, Evidence: ev,
+				Origin: OriginIndexNote, Reason: "keep " + n.path + " line " + strconv.Itoa(lines[0].line) + ", remove the later lines"})
+		}
 		r.Indexes = append(r.Indexes, source)
+	}
+	unlinkedIndexNotes := map[string]bool{}
+	for _, f := range in.Files {
+		if f.Path == IndexName || strings.Contains(f.Path, "/") || isFollowed[f.Path] || !IsIndexNote(f.Content) {
+			continue
+		}
+		unlinkedIndexNotes[f.Path] = true
 	}
 	size, past := measure(in.Index)
 	r.Size = size
@@ -255,8 +309,9 @@ func Check(in Input) Report {
 		}
 		p := strings.SplitN(t, "#", 2)[0]
 		r.Findings = append(r.Findings, Finding{Kind: FindingDuplicateIndexLine, Action: ActionRemoveLine, Target: t, Paths: []string{p}, Lines: lines, Evidence: ev,
-			Reason: "keep index line " + strconv.Itoa(lines[0].Number) + ", remove the later lines"})
+			Origin: OriginMainIndex, Reason: "keep index line " + strconv.Itoa(lines[0].Number) + ", remove the later lines"})
 	}
+	r.Findings = append(r.Findings, noteDuplicates...)
 
 	superseded := supersessions(notes, in.Supersession, resolve)
 	supPaths := make([]string, 0, len(superseded))
@@ -267,21 +322,27 @@ func Check(in Input) Report {
 	for _, p := range supPaths {
 		s := superseded[p]
 		lines, isIndexed := indexed[p]
-		if !isIndexed {
+		at, isListed := listed[p]
+		if !isIndexed && !isListed {
 			continue
 		}
 		text := ""
 		if n := byPath[p]; n != nil {
 			text = n.name + " " + n.description
 		}
-		if cortexdedupe.Pinned(text) || anyPinned(lines) {
+		if cortexdedupe.Pinned(text) || anyPinned(lines) || (!isIndexed && cortexdedupe.Pinned(at.text)) {
 			r.SkippedPinned++
 			continue
 		}
-		f := Finding{Kind: FindingSupersededIndexed, Action: ActionRemoveLine, Target: p, Paths: []string{p}, Lines: lines, Evidence: s.evidence}
+		f := Finding{Kind: FindingSupersededIndexed, Action: ActionRemoveLine, Target: p, Paths: []string{p}, Lines: lines, Evidence: s.evidence, Origin: OriginMainIndex}
+		if !isIndexed {
+			f.Origin = OriginIndexNote
+			f.Evidence = append(append([]string(nil), s.evidence...), at.index+" line "+strconv.Itoa(at.line)+" lists "+p)
+		}
 		var unindexedBy []string
 		for _, b := range s.by {
-			if _, ok := indexed[b]; !ok && listed[b] == "" {
+			_, byListed := listed[b]
+			if _, ok := indexed[b]; !ok && !byListed {
 				unindexedBy = append(unindexedBy, b)
 			}
 			f.Paths = appendUnique(f.Paths, b)
@@ -299,11 +360,26 @@ func Check(in Input) Report {
 	}
 
 	leftOut := r.checkLeftOut(in.LeftOut, byPath, indexed)
+	unlinkedPaths := make([]string, 0, len(unlinkedIndexNotes))
+	for p := range unlinkedIndexNotes {
+		unlinkedPaths = append(unlinkedPaths, p)
+	}
+	sort.Strings(unlinkedPaths)
+	for _, p := range unlinkedPaths {
+		f := Finding{Kind: FindingIndexNoteNotLinked, Action: ActionAddLine, Target: p, Paths: []string{p},
+			Evidence: []string{p + " front matter " + IndexNoteKey + ": true, and no index line links it, so the notes it lists do not count as indexed"}}
+		if n := byPath[p]; n != nil && n.description != "" {
+			f.ProposedLine = proposedLine(*n)
+			f.Pinned = cortexdedupe.Pinned(n.name + " " + n.description)
+		}
+		r.Findings = append(r.Findings, f)
+	}
 	for _, n := range notes {
-		if !n.topLevel || n.description == "" {
+		if !n.topLevel || n.description == "" || unlinkedIndexNotes[n.path] {
 			continue
 		}
-		if _, ok := indexed[n.path]; ok || listed[n.path] != "" {
+		_, isListed := listed[n.path]
+		if _, ok := indexed[n.path]; ok || isListed {
 			continue
 		}
 		if _, ok := superseded[n.path]; ok {

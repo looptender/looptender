@@ -78,8 +78,36 @@ func indexNotes(index []byte, files []File) []indexNote {
 		for i := 0; i < len(front)+2 && i < len(lines); i++ {
 			lines[i] = ""
 		}
+		for i, line := range lines {
+			if !pointerLine(line) {
+				lines[i] = ""
+			}
+		}
 		noteLinks, _ := parseIndex([]byte(strings.Join(lines, "\n")))
 		out = append(out, indexNote{path: p, links: noteLinks})
+	}
+	return out
+}
+
+func pointerLine(line string) bool {
+	t := strings.TrimLeft(line, " \t")
+	return strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") || strings.HasPrefix(t, "+ ")
+}
+
+func ListingIndexNotes(index []byte, files []File) map[string]bool {
+	present := map[string]bool{}
+	for _, f := range files {
+		present[f.Path] = true
+	}
+	resolve := NoteResolver(files)
+	out := map[string]bool{}
+	for _, n := range indexNotes(index, files) {
+		for _, l := range n.links {
+			if p, ok := linkPath(l, resolve); ok && p != n.path && p != IndexName && present[p] {
+				out[n.path] = true
+				break
+			}
+		}
 	}
 	return out
 }
@@ -94,7 +122,7 @@ func ListedInIndexNotes(index []byte, files []File) map[string]string {
 	for _, n := range indexNotes(index, files) {
 		for _, l := range n.links {
 			p, ok := linkPath(l, resolve)
-			if !ok || main[p] || p == n.path || out[p] != "" {
+			if !ok || main[p] || p == n.path || p == IndexName || out[p] != "" {
 				continue
 			}
 			out[p] = n.path

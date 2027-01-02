@@ -122,7 +122,11 @@ a line and write it back, losing the other's line.
 
 - `add` appends one line. It must link at least one note inside the memory,
   every linked note must exist (`target_missing`), and no other index line may
-  already link it (`duplicate_target`).
+  already link it (`duplicate_target`). A note that a marked
+  [index note](cortex-index.md#a-second-index) lists already counts as indexed,
+  so a line for it is refused with `listed_in_an_index_note`; `replace` refuses
+  a new line for such a note the same way. To move the note back, remove its
+  line from the index note first.
 - `replace` is compare-and-swap. `--expect` is the digest `digest` printed
   when you read the index. If the index changed since, it is refused with
   `index_changed` and nothing is written. `--old` must match exactly one line;
@@ -148,6 +152,8 @@ operation, writes the note that carries it:
   An existing note that no index line links also gets its index line, and
   also needs `--description`; without it the decision is refused
   (`description_required`) and nothing is written.
+  A note that a marked [index note](cortex-index.md#a-second-index) lists
+  counts as indexed, so it gets no `MEMORY.md` line and needs no description.
 - `--one-off` records a decision that covered a single action and needs no
   note. The row says `Memory: one-off`.
 

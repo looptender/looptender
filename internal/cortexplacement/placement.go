@@ -416,13 +416,14 @@ func (p *planner) demotions(targets []cortexindex.Target, shapes map[int]cortexi
 		linesOf[t.Path]++
 	}
 	use := p.useSince(start)
+	listing := cortexindex.ListingIndexNotes(p.in.Index, p.indexFiles())
 	var out []demotion
 	for _, t := range targets {
 		f, ok := p.files[t.Path]
 		if !ok || t.Path == cortexindex.IndexName {
 			continue
 		}
-		if !strings.Contains(t.Path, "/") && cortexindex.IsIndexNote(f.Content) {
+		if listing[t.Path] {
 			p.report.Kept[ReasonIndexNote]++
 			continue
 		}

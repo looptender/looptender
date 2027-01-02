@@ -48,14 +48,26 @@ func TestANoteAnIndexNoteListsIsNotProposedAsAnAddition(t *testing.T) {
 
 func TestAnIndexNoteKeepsItsIndexLine(t *testing.T) {
 	listing := "- [Harbour map](harbour-map.md) — Finding the harbour map tiles"
+	mark := cortexindex.IndexNoteKey + ": true\n"
 	m := newMemory()
-	m.indexed(olderNotes(cortexindex.IndexNoteKey+": true\n", listing))
+	m.add(fictionalNote("harbour-map", "feedback", "Finding the harbour map tiles", "Tiles are in the example bucket."))
+	m.indexed(olderNotes(mark, listing))
 	r := m.propose(t)
 	wantChanges(t, r)
 	if r.Kept[ReasonIndexNote] != 1 {
 		t.Fatalf("kept = %v", r.Kept)
 	}
-	plain := newMemory()
-	plain.indexed(olderNotes("", "The older notes are at https://notes.example.com."))
-	wantChanges(t, plain.propose(t), "demote -older-notes.md")
+	for name, note := range map[string]cortexrecall.File{
+		"no mark":                       olderNotes("", "The older notes are at https://notes.example.com."),
+		"the mark on an ordinary note":  olderNotes(mark, "The older notes are at https://notes.example.com."),
+		"the mark and a missing target": olderNotes(mark, listing),
+	} {
+		plain := newMemory()
+		plain.indexed(note)
+		r := plain.propose(t)
+		wantChanges(t, r, "demote -older-notes.md")
+		if r.Kept[ReasonIndexNote] != 0 {
+			t.Fatalf("%s: kept = %v", name, r.Kept)
+		}
+	}
 }
