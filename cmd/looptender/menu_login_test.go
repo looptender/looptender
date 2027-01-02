@@ -43,6 +43,7 @@ func menuLoginInstall(t *testing.T, withApp bool) {
 
 func TestMenuLoginRecordIsOffUntilAPersonSaysYes(t *testing.T) {
 	dir := menuLoginWorld(t, "darwin", true)
+	menuLoginInstall(t, true)
 	now := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
 	on, off := true, false
 
@@ -94,6 +95,7 @@ func TestMenuLoginNotNowIsAskedOnceAndStaysOff(t *testing.T) {
 
 func TestMenuLoginFromIsAClosedList(t *testing.T) {
 	dir := menuLoginWorld(t, "darwin", true)
+	menuLoginInstall(t, true)
 	on, off := true, false
 	for _, c := range []menuLoginChange{
 		{on: &on, from: menuLoginFromSystem},
@@ -116,6 +118,7 @@ func TestMenuLoginUnreadableRecordIsNeverOverwritten(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := menuLoginWorld(t, "darwin", true)
+			menuLoginInstall(t, true)
 			path := filepath.Join(dir, menuLoginFile)
 			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
 				t.Fatal(err)
@@ -181,7 +184,7 @@ func TestMenuLoginCommand(t *testing.T) {
 	if code, out, _ := run(false, dir, "login", "off"); code != exitOK || strings.TrimSpace(out) != "Start at login: off." {
 		t.Fatalf("off from an agent's session: %d %q", code, out)
 	}
-	for _, args := range [][]string{{"login"}, {"open"}, {"login", "maybe"}, {"login", "on", "extra"}, {"login", "on", "--json"}, {"login", "on", "--from", "system"}} {
+	for _, args := range [][]string{{"login"}, {"bogus"}, {"login", "maybe"}, {"login", "on", "extra"}, {"login", "on", "--json"}, {"login", "on", "--from", "system"}} {
 		if code, _, _ := run(true, dir, args...); code != exitUsage {
 			t.Errorf("%v: exit %d, want usage", args, code)
 		}
@@ -265,6 +268,7 @@ func TestPanelListCarriesStartAtLoginOnlyOnMacOS(t *testing.T) {
 	for goos, want := range map[string]bool{"darwin": true, "linux": false} {
 		t.Run(goos, func(t *testing.T) {
 			menuLoginWorld(t, goos, true)
+			menuLoginInstall(t, true)
 			_, d := newStudioWorld(t, "")
 			d.panelDir = t.TempDir()
 			on := true
@@ -284,6 +288,7 @@ func TestPanelListCarriesStartAtLoginOnlyOnMacOS(t *testing.T) {
 type menuLoginProc struct {
 	parent, uid int
 	env         []string
+	hidden      bool
 }
 
 type menuLoginProcs map[int]menuLoginProc
@@ -297,6 +302,9 @@ func (p menuLoginProcs) parent(pid int) (int, int, error) {
 }
 
 func (p menuLoginProcs) environ(pid int) ([]string, error) {
+	if p[pid].hidden {
+		return nil, errors.New("not readable")
+	}
 	return p[pid].env, nil
 }
 
@@ -364,6 +372,14 @@ func TestMenuLoginRealPersonCheckReadsTheEnvironmentAndTheParents(t *testing.T) 
 		if !strings.Contains(out, menuLoginQuestion) || !st.Asked || !st.StartAtLogin {
 			t.Fatalf("init: %q %+v", out, st)
 		}
+	})
+	t.Run("a parent whose environment cannot be read", func(t *testing.T) {
+		dir := menuLoginRealCheck(t, nil)
+		menuLoginChain = menuLoginProcs{
+			os.Getpid(): {parent: 700, uid: os.Getuid(), env: []string{"HOME=/Users/example"}},
+			700:         {parent: 1, uid: os.Getuid(), hidden: true},
+		}
+		refused(t, dir)
 	})
 	for _, marker := range completionMarkers {
 		t.Run(marker+" in the environment", func(t *testing.T) {
@@ -539,4 +555,125 @@ func TestInitStartAtLoginIgnoresTypedAheadAndReportsInJSON(t *testing.T) {
 	if got := initMenuLoginJSON(); got != nil {
 		t.Fatalf("linux: %+v", got)
 	}
+}
+
+func TestSetMenuLoginItselfNeedsAMenuAppToTurnOn(t *testing.T) {
+	dir := menuLoginWorld(t, "darwin", true)
+	menuLoginInstall(t, false)
+	on, off := true, false
+	for _, from := range []string{menuLoginFromStudio, menuLoginFromMenu, menuLoginFromInit, menuLoginFromTerminal} {
+		if st, err := setMenuLogin(dir, menuLoginChange{on: &on, from: from}, true, time.Now()); !errors.Is(err, errMenuLoginNoApp) || st.StartAtLogin {
+			t.Fatalf("on from %s without a menu app: %+v %v", from, st, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, menuLoginFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a refused on wrote a record: %v", err)
+	}
+	if _, err := setMenuLogin(dir, menuLoginChange{answer: true, from: menuLoginFromStudio}, true, time.Now()); err != nil {
+		t.Fatalf("not now needs no menu app: %v", err)
+	}
+	if _, err := setMenuLogin(dir, menuLoginChange{on: &off, from: menuLoginFromStudio}, false, time.Now()); err != nil {
+		t.Fatalf("off needs no menu app: %v", err)
+	}
+}
+
+func TestMenuLoginOffRequestFileVersions(t *testing.T) {
+	off := false
+	write := func(t *testing.T, dir, name, body string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("a newer version's request is left alone", func(t *testing.T) {
+		dir := menuLoginWorld(t, "darwin", false)
+		newer := `{"version":2,"at":"2027-01-02T08:00:00Z","from":"menu","later":true}`
+		write(t, dir, menuLoginFile, "{")
+		write(t, dir, menuLoginOffFile, newer)
+		st, err := setMenuLogin(dir, menuLoginChange{on: &off, from: menuLoginFromTerminal}, false, time.Now())
+		if err != nil || st.OffRequested {
+			t.Fatalf("%+v %v", st, err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, menuLoginOffFile)); string(got) != newer {
+			t.Fatalf("the newer request was changed: %q", got)
+		}
+		if err := os.Remove(filepath.Join(dir, menuLoginFile)); err != nil {
+			t.Fatal(err)
+		}
+		settleMenuLoginOff(dir, time.Now())
+		if _, err := setMenuLogin(dir, menuLoginChange{on: &off, from: menuLoginFromTerminal}, false, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, menuLoginOffFile)); string(got) != newer {
+			t.Fatalf("a readable record removed or changed the newer request: %q", got)
+		}
+	})
+	t.Run("a request left by an older build is honoured once by a build that reads the record", func(t *testing.T) {
+		dir := menuLoginWorld(t, "darwin", true)
+		menuLoginInstall(t, true)
+		on := true
+		now := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
+		if _, err := setMenuLogin(dir, menuLoginChange{on: &on, from: menuLoginFromMenu}, true, now); err != nil {
+			t.Fatal(err)
+		}
+		write(t, dir, menuLoginOffFile, `{"version":1,"at":"2027-01-02T10:30:00Z","from":"terminal"}`)
+		if st := readMenuLoginState(dir); !st.StartAtLogin || st.OffRequested {
+			t.Fatalf("reading alone must change nothing: %+v", st)
+		}
+		settleMenuLoginOff(dir, now.Add(time.Hour))
+		st := readMenuLoginState(dir)
+		rec, _ := readMenuLoginRecord(dir)
+		if st.StartAtLogin || !st.Asked || st.Register != "" || rec.ChangedFrom != menuLoginFromSystem || !rec.UpdatedAt.Equal(now.Add(time.Hour)) {
+			t.Fatalf("%+v %+v", st, rec)
+		}
+		if _, err := os.Stat(filepath.Join(dir, menuLoginOffFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the request must be removed once honoured: %v", err)
+		}
+		if _, err := setMenuLogin(dir, menuLoginChange{on: &on, from: menuLoginFromMenu}, true, now.Add(2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		settleMenuLoginOff(dir, now.Add(3*time.Hour))
+		if st := readMenuLoginState(dir); !st.StartAtLogin {
+			t.Fatalf("an honoured request must not turn a later yes off: %+v", st)
+		}
+	})
+	t.Run("the list read and status honour it", func(t *testing.T) {
+		for _, how := range []string{"status", "list"} {
+			menuLoginWorld(t, "darwin", true)
+			menuLoginInstall(t, true)
+			_, d := newStudioWorld(t, "")
+			d.panelDir = t.TempDir()
+			on := true
+			if _, err := setMenuLogin(d.panelDir, menuLoginChange{on: &on, from: menuLoginFromMenu}, true, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			write(t, d.panelDir, menuLoginOffFile, `{"version":1,"at":"2027-01-02T10:30:00Z","from":"terminal"}`)
+			if how == "list" {
+				if got := d.read(context.Background(), false).MenuLogin; got == nil || got.StartAtLogin {
+					t.Fatalf("list: %+v", got)
+				}
+				continue
+			}
+			var out bytes.Buffer
+			if code := menuCommand(env{context.Background(), &out, &out}, []string{"login", "status", "--panel-directory", d.panelDir}); code != exitOK || strings.TrimSpace(out.String()) != "Start at login: off." {
+				t.Fatalf("status: %d %q", code, out.String())
+			}
+		}
+	})
+	t.Run("a person's yes after the request wins", func(t *testing.T) {
+		dir := menuLoginWorld(t, "darwin", true)
+		menuLoginInstall(t, true)
+		on := true
+		write(t, dir, menuLoginOffFile, `{"version":1,"at":"2027-01-02T10:30:00Z","from":"terminal"}`)
+		st, err := setMenuLogin(dir, menuLoginChange{on: &on, from: menuLoginFromMenu}, true, time.Now())
+		if err != nil || !st.StartAtLogin {
+			t.Fatalf("%+v %v", st, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, menuLoginOffFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%v", err)
+		}
+	})
 }
