@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/gitexec"
+	"github.com/looptender/looptender/internal/snapshot"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,12 +62,12 @@ type ReadPlan struct {
 }
 
 func treeHolds(tree, path string) bool {
-	top, err := os.Stat(tree)
+	top, err := snapshot.Stat(tree)
 	if err != nil {
 		return false
 	}
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if info, err := os.Stat(dir); err == nil && os.SameFile(top, info) {
+		if info, err := snapshot.Stat(dir); err == nil && os.SameFile(top, info) {
 			return true
 		}
 		if dir == filepath.Dir(dir) {
