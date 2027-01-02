@@ -1,0 +1,1 @@
+- You can review [Antigravity lanes](docs/native-lanes.md#antigravity-lane-review) with `lanes enable`. Only routes where you chose `antigravity.mode: accept-edits` qualify. Starts remain blocked pending a live edit and handoff. Tested with stand-ins only.

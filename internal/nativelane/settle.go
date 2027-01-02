@@ -20,12 +20,13 @@ import (
 )
 
 type Turn struct {
-	Limit   *Limit
-	Read    bool
-	Running bool
-	Clean   bool
-	Class   decide.ErrorClass
-	EndedAt time.Time
+	NeedsPerson bool
+	Limit       *Limit
+	Read        bool
+	Running     bool
+	Clean       bool
+	Class       decide.ErrorClass
+	EndedAt     time.Time
 }
 
 type Handoff struct {
@@ -41,6 +42,8 @@ func Classify(t Turn, h Handoff) (state, outcome, class string) {
 	switch {
 	case !t.Read || t.Running:
 		return Running, "", ""
+	case t.NeedsPerson:
+		return Settled, "waiting", ""
 	case !t.Clean:
 		c := string(t.Class)
 		if c == "" {
@@ -83,6 +86,9 @@ func inspectTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver,
 	}
 	if st.Phase == runner.Running {
 		return Turn{Read: true, Running: true}
+	}
+	if l.Adapter == "antigravity" {
+		return inspectAntigravity(ctx, l.currentTurn(stateDir))
 	}
 	route, found := resolve(l.Route)
 	agent := observeAgent(route, found, l, HandoffPath(stateDir, l.ID))
@@ -264,7 +270,13 @@ func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resol
 		turn := inspectTurn(ctx, stateDir, l, resolve, collect || l.MoveSettings != "")
 		state, outcome, class := Classify(turn, readHandoff(stateDir, l.ID))
 		if state != Running {
-			session, _ := runner.Dir(l.currentTurn(stateDir)).InspectSession()
+			dir := runner.Dir(l.currentTurn(stateDir))
+			var session string
+			if l.Adapter == "antigravity" {
+				session, _ = dir.InspectAntigravitySession()
+			} else {
+				session, _ = dir.InspectSession()
+			}
 			reads[l.ID] = read{len(l.Moves), turn.Limit, state, outcome, class, session, l.MoveLogin, SettledTime(turn.EndedAt, l.lastStart(), now)}
 		}
 	}
@@ -359,11 +371,14 @@ func NoticeSent(stateDir string, ids []string, sendErr error, now time.Time) err
 	})
 }
 
-func NoticeLine(l Lane, configPath string) string {
+func NoticeLine(l Lane, configPath, stateDir string) string {
 	what := l.State
 	switch l.State {
 	case Settled:
 		what = "settled, outcome " + l.Outcome
+		if l.PersonBlocked(stateDir) {
+			what = "waiting for a person to review a permission request or question"
+		}
 	case NoHandoff:
 		what = "turn ended without a valid handoff"
 	case Errored:

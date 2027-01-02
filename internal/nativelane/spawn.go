@@ -109,6 +109,9 @@ func RunGitOutput(ctx context.Context, dir string, args ...string) (string, erro
 }
 
 func StartHeadless(ctx context.Context, agent config.Agent, turnDir, prompt string) error {
+	if agent.Adapter == "antigravity" {
+		return startAntigravity(ctx, agent, turnDir, prompt)
+	}
 	h, ok := runner.New(agent, turnDir)
 	if !ok {
 		return errors.New("native lanes: the route has no headless runner")
@@ -178,6 +181,10 @@ func SpawnedSince(f File, since time.Time) int {
 }
 
 func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
+	return spawn(ctx, r, d, AntigravityLanesVerified)
+}
+
+func spawn(ctx context.Context, r Request, d Deps, verified bool) (Lane, error) {
 	if !ValidID(r.ID) || ReservedID(r.ID) {
 		return Lane{}, errors.New("native lanes: --id must be 1-40 lowercase letters, digits or dashes, and not requests or refused")
 	}
@@ -202,7 +209,11 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	}
 	task := prompt
 	prompt = withAgreement(prompt, r.Agreement)
-	prompt += HandoffInstructions(r.ID)
+	if r.Agent.Adapter == "antigravity" {
+		prompt += handoffInstructions(r.ID, fmt.Sprintf("%q", HandoffPath(r.StateDir, r.ID)), "Check the fields above before you finish. Use file tools for the handoff so it needs no command.")
+	} else {
+		prompt += HandoffInstructions(r.ID)
+	}
 	laneDir := LaneDir(r.StateDir, r.ID)
 	worktree := filepath.Join(laneDir, worktreeName)
 	agent, err := LaneAgentWith(r.Agent, worktree, HandoffPath(r.StateDir, r.ID), r.ID, r.OwnFolders)
@@ -221,7 +232,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	}
 	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
 	login := loginOf(agent, getenv)
-	if r.MoveRoutes.AllowsNativeMoves() {
+	if agent.Adapter != "antigravity" && r.MoveRoutes.AllowsNativeMoves() {
 		lane.MoveLogin = login
 		lane.ProviderRule = grantProviderSteps(r, lane, agent, task, getenv)
 		if lane.MoveLogin != "" && (lane.ProviderRule != nil || r.MoveRoutes.MovesNativeLanes()) {
@@ -231,7 +242,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	err = update(r.StateDir, func(f *File) (bool, error) {
 		var profile []string
 		if f.Enabled {
-			if err := f.CheckLaneRoute(r.StateDir, r.Agent); err != nil {
+			if err := f.checkLaneRoute(r.StateDir, r.Agent, verified); err != nil {
 				return false, err
 			}
 		}
@@ -262,6 +273,11 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		}
 		if _, dup := f.Find(r.ID); dup {
 			return false, fmt.Errorf("native lanes: lane %q already exists", r.ID)
+		}
+		if agent.Adapter == "antigravity" {
+			if err := antigravityRoom(ctx, r, now); err != nil {
+				return false, err
+			}
 		}
 		if err := checkGitFolder(ctx, r, d, profile != nil); err != nil {
 			return false, err

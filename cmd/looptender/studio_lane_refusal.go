@@ -22,7 +22,7 @@ func studioPlainLaneRefusal(err error, subject string) error {
 	switch refusal.Reason {
 	case nativelane.RefusedProvider:
 		text := fmt.Sprintf("%s runs on %s, but this loop's lanes run on %s. Choose another route", subject, studioProviderName(refusal.Provider), studioProviderName(refusal.LaneProvider))
-		if nativelane.SupportedProvider(refusal.Provider) {
+		if nativelane.SupportedProvider(refusal.Provider) && (refusal.Provider != "antigravity" || nativelane.AntigravityLanesVerified) {
 			text += fmt.Sprintf(", or change the lane provider from a terminal with `looptender lanes enable --provider %s`", refusal.Provider)
 		}
 		return studioPlainRefusal(text + ".")

@@ -82,7 +82,7 @@ func TestCheckRouteKeepsTheProfileShownAtEnable(t *testing.T) {
 		{"dangling config", codexRoute("workspace-write", "-c"), "codex", "cannot set"},
 		{"claude route with a custom provider label", config.Agent{Adapter: "claude", Provider: "example-provider", Claude: &config.Claude{}}, "claude-code", ""},
 		{"grok build", config.Agent{Adapter: "cursor", Provider: "cursor", Cursor: &config.Cursor{Transport: "acp"}}, "cursor", "not supported yet"},
-		{"antigravity", config.Agent{Adapter: "antigravity", Provider: "antigravity", Antigravity: &config.Antigravity{}}, "antigravity", "not supported yet"},
+		{"antigravity", config.Agent{Adapter: "antigravity", Provider: "antigravity", Antigravity: &config.Antigravity{}}, "antigravity", "accept-edits"},
 		{"bb", config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{}}, "claude-code", "not supported yet"},
 	} {
 		err := CheckRoute(c.route, c.provider)
