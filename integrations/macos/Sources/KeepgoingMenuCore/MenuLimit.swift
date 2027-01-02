@@ -21,3 +21,8 @@ public enum MenuLimit {
         return marked
     }
 }
+
+public enum MenuQuit {
+    public static let wait: TimeInterval = 5
+    public static let notRecorded = "KeepgoingMenu: the quit could not be recorded, so an agent's session may open the menu again (run: looptender menu agents off)"
+}

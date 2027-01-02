@@ -25,8 +25,10 @@ type menuOpenFake struct {
 	launched []string
 	forAgent []bool
 	loop     string
-	verified int
-	desktops int
+
+	otherFirst bool
+	verified   int
+	desktops   int
 }
 
 func newMenuOpenFake(t *testing.T, goos string, person, withApp bool) *menuOpenFake {
@@ -63,7 +65,10 @@ func newMenuOpenFake(t *testing.T, goos string, person, withApp bool) *menuOpenF
 				return errors.New("the launcher failed")
 			}
 			if f.beatPID != 0 {
-				f.beat(f.beatPID, f.now)
+				f.alive[f.beatPID] = true
+				if err := notifyWrite(f.dir, notifyMenuFile, notifyMenuBeat{Version: 1, At: f.now, Notifying: true, PID: f.beatPID, Limited: forAgent != f.otherFirst}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			return nil
 		},
@@ -464,7 +469,7 @@ func TestMenuOpenAndStatusCommands(t *testing.T) {
 	}
 
 	agent := newMenuOpenFake(t, "darwin", false, true)
-	if code, out := run(agent, "open"); code != exitOK || out != "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls.\n" {
+	if code, out := run(agent, "open"); code != exitOK || out != "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off.\n" {
 		t.Fatalf("open from an agent's session: %d %q", code, out)
 	}
 	if code, out := run(agent, "status"); code != exitOK || !strings.Contains(out, "by an agent's session: started.") {
@@ -519,8 +524,8 @@ func TestInitOffersTheMenuOnlyToAPersonAtATerminal(t *testing.T) {
 		{"no answer at all", true, true, initOptions{terminal: true}, false, "", true, 0, ""},
 		{"a run that cannot ask", true, true, initOptions{}, false, "yes\n", false, 0, menuOpenNotAskedLine + "\n"},
 		{"--no-menu", true, true, initOptions{terminal: true, noMenu: true}, false, "yes\n", false, 0, ""},
-		{"an agent's session is not asked and gets a limited menu", false, true, initOptions{terminal: true}, false, "no\n", false, 1, "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls.\n"},
-		{"an agent's session that cannot ask", false, true, initOptions{}, false, "", false, 1, "limited. It is in the menu bar. Quit it and open Looptender yourself for full controls.\n"},
+		{"an agent's session is not asked and gets a limited menu", false, true, initOptions{terminal: true}, false, "no\n", false, 1, "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off.\n"},
+		{"an agent's session that cannot ask", false, true, initOptions{}, false, "", false, 1, "limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off.\n"},
 		{"an agent's session with --no-menu", false, true, initOptions{noMenu: true}, false, "", false, 0, ""},
 		{"an agent's session while a menu runs", false, true, initOptions{}, true, "", false, 0, "Menu: already running.\n"},
 		{"an agent's session on an install without the app", false, false, initOptions{}, false, "", false, 0, "Menu: not opened (this install has no menu app). Open Studio with looptender panel.\n"},
@@ -539,6 +544,10 @@ func TestInitOffersTheMenuOnlyToAPersonAtATerminal(t *testing.T) {
 				f.dir = base
 			}
 			out := offer(f, tc.options, tc.answer)
+			if stated := strings.HasPrefix(out, menuAgentsInitLine+"\n"); stated != (tc.person && tc.withApp && !tc.options.noMenu) {
+				t.Fatalf("the line about agents: %q", out)
+			}
+			out = strings.TrimPrefix(out, menuAgentsInitLine+"\n")
 			if strings.Contains(out, menuOpenQuestion) != tc.asked || len(f.launched) != tc.launches || !strings.HasSuffix(out, tc.last) || (tc.last == "" && !tc.asked && out != "") {
 				t.Fatalf("%q, launched %d", out, len(f.launched))
 			}

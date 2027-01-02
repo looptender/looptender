@@ -87,10 +87,15 @@ public struct LocalClient {
         default: throw ClientFailure.unavailable
         }
         guard var arguments = MenuBuilder.arguments(command) else { throw ClientFailure.unavailable }
-        if let panelDirectory { arguments += ["--panel-directory", panelDirectory] }
         var takesRegistry = command != .stopPanel
+        var timeout: TimeInterval = 20
         switch command { case .notifySet, .notifyHeartbeat, .quitRecorded, .loginStart, .loginReport: takesRegistry = false; default: break }
-        let (_, code) = try run(arguments, timeout: 20, registry: takesRegistry)
+        if case .quitRecorded = command {
+            timeout = MenuQuit.wait
+        } else if let panelDirectory {
+            arguments += ["--panel-directory", panelDirectory]
+        }
+        let (_, code) = try run(arguments, timeout: timeout, registry: takesRegistry)
         guard code == 0 else { throw ClientFailure.unavailable }
     }
     public func review(_ action: LoopAction, key: String) throws -> ReviewReading {

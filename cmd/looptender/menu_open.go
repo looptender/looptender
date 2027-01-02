@@ -30,20 +30,21 @@ const (
 	menuOpenRefused = "refused"
 	menuOpenUnknown = "unknown"
 
-	menuOpenNoSystem  = "no_menu_on_this_system"
-	menuOpenNoApp     = "no_menu_app_in_install"
-	menuOpenAppFailed = "menu_app_not_verified"
-	menuOpenNoDesktop = "no_desktop_session"
-	menuOpenAgentsOff = "turned_off_for_agents"
-	menuOpenNoSetting = "agents_setting_not_readable"
-	menuOpenQuit      = "quit_from_menu"
-	menuOpenEarlier   = "earlier_start_unknown"
-	menuOpenLoopHeld  = "loop_not_running"
-	menuOpenTooSoon   = "too_soon"
-	menuOpenDayCap    = "daily_cap"
-	menuOpenBusy      = "another_request_running"
-	menuOpenNoRecord  = "record_not_usable"
-	menuOpenBadRecord = "record_damaged"
+	menuOpenNoSystem   = "no_menu_on_this_system"
+	menuOpenNoApp      = "no_menu_app_in_install"
+	menuOpenAppFailed  = "menu_app_not_verified"
+	menuOpenNoDesktop  = "no_desktop_session"
+	menuOpenAgentsOff  = "turned_off_for_agents"
+	menuOpenNoSetting  = "agents_setting_not_readable"
+	menuOpenQuit       = "quit_from_menu"
+	menuOpenEarlier    = "earlier_start_unknown"
+	menuOpenLoopHeld   = "loop_not_running"
+	menuOpenTooSoon    = "too_soon"
+	menuOpenDayCap     = "daily_cap"
+	menuOpenBusy       = "another_request_running"
+	menuOpenOtherFirst = "another_start_came_first"
+	menuOpenNoRecord   = "record_not_usable"
+	menuOpenBadRecord  = "record_damaged"
 
 	menuOpenWait = 10 * time.Second
 	menuOpenPoll = 250 * time.Millisecond
@@ -101,7 +102,7 @@ type menuOpenSystem struct {
 	sleep     func(time.Duration)
 }
 
-var menuOpenDir = func() string { return panelClientsDir("") }
+var menuOpenDir = menuOwnDir
 
 var menuOpenSys = menuOpenSystem{
 	verifyApp: menuOpenVerifyApp,
@@ -254,15 +255,15 @@ func menuOpenChainSSH(p peerProcess, pid, uid int) bool {
 	return false
 }
 
-func menuOpenAwaitStart(dir string, before int, since time.Time) bool {
+func menuOpenAwaitStart(dir string, before int, since time.Time) (notifyMenuBeat, bool) {
 	deadline := menuOpenSys.now().Add(menuOpenWait)
 	for {
 		beat := menuOpenBeat(dir)
 		if beat.PID > 0 && beat.PID != before && !beat.At.Before(since.Add(-time.Second)) && menuOpenSys.alive(beat.PID) {
-			return true
+			return beat, true
 		}
 		if !menuOpenSys.now().Before(deadline) {
-			return false
+			return notifyMenuBeat{}, false
 		}
 		menuOpenSys.sleep(menuOpenPoll)
 	}
@@ -345,13 +346,24 @@ func openMenu(ctx context.Context, dir string) menuOpenRecord {
 		return rec
 	}
 	earlier := menuOpenBeat(dir).PID
-	if menuOpenSys.launch(ctx, f.app, !f.person) == nil && menuOpenAwaitStart(dir, earlier, now) {
+	if menuOpenSys.launch(ctx, f.app, !f.person) != nil {
+		_ = notifyWrite(dir, menuOpenFile, rec)
+		return rec
+	}
+	beat, ok := menuOpenAwaitStart(dir, earlier, now)
+	switch {
+	case !ok:
+	case f.person && beat.Limited:
+		rec.Outcome, rec.Reason, rec.Limited = menuOpenRunning, menuOpenOtherFirst, true
+	case f.person:
 		rec.Outcome = menuOpenStarted
-		if f.person {
-			menuAgentsPersonMenu(dir, 0)
-		} else {
-			_ = menuAgentsStartConfirmed(dir)
-		}
+		menuAgentsPersonMenu(dir, 0)
+	case !beat.Limited:
+		rec.Outcome, rec.Reason, rec.Limited = menuOpenRunning, menuOpenOtherFirst, false
+		_ = menuAgentsStartConfirmed(dir)
+	default:
+		rec.Outcome = menuOpenStarted
+		_ = menuAgentsStartConfirmed(dir)
 	}
 	_ = notifyWrite(dir, menuOpenFile, rec)
 	return rec
@@ -362,10 +374,13 @@ func menuOpenLine(rec menuOpenRecord, dir string) string {
 	switch rec.Outcome {
 	case menuOpenStarted:
 		if agent {
-			return "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls."
+			return "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off."
 		}
 		return "Menu: opened. It is in the menu bar."
 	case menuOpenRunning:
+		if agent && rec.Reason == menuOpenOtherFirst {
+			return "Menu: already started by a person. Nothing was opened for your agent, and that menu is not limited."
+		}
 		if rec.Limited && !agent {
 			return "Menu: already running, limited: it was opened at an agent's request or from an agent's session. Quit it and run this again for full controls."
 		}
@@ -518,6 +533,9 @@ func initMenuOpen(e env, o initOptions) {
 	}
 	if app, _, _ := menuOpenInstalled(); app == "" {
 		return
+	}
+	if st := readMenuAgentsStatus(dir, menuOpenSys.now()); st.Problem == "" && !st.Off {
+		fmt.Fprintln(e.stdout, menuAgentsInitLine)
 	}
 	if menuOpenRunningPID(dir, menuOpenSys.now()) != 0 {
 		return

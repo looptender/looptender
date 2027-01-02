@@ -134,10 +134,10 @@ func TestMenuQuitFromItsOwnMenuHoldsAgentsUntilAPersonOpensIt(t *testing.T) {
 		code := run(context.Background(), args, &out, &out)
 		return code, out.String()
 	}
-	if code, out := run("menu", "quit-recorded", "--pid", "100", "--panel-directory", f.dir); code != exitOK || out != "" {
+	if code, out := run("menu", "quit-recorded", "--pid", "100"); code != exitOK || out != "" {
 		t.Fatalf("%d %q", code, out)
 	}
-	for _, args := range [][]string{{"menu", "quit-recorded"}, {"menu", "quit-recorded", "--pid", "0"}, {"menu", "quit-recorded", "--pid", "100", "extra"}} {
+	for _, args := range [][]string{{"menu", "quit-recorded"}, {"menu", "quit-recorded", "--pid", "0"}, {"menu", "quit-recorded", "--pid", "100", "extra"}, {"menu", "quit-recorded", "--pid", "100", "--panel-directory", f.dir}} {
 		if code, _ := run(args...); code != exitUsage {
 			t.Errorf("%v: %d", args, code)
 		}
@@ -205,7 +205,7 @@ func TestMenuAgentsSettingOnlyAPersonTurnsOn(t *testing.T) {
 	run := func(person bool, args ...string) (int, string) {
 		menuLoginByPerson = func() bool { return person }
 		var out bytes.Buffer
-		code := menuCommand(env{context.Background(), &out, &out}, append(args, "--panel-directory", f.dir))
+		code := menuCommand(env{context.Background(), &out, &out}, args)
 		return code, out.String()
 	}
 	if code, out := run(false, "agents", "status"); code != exitOK || out != menuAgentsOnLine+"\n" {
@@ -230,7 +230,7 @@ func TestMenuAgentsSettingOnlyAPersonTurnsOn(t *testing.T) {
 	if code, out := run(true, "agents", "on"); code != exitOK || out != menuAgentsOnLine+"\n" {
 		t.Fatalf("on by a person: %d %q", code, out)
 	}
-	for _, args := range [][]string{{"agents"}, {"agents", "maybe"}, {"agents", "on", "--json"}, {"agents", "on", "extra"}} {
+	for _, args := range [][]string{{"agents"}, {"agents", "maybe"}, {"agents", "on", "--json"}, {"agents", "on", "extra"}, {"agents", "off", "--panel-directory", f.dir}, {"agents", "status", "--panel-directory", f.dir}} {
 		if code, _ := run(true, args...); code != exitUsage {
 			t.Errorf("%v: %d", args, code)
 		}

@@ -25,8 +25,11 @@ const (
 	menuAgentsDay   = 24 * time.Hour
 	menuAgentsDaily = 6
 
-	menuAgentsUsage = "usage: looptender menu agents status|on|off [--panel-directory DIR]"
-	menuQuitUsage   = "usage: looptender menu quit-recorded --pid PID [--panel-directory DIR]"
+	menuAgentsUsage = "usage: looptender menu agents status [--json] | on | off"
+	menuQuitUsage   = "usage: looptender menu quit-recorded --pid PID"
+
+	menuAgentsOffCommand = "looptender menu agents off"
+	menuAgentsInitLine   = "Agents: an agent's session may open a limited menu on this Mac, which says so and carries none of your authority. To turn that off: " + menuAgentsOffCommand
 
 	menuAgentsOnLine  = "Agents may open the menu: yes. A menu an agent opens is limited and says so."
 	menuAgentsOffLine = "Agents may open the menu: no. Turn it on with looptender menu agents on."
@@ -90,7 +93,7 @@ func updateMenuAgents(dir string, overDamage bool, change func(*menuAgentsRecord
 func menuAgentsRecent(starts []time.Time, now time.Time) []time.Time {
 	var recent []time.Time
 	for _, at := range starts {
-		if age := now.Sub(at); age < menuAgentsDay && age > -time.Minute {
+		if now.Sub(at) < menuAgentsDay {
 			recent = append(recent, at)
 		}
 	}
@@ -223,19 +226,37 @@ func menuAgentsLine(st menuAgentsStatus, dir string) string {
 	return menuAgentsOnLine
 }
 
+type initMenuAgentsReport struct {
+	MayOpen bool   `json:"mayOpen"`
+	TurnOff string `json:"turnOff"`
+	Text    string `json:"text"`
+}
+
+func initMenuAgentsJSON() *initMenuAgentsReport {
+	if !menuLoginOffered() {
+		return nil
+	}
+	if app, _, _ := menuOpenInstalled(); app == "" {
+		return nil
+	}
+	dir := menuOpenDir()
+	st := readMenuAgentsStatus(dir, menuOpenSys.now())
+	r := &initMenuAgentsReport{MayOpen: st.Problem == "" && !st.Off, TurnOff: menuAgentsOffCommand, Text: menuAgentsLine(st, dir)}
+	if r.MayOpen {
+		r.Text = menuAgentsInitLine
+	}
+	return r
+}
+
 func menuAgentsCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("menu agents", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	panelDir := fs.String("panel-directory", "", "")
 	asJSON := fs.Bool("json", false, "")
 	if len(args) == 0 || fs.Parse(args[1:]) != nil || fs.NArg() != 0 || (*asJSON && args[0] != "status") {
 		e.errf("%s", menuAgentsUsage)
 		return exitUsage
 	}
 	dir := menuOpenDir()
-	if *panelDir != "" {
-		dir = panelClientsDir(*panelDir)
-	}
 	now := menuOpenSys.now()
 	switch args[0] {
 	case "status":
@@ -261,16 +282,12 @@ func menuAgentsCommand(e env, args []string) int {
 func menuQuitCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("menu quit-recorded", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	panelDir := fs.String("panel-directory", "", "")
 	pid := fs.Int("pid", 0, "")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *pid <= 0 {
 		e.errf("%s", menuQuitUsage)
 		return exitUsage
 	}
 	dir := menuOpenDir()
-	if *panelDir != "" {
-		dir = panelClientsDir(*panelDir)
-	}
 	if err := menuAgentsQuit(dir, *pid, menuOpenSys.now()); err != nil {
 		e.errf("menu quit-recorded: could not save")
 		return exitFailed

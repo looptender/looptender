@@ -17,7 +17,7 @@ func menuOpenRun(ctx context.Context, name string, args ...string) (string, erro
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.Getenv("HOME")}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + menuUserHome()}
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
