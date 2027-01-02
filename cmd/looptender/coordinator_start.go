@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,6 +28,23 @@ type coordinatorStart struct {
 	TurnedOn bool       `json:"turnedOn"`
 	Since    *time.Time `json:"since,omitempty"`
 	Text     string     `json:"text"`
+}
+
+func holdUnclearTerminalStart(slot *coordinatorLaunchSlot, stateDir string) error {
+	_, err := control.Update(stateDir, func(f *control.File) { f.AwaitingUser, f.Note, f.AwaitingOrigin = true, terminalStartHold, nil })
+	detail := terminalLaunchNotConfirmed
+	if err != nil {
+		detail = terminalLaunchNotHeld
+	}
+	_ = slot.end(coordinatorLaunchUncertain, detail)
+	return err
+}
+
+func unclearTerminalStartText(name, cfgPath string, holdErr error) string {
+	if holdErr != nil {
+		return fmt.Sprintf("the start of loop %s ended without a clear result, and looptender could not hold the loop, so its agent may be running. The start is never retried. Look at it now with: looptender status -c %s  To stop it, run: looptender stop -c %s", name, shellQuote(cfgPath), shellQuote(cfgPath))
+	}
+	return fmt.Sprintf("the start of loop %s ended without a clear result. The loop is held for you and the start is never retried. To see its state, run: looptender status -c %s", name, shellQuote(cfgPath))
 }
 
 func holdCoordinatorStart(stateDir string) error {

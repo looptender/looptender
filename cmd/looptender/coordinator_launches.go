@@ -257,6 +257,10 @@ func (s *coordinatorLaunchSlot) end(outcome, detail string) error {
 	return err
 }
 
+func (s *coordinatorLaunchSlot) pending() bool {
+	return s != nil && s.begun && !s.released
+}
+
 func (s *coordinatorLaunchSlot) Release() {
 	if s == nil || s.released {
 		return

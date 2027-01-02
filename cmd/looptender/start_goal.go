@@ -250,15 +250,17 @@ func startGoalLoop(e env, o startGoalOptions, name, project string, cfg *config.
 	if o.foreground {
 		plain.ctx = withStartAcknowledged(plain.ctx, func() { _ = slot.end(coordinatorLaunchDone, "") })
 		code := startResolved(plainChecks(plain), cfgPath, false, false, nil)
-		_ = slot.end(coordinatorLaunchUncertain, terminalLaunchNotConfirmed)
+		if slot.pending() {
+			e.errf("start --goal: %s. To go on after checking it, run the same command again, then looptender resume -c %s", unclearTerminalStartText(name, cfgPath, holdUnclearTerminalStart(slot, cfg.Loop.StateDir)), shellQuote(cfgPath))
+		}
 		return code
 	}
 	code := startResolved(plain, cfgPath, true, false, nil)
-	if code != exitOK {
-		_ = slot.end(coordinatorLaunchUncertain, terminalLaunchNotConfirmed)
-	} else {
-		_ = slot.end(coordinatorLaunchDone, "")
+	if code != exitOK && slot.pending() {
+		e.errf("start --goal: %s. To go on after checking it, run the same command again, then looptender resume -c %s", unclearTerminalStartText(name, cfgPath, holdUnclearTerminalStart(slot, cfg.Loop.StateDir)), shellQuote(cfgPath))
+		return code
 	}
+	_ = slot.end(coordinatorLaunchDone, "")
 	if code != exitOK {
 		e.errf("start --goal: the loop is set up but was not started. After fixing what is reported above, run the same command again")
 		return code

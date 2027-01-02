@@ -188,6 +188,16 @@ func TestStartGoalCountsAStartWithoutAClearResult(t *testing.T) {
 	if len(entries) != 1 || entries[0].Outcome != coordinatorLaunchUncertain {
 		t.Fatalf("launch record: %+v", entries)
 	}
+	if !strings.Contains(errOut, "ended without a clear result. The loop is held for you and the start is never retried") {
+		t.Errorf("the person is not told of the hold\n%s", errOut)
+	}
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctl, err := control.Load(cfg.Loop.StateDir); err != nil || !ctl.AwaitingUser || ctl.Note != terminalStartHold {
+		t.Fatalf("the loop is not held: %+v %v", ctl, err)
+	}
 	if n, err := coordinatorLaunchesToday(dir, time.Now()); err != nil || n != 1 {
 		t.Fatalf("launches counted today: %d %v", n, err)
 	}

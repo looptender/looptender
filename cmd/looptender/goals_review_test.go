@@ -350,3 +350,52 @@ func TestGoalReviewTakesOverAReviewLeftOpen(t *testing.T) {
 		t.Fatalf("the offer: %+v", got)
 	}
 }
+
+func changedGoalsReviewPreview(t *testing.T, change func(string) string) {
+	t.Helper()
+	old := goalsReviewPreview
+	t.Cleanup(func() { goalsReviewPreview = old })
+	goalsReviewPreview = func(e env, plan initOptions, cfg *config.Config, rawPrompt string, spec control.GoalSpec, goalText string) (string, error) {
+		m, err := old(e, plan, cfg, rawPrompt, spec, goalText)
+		return change(m), err
+	}
+}
+
+func TestGoalReviewRefusesAFirstMessageItCannotShowAsSent(t *testing.T) {
+	for name, c := range map[string]struct {
+		added string
+		count string
+	}{
+		"a terminal control sequence":    {"\x1b[2Jfictional memory line\n", "hold 1 characters"},
+		"a character that draws nothing": {"fictional\u200bmemory line\n", "hold 1 characters"},
+		"a line end of another kind":     {"fictional memory line\r\n", "hold 0 characters"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newGoalsReviewFixture(t, fictionalOfferedGoal)
+			changedGoalsReviewPreview(t, func(m string) string { return c.added + m })
+			code, out, errOut := f.review("yes")
+			if code == exitOK || !strings.Contains(out, "Not shown: the first message would "+c.count) || strings.Contains(out, "Review: start loop") || strings.Contains(out, "\x1b") {
+				t.Fatalf("%d\n%q\n%s", code, out, errOut)
+			}
+			f.nothingWritten(t)
+			if got := f.entries(t); len(got) != 1 || got[0].State != goalinbox.Offered || got[0].Reviews != 0 {
+				t.Fatalf("the goal does not simply wait: %+v", got)
+			}
+		})
+	}
+}
+
+func TestGoalReviewSaysFirstLinesOnlyWhenThatIsWhatItPrints(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 40; i++ {
+		b.WriteString("Step of the fictional-offered plan, written out at some length so the goal is long.\n")
+	}
+	b.WriteString("The fictional-last line.\nbuild it\n")
+	f := newGoalsReviewFixture(t, b.String())
+	changedGoalsReviewPreview(t, func(m string) string { return m + "A fictional closing line.\n" })
+	_, out, _ := f.review("no")
+	if !strings.Contains(out, "It is shown whole in the first message below") || strings.Contains(out, "first 12 lines") || strings.Contains(out, "more lines of the goal follow") ||
+		!strings.Contains(out, "First message, exactly as the agent receives it\n") || !strings.Contains(out, "The fictional-last line.\nA fictional closing line.\n----- end -----") || strings.Contains(out, "or goal to read") {
+		t.Fatalf("%s", out)
+	}
+}
