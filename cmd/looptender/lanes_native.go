@@ -73,7 +73,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	fs, path := lanesNativeFlags(name)
 	maxActive := fs.Int("max-active", 0, "lanes that may run at once (1-50)")
 	maxPerDay := fs.Int("max-per-day", 0, "lanes that may be spawned in any 24 hours (1-500)")
-	provider := fs.String("provider", "", "lane provider other than the coordinator's own: claude-code or codex")
+	provider := fs.String("provider", "", "lane provider other than the coordinator's own: claude-code, codex or antigravity")
 	yes := fs.Bool("yes", false, "skip the y/N question, for a script the person runs")
 	var laneGit *bool
 	var laneNetwork *string
@@ -127,11 +127,11 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 		return exitUsage
 	}
 	if laneProvider == "" {
-		e.errf("lanes enable: the primary route names no provider; name the lane provider with --provider claude-code or --provider codex")
+		e.errf("lanes enable: the primary route names no provider; name the lane provider with --provider claude-code, codex or antigravity")
 		return exitUsage
 	}
 	if !nativelane.SupportedProvider(laneProvider) {
-		e.errf("lanes enable: lanes on %q are not supported yet; this build runs Claude Code and Codex lanes only", laneProvider)
+		e.errf("lanes enable: lanes on %q are not supported yet", laneProvider)
 		return exitUsage
 	}
 	git := nativelane.GitOptions{On: *laneGit}
@@ -262,6 +262,9 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		}
 		model := ""
 		switch {
+		case r.agent.Antigravity != nil:
+			a := r.agent.Antigravity
+			model = fmt.Sprintf(", %s %s, sandbox %t, %s", a.Model, a.Effort, a.Sandbox, a.ModeDescription())
 		case r.agent.Codex != nil && r.agent.Codex.Model != "":
 			model = ", " + r.agent.Codex.Model
 		case r.agent.Claude != nil && r.agent.Claude.Model != "":
@@ -278,6 +281,11 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	}
 	if git.On {
 		lanesWriteGitReview(w, cfg, git)
+	} else if provider == "antigravity" {
+		fmt.Fprintln(w, "  Permissions     only routes with antigravity.mode: accept-edits. A permission request or question waits for a person.")
+		fmt.Fprintln(w, "  A lane uses     its worktree and only its handoff folder as --add-dir. The route's other added folders stay out.")
+		fmt.Fprintln(w, "  Network         your agy settings apply. Looptender adds no network restriction.")
+		lanesWriteLocalServices(w, "                  ")
 	} else if provider == "codex" {
 		fmt.Fprintf(w, "  Sandbox         %s, network as each route's Codex configuration sets it\n", nativelane.CodexLaneSandbox)
 		fmt.Fprintln(w, "  Network         where a route's configuration turns it on, lanes can reach any network address")
@@ -309,6 +317,13 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	}
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
 	fmt.Fprintln(w, "  Never           sandbox bypass, approval flags")
+	if provider == "antigravity" {
+		fmt.Fprintln(w, "  Usage limits    shared with the coordinator and other Antigravity sessions on this device's login. A limited lane holds and never moves.")
+		if !nativelane.AntigravityLanesVerified {
+			fmt.Fprintln(w, "  Start blocked  ", nativelane.ErrAntigravityTrial)
+		}
+		return
+	}
 	fmt.Fprintln(w, "  Usage limits   ", nativeLimitReview(cfg))
 	if cfg.FallbackSet != nil {
 		for _, c := range cfg.FallbackSet.Candidates {
@@ -333,6 +348,8 @@ func lanesWriteObservedReview(w io.Writer, cfg *config.Config, provider string) 
 	}
 	fmt.Fprintf(w, "  Own session     the session whose %s equals the ID in sessionpipe.session;\n", claudeCodeSessionVar)
 	fmt.Fprintln(w, "                  a cooperative check, not proof. Any other Claude Code session is refused")
+	fmt.Fprintf(w, "  At its limit    status shows a lanes spawn command; keep its brief in %s\n", carryOnBriefPath(cfg))
+	fmt.Fprintln(w, "                  you or the session write it; Looptender checks only that it is there and when it changed")
 	fmt.Fprintln(w, "  Finished lanes  read with lanes wait, lanes list and lanes show; nothing is sent to the")
 	fmt.Fprintln(w, "                  observed session, and no lane is started through Sessionpipe")
 }
@@ -494,6 +511,7 @@ func lanesSpawnCommand(e env, args []string) int {
 }
 
 type laneView struct {
+	Blocker string `json:"blocker,omitempty"`
 	nativelane.Lane
 	Announced bool   `json:"announced"`
 	Studio    string `json:"studio"`
@@ -538,7 +556,11 @@ func lanesListCommand(e env, args []string, show bool) int {
 		if show && l.ID != fs.Arg(0) {
 			continue
 		}
-		views = append(views, laneView{Lane: l, Announced: l.AnnouncedAt != nil, Studio: lanesStudioPlace(coordinator, l.ID)})
+		blocker := ""
+		if l.PersonBlocked(cfg.Loop.StateDir) {
+			blocker = "person"
+		}
+		views = append(views, laneView{Blocker: blocker, Lane: l, Announced: l.AnnouncedAt != nil, Studio: lanesStudioPlace(coordinator, l.ID)})
 	}
 	if scanErr != nil && (!show || len(views) == 0) {
 		e.errf("lanes %s: request scan unavailable: %v", name, scanErr)
@@ -605,6 +627,9 @@ func lanesListCommand(e env, args []string, show bool) int {
 		state := v.State
 		if v.Outcome != "" {
 			state += " (" + v.Outcome + ")"
+		}
+		if v.Blocker != "" {
+			state += " (blocker: " + v.Blocker + ")"
 		}
 		if v.ErrorClass != "" {
 			state += " (" + v.ErrorClass + ")"

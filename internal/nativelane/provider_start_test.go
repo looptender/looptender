@@ -77,7 +77,7 @@ func TestProviderLaneStartAndSecondLimit(t *testing.T) {
 			t.Fatal(err, s)
 		}
 		done := s.Unannounced[0]
-		if done.Limit == nil || !done.Limit.Final || done.SessionID == l.SessionID || done.Adapter != plan.Agent.Adapter || !strings.Contains(NoticeLine(done, "example.yaml"), "held at another usage limit") || !RecordStatus(dir, l.ID).Written {
+		if done.Limit == nil || !done.Limit.Final || done.SessionID == l.SessionID || done.Adapter != plan.Agent.Adapter || !strings.Contains(NoticeLine(done, "example.yaml", dir), "held at another usage limit") || !RecordStatus(dir, l.ID).Written {
 			t.Fatal("wrong final result", done, RecordStatus(dir, l.ID))
 		}
 		if charged, _ := MoveProvider(t.Context(), dir, l, plan, clock, check, start, nil); charged || starts != 1 {

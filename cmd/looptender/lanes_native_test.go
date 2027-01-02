@@ -239,3 +239,51 @@ func TestLanesShowSaysWhyAHandoffWasNotAccepted(t *testing.T) {
 		t.Fatalf("neither: %d %s", code, out)
 	}
 }
+
+func TestAntigravityLaneEnableReviewAndSpawnGate(t *testing.T) {
+	f := newFixture(t)
+	cfg := filepath.Join(f.dir, "example.yaml")
+	brief := filepath.Join(f.dir, "brief.md")
+	write(t, brief, "Update the example.\n", 0600)
+	oldPerson, oldAdmission := lanesEnableByPerson, lanesAdmitted
+	t.Cleanup(func() { lanesEnableByPerson, lanesAdmitted = oldPerson, oldAdmission })
+	lanesAdmitted = func() (bool, string) { return true, "admitted" }
+	person := false
+	lanesEnableByPerson = func() bool { return person }
+	call := func(want int, args ...string) string {
+		t.Helper()
+		var out, errs bytes.Buffer
+		if code := run(context.Background(), args, &out, &errs); code != want {
+			t.Fatalf("%d: %s %s", code, out.String(), errs.String())
+		}
+		return out.String() + errs.String()
+	}
+	enable := []string{"lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "1", "--yes"}
+	for _, mode := range []string{"", "default", "plan", "accept-edits"} {
+		setting := ""
+		if mode != "" {
+			setting = ", mode: " + mode
+		}
+		write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-loop\n  state_dir: state\n  prompt: Continue the example.\n  adapter: antigravity\n  antigravity: {workdir: %s, cli: example-agy, model: gemini-4-neon, effort: medium%s}\n", f.dir, setting), 0600)
+		person = false
+		if out := call(exitFailed, enable...); !strings.Contains(out, "person's action") {
+			t.Fatal(out)
+		}
+		person = true
+		if mode != "accept-edits" {
+			if out := call(exitFailed, enable...); !strings.Contains(out, "no route") || !strings.Contains(out, "antigravity.mode: accept-edits") {
+				t.Fatal(out)
+			}
+			continue
+		}
+		out := call(exitOK, enable...)
+		for _, want := range []string{"antigravity, the coordinator's own", "gemini-4-neon medium", "file edits only", "commands still ask", "handoff folder as --add-dir", "shared with the coordinator", "never moves", "live turn"} {
+			if !strings.Contains(out, want) {
+				t.Fatal(want, out)
+			}
+		}
+	}
+	if out := call(exitFailed, "lanes", "spawn", "-c", cfg, "--id", "docs", "--route", "primary", "--repo", f.dir, "--base", "HEAD", "--branch", "example/docs", "--prompt-file", brief); !strings.Contains(out, "live turn") {
+		t.Fatal(out)
+	}
+}

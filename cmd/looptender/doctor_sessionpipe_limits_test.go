@@ -65,7 +65,7 @@ func TestDoctorSessionpipeLimitsSink(t *testing.T) {
 		})
 	}
 	c := doctorSessionpipeChecks(t, s, false, &fakeSessionpipe{version: "0.22.1", status: sessionpipeTwoSinks(events, limits, 1, "null", "null")})
-	if got := c["agent.primary.observed"]; !strings.Contains(got.Message, "decodes from it only the usage windows and the error class of a turn") {
+	if got := c["agent.primary.observed"]; !strings.Contains(got.Message, "event metadata and the turn end reason") || !strings.Contains(got.Message, "usage windows and the error class of a turn") {
 		t.Errorf("the observed notice does not say what is read from the tier-1 file: %+v", got)
 	}
 	tierOneEvents := strings.Replace(sessionpipeTwoSinks(events, limits, 1, "null", "null"), `"tier":0`, `"tier":1`, 1)
@@ -127,7 +127,7 @@ func TestDoctorRefusesALimitsFileOthersCanRead(t *testing.T) {
 		}
 		var r doctorReport
 		doctorSessionpipeLimits(&r, "p", inside)
-		if r.Checks[0].Status != want || want == "ok" && !strings.Contains(r.Checks[0].Message, "its folder is open to its owner only") {
+		if r.Checks[0].Status != want || want == "ok" && !strings.Contains(r.Checks[0].Message, "folder mode excludes other accounts. Check access lists") {
 			t.Errorf("mode %o in an owner-only folder: %+v, want %s", mode, r.Checks[0], want)
 		}
 	}
@@ -230,6 +230,19 @@ func TestDoctorSessionCheckSaysTheSessionIsAtALimitAndWritesNothing(t *testing.T
 					t.Errorf("doctor changed the folder from\n%s\nto\n%s", before, after)
 				}
 			})
+		}
+	}
+}
+
+func TestDoctorDisclosesResetWakeOnlyWithBothOptions(t *testing.T) {
+	for _, limits := range []string{"", "limits.jsonl"} {
+		for _, send := range []string{"", config.SessionpipeSendWakeOnly} {
+			s := &config.Sessionpipe{Session: "claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e", EventsFile: "events.jsonl", LimitsFile: limits, Send: send}
+			checks := doctorSessionpipeChecks(t, s, true, &fakeSessionpipe{})
+			got := checks["agent.primary.observed"].Message
+			if strings.Contains(got, "one wake after a known usage limit resets") != (limits != "" && send != "") {
+				t.Errorf("limits %q send %q: %s", limits, send, got)
+			}
 		}
 	}
 }

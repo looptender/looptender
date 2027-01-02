@@ -165,4 +165,21 @@ final class QuotaTests: XCTestCase {
         }
         XCTAssertThrowsError(try Contract.panelList(payload(q), exit: 0))
     }
+
+    func testGrokBuildShowsOnlyAReportedFigure() throws {
+        let reported = #"{"state":"reported","text":"Provider freshness unknown.","source":"grok:usage","retrievedAt":"2030-03-04T12:00:00Z","freshness":"provider_unknown","rows":[{"name":"Grok Build · 7-day","text":"85% used · 15% remaining","usedPercent":85,"remainingPercent":15,"resetsAt":"2030-03-06T12:00:00Z"}]}"#
+        let none = #"{"state":"unavailable","text":"Quota reading unavailable.","freshness":"unavailable","rows":[]}"#
+        func grok(_ q: String, provider: String = "cursor") -> Data {
+            Data(("{" + base + ",\"accountQuotas\":{\"state\":\"available\",\"complete\":true,\"omitted\":0,\"accounts\":[],\"grokAccounts\":[{\"label\":\"Example Builder\",\"provider\":\"" + provider + "\",\"summary\":" + q + "}]}}").utf8)
+        }
+        let list = try Contract.panelList(grok(reported), exit: 0)
+        XCTAssertTrue(try XCTUnwrap(MenuBuilder.quotaRows(list.accountQuotas, now: quotaNow).first).detail.contains("15% left"))
+        XCTAssertEqual(MenuBuilder.accountsThatMatter(list.accountQuotas!, now: quotaNow).map(\.title), ["Example Builder"])
+        let missing = try XCTUnwrap(MenuBuilder.quotaRows(try Contract.panelList(grok(none), exit: 0).accountQuotas, now: quotaNow).first)
+        XCTAssertEqual(missing.detail, "Not reported")
+        XCTAssertFalse(missing.accessibilityLabel.contains("%"))
+        for bad in [grok(reported, provider: "codex"), grok(reported.replacingOccurrences(of: "grok:usage", with: "agy:/usage")), grok(reported.replacingOccurrences(of: "provider_unknown", with: "fresh"))] {
+            XCTAssertThrowsError(try Contract.panelList(bad, exit: 0))
+        }
+    }
 }

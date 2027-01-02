@@ -21,6 +21,26 @@ This page describes `main`, which runs headless Claude Code and Codex lanes. By 
 coordinator's provider: a loop whose primary route is Codex gets Codex lanes,
 and a Claude Code loop keeps Claude Code lanes.
 
+## Antigravity lane review
+
+A person can review and enable Antigravity lanes with the same caps below. The
+primary route selects the provider by default. For an Antigravity fallback,
+choose `--provider antigravity`. Only routes where a person explicitly set
+[`antigravity.mode: accept-edits`](antigravity.md#permission-mode) qualify.
+**Starts remain blocked** until one approved live turn proves that the lane
+can edit a file and write its handoff. Enabling lanes does not run that trial.
+
+The [stand-in tests](design/antigravity-lanes.md) cover these rules.
+
+- The lane uses its worktree and adds only its handoff folder with
+  `--add-dir`. It keeps the route's sandbox setting. File edits are allowed.
+  Commands still ask unless your own rules allow them.
+- A permission request or form question cancels the turn. The lane waits for
+  a person and is announced once. Looptender never supplies an answer.
+- Antigravity sessions on the device share one login and allowance. A spent
+  model family window defers the start with exit 75. A limit during a turn
+  holds the lane on its route. A refusal stays a refusal.
+
 ## Enable, with caps
 
 Spawning is off until a person enables it for the loop, from an ordinary
@@ -385,8 +405,8 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   settings. Before you enable lanes, list those in the repository's own
   settings with `git config --local --get-regexp '^filter[.]'` and remove any
   you do not need.
-- Grok Build, Antigravity and other ACP routes are refused as not supported
-  yet.
+- Antigravity starts await the [live trial](#antigravity-lane-review).
+  Grok Build and other ACP routes remain unsupported.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
   100 characters, in parts that start with a letter or digit. It is
   published in the lane's [record](#records), so name branches
@@ -770,8 +790,8 @@ set this way.
 
 From v0.7.0. Decided in the
 [Sessionpipe parity design](design/sessionpipe-parity.md#decided-2026-12-30)
-(answers 4, 5 and 6). Tested with stand-in agents only: no real observed
-session has started a lane.
+(answers 4, 5 and 6). A Claude Code chat in VS Code started two lanes on
+2027-01-01. The carry-on step at a usage limit has only fixture coverage.
 
 A loop that observes a session through [Sessionpipe](sessionpipe.md) has no
 route a lane can run on: its only route is the observed session. Such a loop
@@ -876,6 +896,35 @@ loop:
 - **Not yet.** Lanes for an observed Codex or other session, the
   finished-lane wake for a `wake_only` loop, and `doctor` checks of a lane
   route's program. Studio's New lane was not tried with lane routes.
+
+<a id="carry-on-at-a-limit"></a>
+
+### Carry on while the observed session is at its limit
+
+From v0.7.0. When the last check read the observed session at a usage limit
+(this needs [`limits_file`](sessionpipe.md#limits-from-a-tier-1-file-opt-in)),
+`status` and `doctor` can give you a ready `lanes spawn` command. Local Studio
+also lets you copy it when identifiers are visible. Run it in your own
+terminal. Starting the lane sends nothing to the observed session, which
+stays the loop's session.
+
+1. **Beforehand:** name a lane route on an account or provider with its own
+   limit, and enable lanes. Looptender does not know which account the observed
+   session uses, so it cannot check that for you. Ask the session to keep a
+   brief in `<loop name>-carry-on.md` beside the loop's configuration, for
+   example: "Keep a short brief of this task, what is done and what comes next
+   in that file, for someone who takes over." `lanes enable` prints the path.
+2. **At the limit:** commit what the lane needs, since it starts from the last
+   commit. Check the brief, and run the command.
+3. **Afterwards:** the lane leaves a branch, a handoff document and a report.
+   Once the limit has reset, ask your session to read
+   `looptender lanes show`, then review and merge the branch as for any lane.
+
+The step is not shown while a lane is running, requested or `unknown`, while
+the loop is paused, held, stopped or completed, or once the reset time has
+passed. If you type in the session meanwhile, nothing stops: the lane has its
+own worktree, but the two may do the same work twice. The reasons are in the
+[design](design/observed-session-carry-on.md).
 
 ## Watch and finish
 

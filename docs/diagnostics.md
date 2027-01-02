@@ -179,7 +179,7 @@ Limits: the rules are compared as text and Claude Code is not asked. A rule coun
 
 ## Grok Build diagnostics
 
-For a Grok Build loop, doctor resolves the configured `agent` executable and may read `--version`; `--offline` skips that call. It recognizes the date/hash version shape without treating it as a verified compatibility range. Account identity, login health and quota state remain unavailable. The `agent.<target>.capabilities` check also describes the missing IDE attachment, interactive permission bridge and quota/reset/fallback support. Doctor never runs Grok Build login, model-list or prompt commands. These source-only checks do not establish real-provider readiness; see [Grok Build evidence](cursor.md).
+For a Grok Build loop, doctor resolves the configured `agent` executable and may read `--version`; `--offline` skips that call. It recognizes the date/hash version shape and, on the ACP transport, the version `grok` prints, without treating it as a verified compatibility range. Account identity, login health and quota state remain unavailable. The `agent.<target>.capabilities` check also describes the missing IDE attachment, interactive permission bridge and quota/reset/fallback support. Doctor never runs Grok Build login, model-list or prompt commands. These source-only checks do not establish real-provider readiness; see [Grok Build evidence](cursor.md).
 
 ## BB automation diagnostics
 
@@ -750,6 +750,8 @@ for missing-stop cases, refused startup/config-load limits and write failures.
 
 One decision cause is new without a schema change: `limit_reset_unknown`, a [limit with no reset time](operations.md#a-limit-with-no-reset-time) held for a person after its one re-prompt. A build from before it reads it as `unavailable`.
 
+Another is new in the same way: `limit_reset_wake`, the [one wake after a usage limit](sessionpipe.md#one-wake-after-a-limit-resets) of a session observed through Sessionpipe. A build from before it reads it as `unavailable`.
+
 ### Structured error evidence in `error-evidence.json`, `runs.jsonl` and `status`
 
 When a check observes a target in `error`, the supervisor writes the sanitized `evidence.Detail` (`source`, `category`, `code`, `httpStatus`, `exitCode`) into a private `error-evidence.json` sidecar in the loop's state directory (`<loop state dir>/error-evidence.json`, written atomically at mode `0600`, bound to that check's `checkAt` timestamp, 4096-byte read cap) and records `errorEvidence` on the `tick` event in `runs.jsonl` and `tick --json`. Non-error checks remove `error-evidence.json` and omit `errorEvidence` from `runs.jsonl`. The sidecar does not change `state.json` or the build-adoption state format, and earlier builds ignore it. `looptender status` prints an `error evidence:` line and exposes `errorEvidence` in `--json` only when `lastCheck` observed `error` and the sidecar's `checkAt` matches `lastCheck.at`; stale or mismatched sidecars are ignored, and loaded records are re-sanitized through `evidence.Clean`. Only strictly allowlisted structured tokens (such as `model_not_found`, `unsupported_model`, `invalid_request_error`, and, from v0.6.0, `error_max_budget_usd` and `budget_exhausted` for [a turn stopped by its spending cap](operations.md#a-turn-stopped-by-its-spending-cap)) and numeric HTTP (`100`–`599`) or non-negative exit codes are kept; unrecognized or secret values normalize to `unavailable`. An older build reads a token it does not know the same way, and writes `unavailable` when it next saves the incident journal. Non-failover provider error codes remain `unknown` in the decision engine and never trigger failover by themselves.
@@ -758,7 +760,7 @@ When a check observes a target in `error`, the supervisor writes the sanitized `
 
 The nine private sidecars added alongside `state.json` and the accounts directory are private records written atomically at mode `0600` (with symlink rejection on load). None of them persists transcript text, prompt text, filesystem paths, or secrets, and none is part of an online Studio push. Figures from two of them leave the file:
 
-- **`activity-rollup.json`.** In local Studio sessions, [Device activity](studio-api.md#device-activity) and [Loop diagnostics](studio-api.md#loop-diagnostics) read its counts when a person asks. Remote Studio, snapshots and cloud reports omit both.
+- **`activity-rollup.json`.** In local Studio sessions, [Device activity](studio-api.md#device-activity) reads its counts while Overview is open, and [Loop diagnostics](studio-api.md#loop-diagnostics) when a person asks. Remote Studio, snapshots and cloud reports omit both.
 - **`usage-ledger.json`.** A `complete` report adds its token totals and runner-reported cost for the `standard`, `text` and `telegram` formats, so they reach that webhook or Telegram ([completion reports](operations.md#per-loop-usage-ledger)). Other formats leave them out.
 
 

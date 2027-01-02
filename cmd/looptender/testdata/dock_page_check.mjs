@@ -71,7 +71,7 @@ variants.push(["fresh: older, paused", (l) => { l.state = "paused"; l.phrase = "
 variants.push(["fresh: different, no command", (l) => { l.buildFreshness = { state: "different", text: "Different build from the installed one", detail: "Runs v0.1.0; installed v0.2.0.", action: "Stop its process, then start supervision again." }; }]);
 variants.push(["fresh: none", (l) => { delete l.buildFreshness; }]);
 variants.push(["observed never woken", (l) => { l.observed = true; l.observedWakes = false; l.observedNote = "Observed, never woken: looptender reads this session's tier-0 sessionpipe events and never sends to, wakes, re-prompts or stops it."; l.can = ["pause"]; }]);
-variants.push(["observed wake_only with held wake", (l) => { l.observed = true; l.observedWakes = true; l.observedNote = "Observed, woken only when idle: looptender wakes it through sessionpipe ask when idle."; l.can = ["pause", "resume"]; l.sessionpipeWake = { since: "2030-01-01T00:00:00Z", forSeconds: 0, held: true, outcome: "refused", code: "folder", until: "2030-01-01T01:00:00Z", text: "last wake refused: folder, next attempt after 2030-01-01T01:00:00Z or the session's next turn; nothing is sent until then" }; }]);
+variants.push(["observed wake_only with held wake", (l) => { l.observed = true; l.observedWakes = true; l.observedNote = "Observed, wakes enabled: looptender wakes it through sessionpipe ask when idle."; l.can = ["pause", "resume"]; l.sessionpipeWake = { since: "2030-01-01T00:00:00Z", forSeconds: 0, held: true, outcome: "refused", code: "folder", until: "2030-01-01T01:00:00Z", text: "last wake refused: folder, next attempt after 2030-01-01T01:00:00Z or the session's next turn; nothing is sent until then" }; }]);
 variants.push(["long detail", (l) => { l.detail = long; }]);
 variants.push(["cortex linked", (l) => { l.cortex = { slug: "example-app", state: "linked", linkedCount: 3, targetCount: 3, changedAt: "2030-01-01T00:00:00Z" }; }]);
 variants.push(["cortex drifted", (l) => { l.cortex = { slug: "example-app", state: "drifted", linkedCount: 1, driftedCount: 1, targetCount: 2, changedAt: "2030-01-01T00:00:00Z" }; }]);
@@ -273,11 +273,11 @@ const expectations = [
      } }], { ...fixture.server, changes: "on", form: "form-value" }],
   ["an observed wake_only loop renders its wake_only label and outstanding wake line", (d) => target(d, (l) => {
     l.observed = true; l.observedWakes = true;
-    l.observedNote = "Observed, woken only when idle: looptender wakes it through sessionpipe ask when it is between turns.";
+    l.observedNote = "Observed, wakes enabled: looptender wakes it through sessionpipe ask when it is between turns.";
     l.sessionpipeWake = { since: "2030-01-01T00:00:00Z", forSeconds: 0, held: true, outcome: "refused", code: "folder", until: "2030-01-01T01:00:00Z", text: "last wake refused: folder, next attempt after 2030-01-01T01:00:00Z or the session's next turn; nothing is sent until then" };
   }),
-    [{ hash: "#/", fn: (w) => (/Observed, woken only when idle/.test(text(w, "#pane .work-tree .work-observed")) && /Wake: last wake refused: folder/.test(text(w, "#pane .work-tree .sessionpipe-wake")) ? null : "the Overview row lacks the wake_only label or wake line") },
-     { hash: "loop", fn: (w, h) => h.endsWith(fixture.dock.loops[0].key) ? (/Observed, woken only when idle/.test(text(w, "#pane .pane-head .work-observed")) && /Wake: last wake refused: folder/.test(text(w, "#pane .sessionpipe-wake")) ? null : "loop page lacks wake_only label or wake line") : null }]],
+    [{ hash: "#/", fn: (w) => (/Observed, wakes enabled/.test(text(w, "#pane .work-tree .work-observed")) && /Wake: last wake refused: folder/.test(text(w, "#pane .work-tree .sessionpipe-wake")) ? null : "the Overview row lacks the wake_only label or wake line") },
+     { hash: "loop", fn: (w, h) => h.endsWith(fixture.dock.loops[0].key) ? (/Observed, wakes enabled/.test(text(w, "#pane .pane-head .work-observed")) && /Wake: last wake refused: folder/.test(text(w, "#pane .sessionpipe-wake")) ? null : "loop page lacks wake_only label or wake line") : null }]],
   ["3-day inactive and archived loops fold into a collapsible group with archive and unarchive controls", (d) => {
     const old = d.loops[0];
     old.inactive = true;

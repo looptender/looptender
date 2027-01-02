@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -60,10 +61,27 @@ func DerivedRouteBilling(rt Route) string {
 }
 
 func openAccountSettings(dir string) (*os.File, os.FileInfo, error) {
+	return openClaudeSettings(dir, "settings.json")
+}
+
+func ReadClaudeSettingsFile(dir, name string) ([]byte, error) {
+	f, _, err := openClaudeSettings(dir, name)
+	if err != nil || f == nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, billing.MaxSettingsBytes+1))
+	if err == nil && len(raw) > billing.MaxSettingsBytes {
+		err = billing.ErrSettings
+	}
+	return raw, err
+}
+
+func openClaudeSettings(dir, name string) (*os.File, os.FileInfo, error) {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return nil, nil, errors.New("account directory unavailable")
 	}
-	path := filepath.Join(dir, "settings.json")
+	path := filepath.Join(dir, name)
 	info, err := filesnapshot.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil

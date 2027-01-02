@@ -1,0 +1,1 @@
+- `looptender doctor` now reads the version that `grok` prints for a Grok Build loop on the ACP transport. It used to say the format was not recognized.

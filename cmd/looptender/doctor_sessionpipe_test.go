@@ -143,18 +143,18 @@ func TestDoctorSessionpipeFilePrivacy(t *testing.T) {
 		linked       bool
 		want, text   string
 	}{
-		{0o755, 0o600, false, "ok", "only its owner can read or write it"},
-		{0o700, 0o600, false, "ok", "only its owner can read or write it"},
+		{0o755, 0o600, false, "ok", "file mode excludes group and other read or write access. Check access lists"},
+		{0o700, 0o600, false, "ok", "file mode excludes group and other read or write access. Check access lists"},
 		{0o755, 0o644, false, "warning", "Other users can read"},
 		{0o750, 0o644, false, "warning", "Other users can read"},
 		{0o701, 0o644, false, "warning", "Other users can read"},
-		{0o700, 0o644, false, "ok", "its folder is open to its owner only"},
-		{0o700, 0o640, false, "ok", "its folder is open to its owner only"},
+		{0o700, 0o644, false, "ok", "folder mode excludes other accounts. Check access lists"},
+		{0o700, 0o640, false, "ok", "folder mode excludes other accounts. Check access lists"},
 		{0o755, 0o664, false, "error", "Other users can write"},
 		{0o700, 0o664, false, "error", "Other users can write"},
 		{0o700, 0o602, false, "error", "Other users can write"},
 		{0o755, 0o644, true, "warning", "Other users can read"},
-		{0o700, 0o644, true, "ok", "its folder is open to its owner only"},
+		{0o700, 0o644, true, "ok", "folder mode excludes other accounts. Check access lists"},
 	} {
 		folder := filepath.Join(t.TempDir(), "events")
 		if err := os.Mkdir(folder, 0o700); err != nil {

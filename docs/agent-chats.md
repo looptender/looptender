@@ -55,6 +55,6 @@ The agent inside the thread may still call the control commands, such as `keepgo
 
 - **BB.** The adapter reads `bb thread interactions list --json`. An item whose status is `pending` means waiting. If that call fails, it reads the newest `system/interaction/lifecycle` events and uses the last status for each interaction id. The interaction's text is never read.
 - **The process adapter.** The status command prints `"awaitingInput": true`.
-- **Any adapter.** The loop was marked with `keepgoing await-user`, and only `keepgoing resume` clears it.
+- **Any adapter.** The loop was marked with `keepgoing await-user`, and a person clears it with `keepgoing resume`. The thread that owns the loop can take back an `await-user` it set itself with `keepgoing await-user --withdraw --note "..."`, as long as nothing has changed the loop's controls or owner since.
 
 A pending interaction is reported once. When it is answered, the next idle tick wakes the thread as usual, and a later interaction is reported again.

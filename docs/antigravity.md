@@ -143,7 +143,7 @@ After every new or resumed open, the worker checks that `configOptions` offers y
 
 **Removing the key** after Looptender confirmed `accept-edits` or `plan` stops the next turn before a prompt with `mode_reset_required`. Set `antigravity.mode: default` and wait for confirmation before removing the key, or [remove the saved session](operations.md#resetting-an-antigravity-target). Either clears the record. A mode chosen by `agy` alone never creates this record.
 
-See [Antigravity lanes](design/antigravity-lanes.md) for the separate lane decision. `lanes spawn` still refuses Antigravity.
+The [lane review](native-lanes.md#antigravity-lane-review) requires an explicit `accept-edits` on the route even if your own settings already allow edits. `lanes spawn` still refuses Antigravity pending the [live trial](design/antigravity-lanes.md#chosen).
 
 ## Model and effort
 
@@ -210,7 +210,7 @@ An Antigravity send only starts a detached worker, so most takeover failures hap
 
 The first handoff to an Antigravity candidate starts a new ACP conversation with the brief in that candidate's own target directory; later turns, and a later handoff to the same candidate, resume it. A switch-back to an Antigravity primary resumes its saved conversation; no test covers that yet. The probe does not read permission holds: a candidate holding an unadopted permission interruption can be probed healthy, and its send is then refused, which counts as a [rejected takeover](operations.md#rejected-takeover-briefs).
 
-Guided `fallbacks add` adds Claude Code, Codex and BB fallbacks to an Antigravity primary that names its model; an Antigravity candidate is written by hand, as in [Candidates](fallbacks.md#candidates).
+Guided `fallbacks add` adds Claude Code, Codex, Grok Build and BB fallbacks to an Antigravity primary that names its model; an Antigravity candidate is written by hand, as in [Candidates](fallbacks.md#candidates).
 
 ## Local and remote workspaces
 

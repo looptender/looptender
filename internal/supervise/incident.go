@@ -75,6 +75,13 @@ func (t *tick) observedWake() bool {
 	return t.observedOnly() && t.loop.Agent.WakesObserved()
 }
 
+func (t *tick) observedReset(agent config.Agent) decide.ObservedReset {
+	if !t.observedWake() || agent.Adapter != config.SessionpipeAdapter || agent.Sessionpipe == nil {
+		return decide.ObservedResetNone
+	}
+	return sessionpipe.LimitReset(*agent.Sessionpipe, filepath.Join(t.loop.StateDir, "targets", t.res.Target), t.now)
+}
+
 const WakeCopyReason = "last wake answered by a copy: sessionpipe ran it in a copy of the session it made itself, not in the session; no further wake is sent until the session's next turn or a person resumes this loop, and nothing is ever sent to the copy"
 
 func WakeHoldReason(outcome, code string, until time.Time) string {

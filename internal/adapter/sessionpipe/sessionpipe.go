@@ -37,18 +37,19 @@ var (
 var ErrNotTierZero = errors.New("the sessionpipe events file holds an event above tier 0 or of another protocol; looptender reads only a tier-0 file sink (sessionpipe sink add file:PATH --tier 0); replace the file")
 
 type Adapter struct {
-	harness, id string
-	file        string
-	staleAfter  time.Duration
-	dir         string
-	now         func() time.Time
-	cli         string
-	wake        bool
-	children    bool
-	ackWindow   time.Duration
-	extraEnv    []string
-	limitsFile  string
-	listens     func(context.Context) string
+	harness, id   string
+	file          string
+	staleAfter    time.Duration
+	dir           string
+	now           func() time.Time
+	cli           string
+	wake          bool
+	children      bool
+	ackWindow     time.Duration
+	extraEnv      []string
+	limitsFile    string
+	observedLimit time.Time
+	listens       func(context.Context) string
 }
 
 func New(c config.Sessionpipe, dir string) *Adapter {
@@ -181,6 +182,7 @@ func unknown() decide.Observation {
 }
 
 func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
+	a.observedLimit = time.Time{}
 	return a.readEvents(ctx, true)
 }
 
@@ -230,7 +232,7 @@ func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation
 		return unknown(), rerr
 	}
 	if !keep {
-		return a.observeLimits(a.observation(s, caughtUp), s, false), nil
+		return a.observeLimits(a.observation(s, caughtUp), s, caughtUp, false), nil
 	}
 	if err := a.remember(f, size, &s); err != nil {
 		return unknown(), err
@@ -239,7 +241,7 @@ func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation
 	if err := a.save(s); err != nil {
 		return unknown(), fmt.Errorf("the sessionpipe reader's record cannot be saved: %w", pathless(err))
 	}
-	return a.observeLimits(a.observation(s, caughtUp), s, true), nil
+	return a.observeLimits(a.observation(s, caughtUp), s, caughtUp, true), nil
 }
 
 func (a *Adapter) samePrefix(f *os.File, s readState) bool {
@@ -501,6 +503,10 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 }
 
 func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
+	return a.observationOf(s, caughtUp, a.now().Sub(s.LastAt) > a.staleAfter)
+}
+
+func (a *Adapter) observationOf(s readState, caughtUp, silent bool) decide.Observation {
 	o := unknown()
 	if s.invalid || s.AttentionOverflow || !caughtUp || !s.Seen {
 		return o
@@ -509,7 +515,7 @@ func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 		o.State, o.Gone = decide.Idle, true
 		return o
 	}
-	if a.now().Sub(s.LastAt) > a.staleAfter {
+	if silent {
 		return o
 	}
 	o.Background = s.Background

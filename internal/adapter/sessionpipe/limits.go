@@ -257,7 +257,7 @@ func FolderIsPrivate(path string) bool {
 	return err == nil && folder.IsDir() && folder.Mode().Perm()&0o077 == 0
 }
 
-func (a *Adapter) observeLimits(o decide.Observation, events readState, keep bool) decide.Observation {
+func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCaughtUp, keep bool) decide.Observation {
 	if a.limitsFile == "" {
 		return o
 	}
@@ -265,7 +265,16 @@ func (a *Adapter) observeLimits(o decide.Observation, events readState, keep boo
 	if err != nil || !caughtUp {
 		return o
 	}
-	return withLimits(o, s, events.LastTurnAt, a.now())
+	if limit := s.endedAtLimit(); o.State == decide.Unknown && !limit.IsZero() && limit.Equal(events.LastTurnAt) {
+		if last := a.observationOf(events, eventsCaughtUp, false); last.State == decide.Error {
+			o = last
+		}
+	}
+	o = withLimits(o, s, events.LastTurnAt, a.now())
+	if keep && o.State == decide.Error && o.ErrorClass == decide.ErrRateLimit && !o.IdleUsageLimit {
+		a.observedLimit = s.endedAtLimit()
+	}
+	return o
 }
 
 func (a *Adapter) readLimits(keep bool) (limitsState, bool, error) {

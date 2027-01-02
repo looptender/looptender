@@ -1,0 +1,1 @@
+- `looptender fallbacks add` can add Grok Build as a fallback, through its ACP transport (`--agent cursor`). It used to be written by hand. The preview says that its check sends nothing to a model and cannot see whether the login works ([guided setup](docs/fallbacks.md#add-a-fallback-with-guided-setup)).

@@ -331,7 +331,7 @@ A native lane never gets the coordinator's writable folders. The profile writes 
 
 - The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
 - `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
-- It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender never wakes.
+- It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender does not wake by default ([wake options](sessionpipe.md#waking-an-observed-session-opt-in)).
 
 **The connectivity check in a new setup (after v0.6.0, not in a release yet).** By default `init` writes no [`network`](configuration.md#network) setting, so the loop asks the default address before a wake. Two options write one into the new configuration, for a machine or network that cannot reach the default, such as a virtual machine or a container with an allow list:
 
@@ -373,7 +373,7 @@ looptender-dev init --non-interactive --agent cursor \
   --task-file /private/example-task.md --with-goal --max-sends 10
 ```
 
-Setup resolves `agent` on `PATH` and saves that executable, the project directory and optional `--model`. It never runs the provider or checks/changes its login; run `looptender doctor` afterwards to check the CLI version and stored login. Existing Grok Build credentials and permissions are inherited, and Grok Build must already trust the project directory or the first turn fails before it starts. Setup cannot add Grok Build as a fallback for another agent; write that candidate [by hand](fallbacks.md#candidates). `--dry-run` and the private stdin/JSON path below work as for other targets.
+Setup resolves `agent` on `PATH` and saves that executable, the project directory and optional `--model`. It never runs the provider or checks/changes its login; run `looptender doctor` afterwards to check the CLI version and stored login. Existing Grok Build credentials and permissions are inherited, and Grok Build must already trust the project directory or the first turn fails before it starts. `init --fallback` cannot add Grok Build as a fallback for another agent; use [`fallbacks add`](fallbacks.md#add-a-fallback-with-guided-setup) after setup. `--dry-run` and the private stdin/JSON path below work as for other targets.
 
 Grok Build can run its turns in two ways (unreleased). Setup asks which when both commands are on `PATH`; in a script, pass `--grok-transport`.
 

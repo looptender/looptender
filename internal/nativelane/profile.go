@@ -14,7 +14,7 @@ import (
 const CodexLaneSandbox = "workspace-write"
 
 func SupportedProvider(provider string) bool {
-	return provider == "claude-code" || provider == "codex"
+	return provider == "claude-code" || provider == "codex" || provider == "antigravity"
 }
 
 const CodexFlagsCheckedVersion = "0.173.0"
@@ -88,8 +88,8 @@ func RouteProvider(a config.Agent) string {
 	switch a.Adapter {
 	case "claude":
 		return "claude-code"
-	case "codex":
-		return "codex"
+	case "codex", "antigravity":
+		return a.Adapter
 	}
 	if a.Provider != "" {
 		return a.Provider
@@ -106,11 +106,17 @@ func CheckRoute(a config.Agent, laneProvider string) error {
 		return nil
 	case a.Adapter == "codex" && a.Codex != nil:
 		return checkCodexRoute(*a.Codex)
+	case a.Adapter == "antigravity" && a.Antigravity != nil:
+		return checkAntigravityRoute(*a.Antigravity)
 	}
 	return unsupportedRoute(a)
 }
 
 func (f File) CheckLaneRoute(stateDir string, a config.Agent) error {
+	return f.checkLaneRoute(stateDir, a, AntigravityLanesVerified)
+}
+
+func (f File) checkLaneRoute(stateDir string, a config.Agent, verified bool) error {
 	if f.LaneGit {
 		if a.Adapter != "codex" {
 			return &RouteRefusal{Reason: RefusedProvider, Provider: RouteProvider(a), LaneProvider: f.Provider(), err: errors.New("native lanes: lane Git is for Codex lanes only")}
@@ -119,7 +125,13 @@ func (f File) CheckLaneRoute(stateDir string, a config.Agent) error {
 			return &RouteRefusal{Reason: RefusedLaneGitFolder, err: err}
 		}
 	}
-	return CheckRoute(a, f.Provider())
+	if err := CheckRoute(a, f.Provider()); err != nil {
+		return err
+	}
+	if a.Adapter == "antigravity" && !verified {
+		return ErrAntigravityTrial
+	}
+	return nil
 }
 
 func checkCodexRoute(c config.Codex) error {
@@ -164,6 +176,14 @@ func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, erro
 
 func LaneAgentWith(a config.Agent, worktree, handoff, id string, ownFolders bool) (config.Agent, error) {
 	switch {
+	case a.Adapter == "antigravity" && a.Antigravity != nil:
+		c := *a.Antigravity
+		if err := checkAntigravityRoute(c); err != nil {
+			return config.Agent{}, err
+		}
+		c.Workdir, c.AddDirs, c.Env = worktree, []string{filepath.Dir(handoff)}, laneEnv(c.Env, handoff, id)
+		a.Antigravity = &c
+		return a, nil
 	case a.Adapter == "claude" && a.Claude != nil:
 		c := *a.Claude
 		c.Workdir = worktree
@@ -272,6 +292,9 @@ func LoopRepos(cfg *config.Config) []string {
 			}
 		}
 		return out
+	}
+	if cfg.Loop.Antigravity != nil && filepath.IsAbs(cfg.Loop.Antigravity.Workdir) {
+		return []string{filepath.Clean(cfg.Loop.Antigravity.Workdir)}
 	}
 	if cfg.Loop.Claude != nil && filepath.IsAbs(cfg.Loop.Claude.Workdir) {
 		return []string{filepath.Clean(cfg.Loop.Claude.Workdir)}

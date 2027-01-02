@@ -242,7 +242,7 @@ export function freshnessToShow(d: StatusDetails | undefined): NonNullable<Statu
 
 export function observedRoleLabel(d: StatusDetails | undefined): string | undefined {
   if (!d?.observed && d?.targetAdapter !== "sessionpipe") return undefined;
-  return d?.observedWakes ? "Observed, woken only when idle" : "Observed, never woken";
+  return d?.observedWakes ? "Observed, wakes enabled" : "Observed, never woken";
 }
 
 const controlUnavailable = (d: StatusDetails | undefined): boolean =>
