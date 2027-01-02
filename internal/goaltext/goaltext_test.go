@@ -174,3 +174,71 @@ func remove(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 }
+
+func TestCaptureFinishesAHalfWrittenPair(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(Path(dir), []byte("A text left by a capture that did not finish."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Load(dir, Path(dir)); !errors.Is(err, ErrMissing) || !Unusable(err) {
+		t.Fatalf("a text without its record was read: %v", err)
+	}
+	rec, err := Capture(dir, "Add a page.", 1, noon)
+	if err != nil {
+		t.Fatalf("a capture over a half-written pair: %v", err)
+	}
+	if got, loaded, err := Load(dir, Path(dir)); err != nil || got != "Add a page." || loaded.SHA256 != rec.SHA256 || loaded.Bytes != rec.Bytes || !loaded.CapturedAt.Equal(rec.CapturedAt) {
+		t.Fatalf("after the capture: %q %+v %v", got, loaded, err)
+	}
+	if _, err := Capture(dir, "Another goal.", 1, noon); !errors.Is(err, ErrExists) {
+		t.Fatalf("a finished pair was replaced: %v", err)
+	}
+	other := t.TempDir()
+	if err := os.Mkdir(Path(other), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Capture(other, "Add a page.", 1, noon); !errors.Is(err, ErrPlace) {
+		t.Fatalf("a folder in the text's place: %v", err)
+	}
+	if info, err := os.Lstat(Path(other)); err != nil || !info.IsDir() {
+		t.Fatalf("the folder was removed: %v", err)
+	}
+	third := t.TempDir()
+	if err := os.WriteFile(filepath.Join(third, RecordName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Capture(third, "Add a page.", 1, noon); !errors.Is(err, ErrExists) {
+		t.Fatalf("a record without its text was replaced: %v", err)
+	}
+}
+
+func TestRecordFormat(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Capture(dir, "Add a page.", 3, noon); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, RecordName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"version\": 1,\n  \"sha256\": \"" + Digest("Add a page.") + "\",\n  \"bytes\": 11,\n  \"capturedAt\": \"" + noon.UTC().Format(time.RFC3339) + "\",\n  \"goalRevision\": 3\n}\n"
+	if string(b) != want {
+		t.Fatalf("the saved record changed shape; a change needs a new version\n got %s\nwant %s", b, want)
+	}
+	if Version != 1 || FileName != "goal.md" || RecordName != "goal-text.json" {
+		t.Fatalf("names or version changed: %d %s %s", Version, FileName, RecordName)
+	}
+	newer := strings.Replace(want, "\"version\": 1", "\"version\": 2", 1)
+	if err := os.WriteFile(filepath.Join(dir, RecordName), []byte(newer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Load(dir, Path(dir)); !errors.Is(err, ErrRecord) || !Unusable(err) {
+		t.Fatalf("a record from a newer build was read: %v", err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, RecordName)); string(after) != newer {
+		t.Fatal("a record from a newer build was rewritten")
+	}
+	if text, _ := os.ReadFile(Path(dir)); string(text) != "Add a page." {
+		t.Fatal("the text was changed")
+	}
+}

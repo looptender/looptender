@@ -95,12 +95,20 @@ func Capture(stateDir, text string, revision uint64, now time.Time) (Record, err
 	if err != nil {
 		return Record{}, err
 	}
-	for _, p := range []string{Path(stateDir), recordPath(stateDir)} {
-		if _, err := os.Lstat(p); err == nil {
-			return Record{}, ErrExists
-		} else if !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(recordPath(stateDir)); err == nil {
+		return Record{}, ErrExists
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Record{}, err
+	}
+	if info, err := os.Lstat(Path(stateDir)); err == nil {
+		if !info.Mode().IsRegular() {
+			return Record{}, ErrPlace
+		}
+		if err := os.Remove(Path(stateDir)); err != nil {
 			return Record{}, err
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Record{}, err
 	}
 	if err := writeNew(Path(stateDir), []byte(text)); err != nil {
 		return Record{}, err
