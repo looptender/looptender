@@ -158,6 +158,7 @@ func offerSink(e env, p initPrompter, lookPath func(string) (string, error), eve
 	}
 	check := reviewSinkDestination(eventsFile)
 	if check == nil {
+		fmt.Fprintln(e.stdout, "Setup could not read the events folder; check it with: "+sinkList)
 		return sinkTaken
 	}
 	fmt.Fprintf(e.stdout, "\nTo see the session, sessionpipe must write its events to a file. Setup can run this one command for you:\n\n  %s\n\n", sessionpipeSinkLine(eventsFile))
