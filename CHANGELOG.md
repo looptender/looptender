@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- Ask: an answer that prepares nothing can carry a link to the Studio page where the person does what they asked about, with the loop or the section chosen. The core accepts only its own page and section names and a loop that exists; the model cannot supply an address. Ask also keeps one word about what happened to a change it prepared (confirmed, cancelled, refused, changed or uncertain), as Studio's page reports it, so the card says it after a reload. Its instructions no longer have it open with what it cannot do. A test now drops a request of each class Ask never prepares. Needs a Studio that shows the link and reports the word; an older Studio ignores both. Tested with a stand-in agent; not tried in a person's live session.
-
 ## 0.6.0 (2026-12-27)
 
 - Known limit: clearing a provider-wide restriction does not last the first time. After `accounts clear-restriction` and `resume`, the refused loop's next check records the restriction again from its old refused turn, and the provider's loops hold again. Clear it a second time once that loop's re-prompted turn has finished ([restrictions](docs/operations.md#a-restriction-holds-the-whole-provider)). Nothing is sent that should not be. Found with stand-in agents; a fix follows v0.6.0.
