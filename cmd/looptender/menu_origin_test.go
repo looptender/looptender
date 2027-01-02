@@ -246,6 +246,30 @@ func TestMenuOriginDecidesEveryTopLevelCommand(t *testing.T) {
 	}
 }
 
+func TestMenuOriginPanelServerNeverServesFullManagement(t *testing.T) {
+	for _, tc := range []struct{ changes, controls, marked, full, loopControls bool }{
+		{true, false, true, false, true},
+		{true, true, true, false, true},
+		{false, true, true, false, true},
+		{false, false, true, false, false},
+		{true, false, false, true, false},
+		{true, true, false, true, false},
+		{false, true, false, false, true},
+		{false, false, false, false, false},
+	} {
+		if full, loopControls := panelServerAccess(tc.changes, tc.controls, tc.marked); full != tc.full || loopControls != tc.loopControls {
+			t.Errorf("%+v: full %v, loop controls %v", tc, full, loopControls)
+		}
+	}
+	src, err := os.ReadFile("panel_server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "panelServerAccess(*changes, *controls, menuOriginMarked())") || strings.Contains(string(src), "changes: *changes") {
+		t.Fatal("the panel's background process must take its access from panelServerAccess and the marker")
+	}
+}
+
 func TestMenuOriginStudioSessionIsNotAPersons(t *testing.T) {
 	menuLoginWorld(t, "darwin", false)
 	menuLoginInstall(t, true)
