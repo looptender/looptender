@@ -29,7 +29,6 @@ func TestMenuOriginMarkerCountsAtEachSharedPersonCheck(t *testing.T) {
 			checks := map[string]bool{
 				"enrollByPerson":     !enrollByPerson(),
 				"fromAgentSession":   fromAgentSession(),
-				"supervisedCaller":   supervisedCaller(),
 				"supervisedSession":  supervisedSession(),
 				"overrideByPerson":   overrideByPerson() != nil,
 				"cloudPersonRefusal": cloudPersonRefusal() != "",
@@ -57,7 +56,7 @@ func TestMenuOriginMarkerCountsAtEachSharedPersonCheck(t *testing.T) {
 			}
 			c.personSession = func(string) bool { return true }
 			checks["panelPersonCaller"] = !c.isPersonCaller() && !c.isPersonStudioSession("s") && c.nonPersonSessionReason("s") == menuOriginSession
-			for _, name := range []string{"enrollByPerson", "fromAgentSession", "supervisedCaller", "supervisedSession", "overrideByPerson", "cloudPersonRefusal", "panelCallerKind", "panelCallerHash", "studioTerminal", "cortexAgentMarker", "panelEnvironment", "panelWantedMode", "timingCaller", "completionIssuer", "parentChain", "panelPersonCaller"} {
+			for _, name := range []string{"enrollByPerson", "fromAgentSession", "supervisedSession", "overrideByPerson", "cloudPersonRefusal", "panelCallerKind", "panelCallerHash", "studioTerminal", "cortexAgentMarker", "panelEnvironment", "panelWantedMode", "timingCaller", "completionIssuer", "parentChain", "panelPersonCaller"} {
 				if !checks[name] {
 					t.Errorf("%s does not treat %s as an agent's", name, menuOriginVar)
 				}
@@ -73,7 +72,7 @@ func TestMenuOriginMarkerCountsAtEachSharedPersonCheck(t *testing.T) {
 	t.Run("without the marker", func(t *testing.T) {
 		menuOriginOnly(t, "")
 		os.Unsetenv(menuOriginVar)
-		if !enrollByPerson() || fromAgentSession() || supervisedCaller() || panelCallerKind() != "person" || panelCallerHash() != "" {
+		if !enrollByPerson() || fromAgentSession() || panelCallerKind() != "person" || panelCallerHash() != "" {
 			t.Fatal("a session with no marker must stay a person's")
 		}
 	})

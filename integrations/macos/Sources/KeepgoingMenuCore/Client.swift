@@ -147,12 +147,12 @@ public struct LocalClient {
         return try Contract.status(data, exit: code, entry: entry)
     }
 
-    public static func environment(_ from: [String: String]) -> [String: String] {
+    public static func environment(_ from: [String: String], limited: Bool = MenuLimit.active) -> [String: String] {
         var env = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         for name in ["HOME", "USER", "LOGNAME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"] {
             if let value = from[name] { env[name] = value }
         }
-        return env
+        return MenuLimit.mark(env, limited: limited)
     }
 
     private func run(_ arguments: [String], timeout: TimeInterval = 5, registry: Bool = true) throws -> (Data, Int32) {

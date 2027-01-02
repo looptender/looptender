@@ -14,6 +14,8 @@ final class LaunchTests: XCTestCase {
             ("invalid arguments are still the parser's", ["--bogus"], app + "/Contents/MacOS/LooptenderMenu", .arguments(["--bogus"])),
             ("no arguments in an install", [], app + "/Contents/MacOS/LooptenderMenu", .installed(installed)),
             ("a Finder process-serial argument is no argument", ["-psn_0_12345"], app + "/Contents/MacOS/LooptenderMenu", .installed(installed)),
+            ("the word of a menu an agent asked for is no argument", ["--opened-for-agent"], app + "/Contents/MacOS/LooptenderMenu", .installed(installed)),
+            ("the word beside real arguments is left out of them", ["--executable", "/example/looptender", "--opened-for-agent"], app + "/Contents/MacOS/LooptenderMenu", .arguments(["--executable", "/example/looptender"])),
             ("the earlier app name in an install", [], "/opt/example/builds/0b4e12399667/KeepgoingMenu.app/Contents/MacOS/KeepgoingMenu",
              .installed(.init(executable: "/opt/example/builds/0b4e12399667/looptender", bundle: "/opt/example/builds/0b4e12399667/KeepgoingMenu.app", program: "KeepgoingMenu"))),
             ("an install at the file system root", [], "/builds/a1/LooptenderMenu.app/Contents/MacOS/LooptenderMenu",
