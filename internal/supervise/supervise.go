@@ -241,6 +241,9 @@ type tick struct {
 	resolvedMove             bool
 	afterSave                []func()
 	incidentTimingCause      string
+	chatClosedCause          string
+	chatClosedAction         string
+	chatClosedReason         string
 	lanesRetried             int
 	lanesAtLimit             int
 	limitedLanes             []laneAtLimit
@@ -532,9 +535,20 @@ func (t *tick) claim(a config.Agent) error {
 
 const ReasonClaimUnsafe = "session claim unsafe; no action taken"
 
+func (t *tick) noteSession(id session.Identity) {
+	if !t.opts.DryRun && t.cfg.Path() != "" {
+		_ = session.Note(t.sessionDir, id, session.Supervisor{Loop: t.loop.Name, Config: t.cfg.Path(), StateDir: t.loop.StateDir, SeenAt: t.now}, 100*time.Millisecond)
+	}
+}
+
 func (t *tick) claimActive(a config.Agent) error {
 	id, ok := session.Of(a)
 	if !ok {
+		if observed, yes := session.Observed(a); yes && !t.opts.DryRun {
+			if _, err := t.sessionDirectory(); err == nil {
+				t.noteSession(observed)
+			}
+		}
 		return nil
 	}
 	err := t.claim(a)
@@ -559,9 +573,7 @@ func (t *tick) claimActive(a config.Agent) error {
 		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", ReasonClaimUnsafe
 		return t.record(fmt.Errorf("session claim: %v; no action taken", err))
 	default:
-		if !t.opts.DryRun && t.cfg.Path() != "" {
-			_ = session.Note(t.sessionDir, id, session.Supervisor{Loop: t.loop.Name, Config: t.cfg.Path(), StateDir: t.loop.StateDir, SeenAt: t.now}, 100*time.Millisecond)
-		}
+		t.noteSession(id)
 	}
 	t.noteClaimEpisode(undetermined)
 	return nil
@@ -793,7 +805,7 @@ func (t *tick) run() error {
 		return t.record(t.sendAllowanceFailure(err))
 	}
 	if timeout := loop.Limits.NoProgressTimeout.Duration; timeout > 0 {
-		p, err := t.observeProgress()
+		p, err := t.observeProgress(target, agent)
 		if err != nil {
 			res.State, res.Window, res.Reason = "not observed", "not checked", "progress allowance unavailable; no automatic provider work"
 			if u := state.ProgressUnavailableOf(err); u != nil {
@@ -1089,6 +1101,7 @@ func (t *tick) run() error {
 		ObservedWake:    t.observedWake(),
 		ObservedReset:   t.observedReset(agent),
 	}
+	in.ChatClosedFor, in.ChatClosedLimit = t.chatClosedFor(obs, ctl), agent.ClosedChatHoldAfter()
 	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
 	in.UnfamiliarTried, in.UnfamiliarFor = t.unfamiliarTry(target, obs)
 	in.SignInAcknowledged = t.signInAcknowledged(obs)
@@ -1257,7 +1270,7 @@ func (t *tick) run() error {
 			d = decide.Decision{Action: decide.None, Reason: "a person resumed after a brief that may have been delivered; no route is briefed on this check"}
 		}
 	}
-	if in.DeclineAcknowledged && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
+	if in.DeclineAcknowledged && !in.ObservedOnly && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
 		t.st.DeclineHeldTarget = ""
 	}
 	if personMoved && d.Action != decide.Handoff {
@@ -3369,10 +3382,14 @@ func (t *tick) savedProgress() (*state.Progress, error) {
 	return previous, nil
 }
 
-func (t *tick) observeProgress() (state.Progress, error) {
+func (t *tick) observeProgress(target string, agent config.Agent) (state.Progress, error) {
 	previous, err := t.savedProgress()
 	if err != nil {
 		return state.Progress{}, err
+	}
+	if previous != nil && t.chatStayedClosed(previous.ObservedAt, target, agent) {
+		previous.Held += t.progressCounted
+		t.progressCounted = 0
 	}
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
 	carried := ""

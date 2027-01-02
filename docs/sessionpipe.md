@@ -40,6 +40,11 @@ You need sessionpipe 0.18.0 or later with its hooks installed
 Claude Code session of your own that you can type into. Nothing below sends
 anything to that session.
 
+From v0.7.0, one command [inside the chat](#setting-up-from-inside-the-chat)
+can identify the session and write the loop configuration. You still need
+to run `sessionpipe sink list` in your own terminal before adding a sink.
+If a suitable sink exists, use its private file and skip the add.
+
 1. **Find the session's id.** In that Claude Code session, type
    `! echo $CLAUDE_CODE_SESSION_ID`. The session is `claude-code:` followed by
    the id it prints. In an editor's chat panel, which has no `!` shortcut, see
@@ -65,8 +70,9 @@ anything to that session.
    private setup directory and prints the three commands of the steps below,
    then how to keep the checks running after the terminal closes or across
    restarts, and the `status` command (the last two from v0.7.0). The events
-   file defaults to `sessionpipe-events.jsonl` inside that directory, which
-   only you can read. Pass `--events-file PATH` to choose another, and
+   file defaults to `sessionpipe-events.jsonl` inside that directory.
+   Check the file and folder access lists before sharing session activity
+   with the sink. Pass `--events-file PATH` to choose another file, and
    `--non-interactive` (with `--json` for a script) to be asked nothing. An id
    given without its harness is refused with the whole value to use, and plain
    `looptender init` names this command when sessionpipe is on `PATH` (both
@@ -98,13 +104,14 @@ anything to that session.
    line above tier 0 or of another protocol, is not a regular file, or can be
    written by other users; a typed session is still accepted then, and
    `doctor` reports the file. Nothing is listed with `--non-interactive`, and
-   setup still runs no sessionpipe command.
-3. **Reuse or add the sink.** Skip the add if you reused a sink. Otherwise
-   run `sessionpipe sink list` again. Stop if it fails or writers conflict.
-   Run the printed `sessionpipe sink add` only for an unused name and a new
-   destination in a private folder. Reusing a name replaces its sink. If
-   `looptender` is taken, choose an unused name for `--name`. Sessionpipe may
-   first write its backlog. Looptender reads it over several checks.
+   listing runs no sessionpipe command.
+3. **Reuse or add the sink.** Skip the add if you reused a sink. From
+   v0.7.0, setup can [add a new sink after your review](#letting-setup-add-the-sink)
+   at a terminal. If you add it manually, run `sessionpipe sink list`
+   again. Stop if it fails or writers conflict. Use an unused name and a
+   new destination in a private folder. Reusing a name replaces its sink.
+   Sessionpipe may first write its backlog. Looptender reads it over
+   several checks.
 4. **Check it.** Run the `doctor -c …` command init printed. Its checks go in
    setup order (the sessionpipe command, its version, its hooks, the sink, the
    events file) and its last line, `next`, names the first step that needs
@@ -119,12 +126,110 @@ anything to that session.
    on macOS and Linux `enable` and then `service install` to keep them running
    across restarts; `init` prints each command.
 
+<a id="undo-observed-setup"></a>
+
 To undo setup, stop this loop and run `sessionpipe sink list` again.
 Leave reused sinks and shared files in place. Remove a sink with
 `sessionpipe sink remove NAME` only if you created it for this setup,
 its name still points to the same file and no other loop uses it. Delete
 the setup directory only if you created it for this loop and no other
 loop or sink uses anything in it. If you cannot verify that, keep it.
+
+To also have Looptender wake the session when it is idle, set the loop up with
+[`--wake-when-idle`](#turning-wakes-on-at-setup) in step 2 instead.
+
+<a id="letting-setup-add-the-sink"></a>
+
+### Letting setup add the sink (from v0.7.0)
+
+`sessionpipe sink add` changes sessionpipe's configuration, which is yours.
+Setup asks separately after showing the command. Type `yes` then. It discards
+earlier input, including a second answer pasted with the wake confirmation.
+This needs a macOS or Linux terminal that can discard and report queued input.
+
+- **What the file holds.** sessionpipe writes the activity of **every** agent
+  session on this computer to it, not only the one you chose: states and times,
+  and each session's title, folder, repository, branch, model, link and account
+  id, and this computer's name. It holds no conversation text, but a title can
+  be the start of a first prompt. Looptender keeps only the chosen session's
+  states and times ([what it reads](#what-it-reads)). sessionpipe 0.22.1 cannot
+  write less: a sink has no filter for one session or for fields. Do not add
+  `--pii` to this sink: it can blank part of a session's id, and the loop then
+  never finds its session.
+- **Who can read it.** The file stays on this computer. On macOS and Linux setup
+  checks that you own the folder and its mode excludes other accounts. An
+  existing file must be a regular file you own, with one link and no group
+  or other write access. Check access lists yourself and recheck access
+  after changes. The events file must be separate from the configuration
+  and wake text. Windows access lists are left for you to check.
+- **What it changes.** One entry named `looptender` in sessionpipe's
+  configuration. Setup turns on nothing else there: `sessionpipe ask on` and
+  `sessionpipe control folders add` stay yours to run.
+- **To undo it**, run `sessionpipe sink list` first. Only remove
+  `looptender` if this setup added it, it still writes to the same file
+  and no other loop uses it. Keep any shared or pre-existing file.
+- **When setup does not offer it.** Without a terminal, with
+  `--non-interactive`, `--json` or `--dry-run`, in a BB thread or a supervised
+  session, and in the shell of a Claude Code or Codex chat. The manual steps start with a sink
+  listing. In JSON, `sinkCommand` and the first entry in `next` give
+  `sessionpipe sink list`. Read `limitations` for the conditions on adding one.
+  A terminal that cannot discard earlier input also leaves this step to you. These checks are cooperative, not
+  proof that a person is there.
+- **A sink that is already there.** sessionpipe replaces a sink of the same
+  name without asking, so setup first reads its list of sinks. If one named
+  `looptender` writes another file, setup changes nothing and says what to do:
+  that file can serve this loop too. If a sink already writes this loop's file
+  at tier 0 and is active with no conflict, nothing needs adding.
+  A paused sink or a higher tier on the same file blocks the add. After you
+  type `yes`, setup checks the list, file access and identity of the file
+  and folder again before adding the sink. Only one Looptender
+  setup on this account can add a sink at a time. Other programs can still
+  change Sessionpipe settings during setup.
+- **The result.** Setup runs the command once, with a time limit, no shell and
+  the same reduced environment as a [wake](#waking-an-observed-session-opt-in).
+  It then reads the list of sinks again and says whether the sink is there, was
+  not added, or that the outcome is unknown. It never tries again.
+
+<a id="setting-up-from-inside-the-chat"></a>
+
+### Setting up from inside the chat (from v0.7.0)
+
+In a Claude Code or Codex chat, in an editor or a terminal, ask the agent:
+
+> Run `looptender init --agent sessionpipe` and show me what it prints.
+
+In Claude Code's terminal program you can also type
+`! looptender init --agent sessionpipe` yourself.
+
+- **The session.** Setup takes the chat's own session from the variable the
+  agent's program sets for its commands, and says so: `CLAUDE_CODE_SESSION_ID`
+  for Claude Code, `CODEX_SESSION_ID` for Codex. At a terminal it is the
+  proposed answer; where no one can answer, it is used. `--session` wins. If
+  both are set, or the value is not a session id, setup proposes nothing and
+  asks for `--session`. Any process can set these variables, so check the id
+  setup prints. In a BB thread or a supervised session they are not used.
+- **The next steps** are split: the commands only you should run, in a terminal
+  of your own (the sink, then turning the loop on), and the two the agent may
+  run at any time (`doctor` and `status`). Setup never adds the sink from here.
+- **Wakes.** Setup from a chat never turns them on, and `--wake-when-idle` is
+  refused there: the refusal prints the command, with the chat's session, for
+  you to run [in a terminal of your own](#turning-wakes-on-at-setup).
+- **Lanes.** They are off after setup. Setup names `looptender lanes enable` as
+  your step, in your own terminal
+  ([lanes for an observed coordinator](native-lanes.md#lanes-for-an-observed-coordinator)).
+- <a id="the-text-for-the-chat"></a>**The text for the chat.** Setup, from a chat or
+  a terminal, ends with one short text to paste into the chat (`chatText` with
+  `--json`). It names this loop's configuration. It has the lane commands only
+  when lanes are on, so `lanes enable` prints the text again, and the
+  `sessionpipe wait` line only when wakes are on and the chat is Claude Code's.
+  An agent can read the same text at any time with
+  [`looptender context --here`](operations.md#which-loop-supervises-this-session),
+  once the loop has been enabled or checked.
+- **What was checked.** Codex's variable was read in its source at 0.177.4: it
+  equals the id its hooks report, also inside a subagent, where
+  `CODEX_THREAD_ID` differs. This setup has not been run in a real editor chat.
+  A Codex sandbox may refuse to write the setup directory; then run it in a
+  terminal with `--session`.
 
 <a id="a-chat-in-vs-code"></a>
 
@@ -135,9 +240,10 @@ as their command line programs, so a loop can observe a chat in the editor.
 [Using Looptender with VS Code](vscode.md) has the short steps. They are the five
 above, with these differences:
 
-- **The session's id.** The Claude Code panel has no `!` shortcut. Ask in the
-  chat instead: "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the result." For
-  Codex, take `session.id` from `sessionpipe tail --tier 0 --json`.
+- **The session's id.** The Claude Code panel has no `!` shortcut. From v0.7.0,
+  ask the chat to [run setup itself](#setting-up-from-inside-the-chat). In
+  earlier versions, ask: "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the
+  result." For Codex, take `session.id` from `sessionpipe tail --tier 0 --json`.
 - **Codex: trust the hooks first.** Codex
   [runs hooks only once a person trusts them](#codex-runs-hooks-only-once-trusted). Run
   `codex` in a terminal and type `/hooks`, then start a new chat in the editor.
@@ -148,9 +254,10 @@ above, with these differences:
   while Claude works: sessionpipe's tier-0 events do not say that a question was
   answered. If your Claude Code settings already allow a tool, no question
   appears, even with the panel in Manual mode.
-- **Quitting VS Code ends the session.** The loop is then held for you. VS Code
-  reopens with a new, empty chat: pick the earlier one under **Recent
-  sessions**, send it a message, then resume the loop. Hiding the Claude Code
+- **Quitting VS Code ends the session**, and so does closing the chat's tab. The
+  loop [waits](#a-closed-chat-waits). VS Code reopens with a new, empty chat:
+  pick the earlier one under **Recent sessions** and the loop carries on once
+  that chat reports again, at the latest with your next message. Hiding the Claude Code
   panel, or starting another chat in it, does not end the session.
 - **Wakes.** If the loop may wake the chat (`send: wake_only`), a Claude Code
   chat [has to be listening](#a-claude-code-chat-has-to-be-listening). Type in
@@ -265,7 +372,8 @@ accepted and dropped, so the loop checked every 5 minutes whatever it was
 given. The flags that only shape sends (`--wake-every`, `--stall-after`,
 `--backoff`, `--max-nudges`, `--max-reprompts`, `--max-sends`) are refused,
 as `--task` is, instead of being dropped: setup writes a loop that sends
-nothing.
+nothing. With [`--wake-when-idle`](#turning-wakes-on-at-setup), `--task`,
+`--task-file` and `--max-sends` apply.
 
 ### What it reads
 
@@ -274,13 +382,13 @@ lines of the one configured session and, of those, only these:
 
 | Event (tier 0) | Reads as |
 | --- | --- |
-| `session.started` | idle unless an unresolved permission, question or elicitation still waits on a person |
+| `session.started` | idle unless a question, permission or elicitation still waits on a person or the [limits reader](#limits-from-a-tier-1-file-opt-in) retains a failed turn |
 | `turn.started`, `session.heartbeat` | active (a heartbeat arrives at most once a minute while a turn runs) |
 | `turn.ended` with reason `stop` or `interrupt` | idle, with the `background` count it reports |
 | `turn.ended` with reason `error`, `attention.needed` of kind `error` | error, of class unknown (a loop that opted in to [limits](#limits-from-a-tier-1-file-opt-in) may read the turn's class) |
 | `attention.needed` of kind `permission`, `question` or `elicitation` | waiting on a person, until `attention.cleared` or the session's next turn event |
 | `attention.needed` of kind `idle` | idle |
-| `session.ended`, `session.forgotten` | gone: the loop holds for a person |
+| `session.ended`, `session.forgotten` | closed: the loop waits for the same session ([below](#a-closed-chat-waits)) |
 
 - **A session start does not answer a question (since v0.5.0).** A later
   `session.started`, including a resume or compact hook, retains unresolved
@@ -290,22 +398,63 @@ lines of the one configured session and, of those, only these:
   and session ends retain their existing mappings. This corrects new reads; it
   cannot reconstruct attention already discarded by an older reader's cursor.
   The ordering and continuity limits below still apply.
-- **A session that ends and starts again stays held until a person resumes.**
-  A person closes the agent's program and opens the same session again, or a
-  headless turn ends and a later one continues under the same id: the file
-  holds `session.ended`, then `session.started` for the same session. The
-  check that reads the end holds the loop for a person, and a held loop reads
-  nothing, so `status` keeps saying the session ended after it is back. Its
-  summary and its next step name the ended session and what to do: open it
-  again in its own program and then resume, or stop the loop if its work is
-  finished. A resume before the session is back is held again at the next
-  check. Studio says the same, and goes on saying it after later checks of the
-  held loop (before v0.7.0 it fell back to "held for a person", and `status`
-  spoke of a target "archived, deleted, or not found").
-  Doctor's `session` check reads the file without moving the loop's place in
-  it and says what the session reads now. After a person's `resume` the next
-  check reads between turns or working again. Looptender does not lift the
-  hold itself: a hold is a person's to clear.
+<a id="a-closed-chat-waits"></a>
+
+- **A closed chat waits; it does not hold the loop.** A person closes the
+  agent's program or tab, or a headless turn ends: the file holds
+  `session.ended`. The loop then says "chat closed; carries on when it is
+  opened again". Checks go on, no wake is sent and no requested lane is
+  started; a request that waits too long expires as usual.
+  - **It carries on by itself** when the same session reports one of these
+    events: `session.started`, `turn.started`, `turn.ended`, or
+    `attention.needed` (a permission request, a question, a form, or an idle
+    or error notice). A request or question is then shown as waiting on a
+    person. A `session.heartbeat`, an `attention.cleared` and a second
+    `session.ended` or `session.forgotten` do not reopen it. Only an event with
+    exactly this session's id counts. A new session has another id, also in
+    the same folder, and changes nothing.
+  - **It does not wait for ever.** When the chat has stayed closed for
+    `sessionpipe.closed_hold_after` (24 hours by default, between `1h` and
+    `720h`), the loop holds for a person and sends one notice, as for any
+    hold: "the observed chat has stayed closed longer than
+    sessionpipe.closed_hold_after". Nothing is sent to the session. This is
+    what tells you when a program opened the work under a new session id,
+    as VS Code does, and as a terminal agent does unless it is resumed. Open
+    the same chat again, or set `sessionpipe.session` to the session that
+    replaced it, then resume the loop.
+    - The time runs by the clock, from the closing event's own time, and
+      includes time the computer slept. A laptop shut on Friday evening with
+      the chat closed finds the loop held on Monday.
+    - A resume, or any other change to the loop's controls, starts the time
+      again: a loop resumed while its chat is still closed waits another
+      `closed_hold_after`.
+    - A stop, a pause, the deadline and every hold listed next still come
+      first.
+    - `closed_hold_after` is a new configuration key. Configuration is read
+      strictly, so an earlier build refuses a configuration that sets it.
+  - **Every other hold wins and stays.** A stop, a pause, a hold for a person,
+    the send limit, the deadline and a declined turn are decided
+    first and are not cleared by opening the chat. With `wake_only`, provider
+    restrictions, account holds and token or cost limits still apply while the
+    chat is closed. If a copy answered a wake, opening the original chat alone
+    does not release the wake hold. Finish a turn there or resume the loop.
+    With a [limits file](#limits-from-a-tier-1-file-opt-in), a turn the
+    provider refused or restricted just before the chat closed still holds
+    the loop.
+  - **The no-progress limit waits too.** Time between two checks that both read
+    the chat as closed does not count toward
+    [`no_progress_timeout`](operations.md#no-progress-timeout). After the chat
+    is opened again, the loop has the time it had left. A limit already reached
+    still holds the loop, and time in which the supervisor was not running is
+    not added as closed time.
+  - **Running lanes finish.** Give [`looptender lanes wait`](native-lanes.md)
+    the lane IDs to read earlier results, even while the chat is closed.
+    Without IDs it waits for a lane to end after the command starts.
+  - **A loop an earlier build held** because its session ended stays held until
+    a person resumes it. If resumed while the chat is closed, the loop waits
+    for the same session. Opening the session alone does not clear that hold.
+  - **Only observed sessions.** A BB thread or a headless session that is gone
+    still holds its loop for a person.
 - **Silence is unknown, never idle.** A session that has said nothing for
   `stale_after` reads unknown (except one whose last turn
   [ended at a usage limit](#limits-from-a-tier-1-file-opt-in)), so does one not yet seen, and so does the file
@@ -403,8 +552,8 @@ lines of the one configured session and, of those, only these:
 This is the default; a loop can opt in to [idle wakes](#waking-an-observed-session-opt-in).
 Every rule that would wake, nudge, re-prompt, stop, hand off or switch the loop
 records why it did not, and the reason ends "observed only: looptender never
-sends to, wakes or stops this session". A gone session holds for a person, as
-any gone target does. `status` prints an `observed:` line and reports `task:
+sends to, wakes or stops this session". A closed chat [waits](#a-closed-chat-waits)
+and holds nothing. `status` prints an `observed:` line and reports `task:
 none`; from v0.7.0 neither it nor `doctor`, `validate` or `context` describes a
 prompt, a wake policy or repeated sends for such a loop, since it has none; its JSON marks `targetAgent.observed`. The dock and panel JSON set
 `observed` (and `observedWakes` when opted in to idle wakes) on the loop, and a
@@ -438,6 +587,9 @@ loop:
     send: wake_only
 ```
 
+`init` can write this for a new loop after you read what it will send:
+[turning wakes on at setup](#turning-wakes-on-at-setup).
+
 - **Which rules apply.** With `send: wake_only` the ordinary decision rules run.
   Only an ordinary wake of an idle session, one wake after a usage limit
   resets, and the holds are acted on.
@@ -460,8 +612,8 @@ loop:
   byte limit explicitly.
   - With `loop.prompt_goal`, the goal text counts toward this limit;
     `prompt_goal_on_change` sends the full goal only when it may be new.
-    Setup refuses `--with-goal`, `--task` and `--task-file` for
-    `--agent sessionpipe`, so none of them shortens a wake.
+    Setup refuses `--with-goal` for `--agent sessionpipe`. With
+    `--wake-when-idle` it refuses a text that makes the wake too large.
   - The audited Sessionpipe 0.18.6 source separately limits ask text to 20,000
     UTF-16 code units ([text check](https://github.com/spacesheep-dev/sessionpipe/blob/a41f397d8f9ab61cfc2bf39a98cc73715d5933d1/packages/cli/src/ask.ts#L149-L151)).
     Its local daemon also bounds the decoded JSON request to 65,536 UTF-16 code
@@ -566,14 +718,8 @@ loop:
     [stand-in check](testing.md#a-wake-delivered-to-a-stand-in-agent),
     Sessionpipe 0.22.1 refused a wake to a Codex session that had just been
     written to, with `harness`.
-  - **A Claude Code session open in a window is not refused.** Seen on
-    2027-01-01 with Sessionpipe 0.22.1: a copy of the session answers the wake,
-    and the open chat shows nothing, unless `sessionpipe wait` is running in the
-    background of that chat. With it running, a wake was answered in the same
-    chat in 13.5 seconds, with no copy. That was seen once, in VS Code 1.151.1
-    on macOS with Claude Code extension 2.1.358. The words typed in the chat
-    were: "Run `sessionpipe wait` in the background and keep it running." Claude
-    started it again by itself afterwards.
+  - **A Claude Code chat that is not listening is not refused:** nothing is
+    sent to it ([above](#a-claude-code-chat-has-to-be-listening)).
   - **Still running then:** the wake is a delivery under way.
   - **Failed without a refusal code:** whether it reached the session is
     unknown, and it is not retried at once.
@@ -632,7 +778,95 @@ loop:
   build, or the copy a rollback restores) refuses a configuration that has
   it. Such a build stops checking that loop: it neither observes nor sends.
   Add `send: wake_only` only once every supervisor of the loop runs a build
-  that has it; to go back, remove the line first.
+  that has it; to go back, remove the line first, and the loop's `prompt` or
+  `prompt_file` with it.
+
+<a id="turning-wakes-on-at-setup"></a>
+
+#### Turning wakes on at setup (from v0.7.0)
+
+```sh
+looptender init --agent sessionpipe --session claude-code:<id> \
+  --wake-when-idle --task-file wake.md --max-sends 20
+```
+
+Setup asks what it asks for any observed session, then prints a review and
+writes only after you type `yes` at a macOS or Linux terminal that can
+discard and report queued input. Piped input, another answer or end of input
+writes nothing. `--dry-run` prints the review and the configuration, asks
+nothing and writes nothing.
+
+- **What the review shows**, read from the configuration about to be written:
+  the session, the whole text of the wake with its size, when and how often it
+  is sent, how many times at most, the command that sends it, what is never
+  sent, what you turn on in Sessionpipe, and how to stop it. Hidden characters
+  in the text are shown as escapes. Setup rejects task lines starting with
+  `[looptender:away id=`, which is reserved for the away notice.
+- **When a wake is sent.** To a Claude Code chat, only while the chat
+  [runs `sessionpipe wait`](#a-claude-code-chat-has-to-be-listening). The review shows the words to type, and setup ends with
+  them ([below](#a-wake-in-an-open-chat)).
+- **What it writes:** `send: wake_only`, your text as `wake.md` beside the
+  configuration, `limits.max_sends` from `--max-sends`, and
+  [`progress.idle_spacing`](configuration.md#spacing-idle-wakes-that-changed-nothing)
+  of `first: 10m`, `max: 50m`. An idle session is then woken at the first idle
+  check, after 10, 20 and 40 minutes, and every 50 minutes after that, until
+  the send limit holds the loop for you. Looptender cannot see whether a wake
+  changed anything, so the spacing does not start over when you use the
+  session yourself.
+- **What it needs:** `--task` or `--task-file`, and `--max-sends` of at least
+  1. There is no default limit.
+- **What it refuses:** `--non-interactive` and `--json`; a wake over 20,000
+  bytes; any flag the review does not show, such as `--with-goal`,
+  `--fallback`, `--deadline` or `--no-idle-spacing`; and a BB thread or a
+  supervised session. That last check is cooperative: it is not proof that a
+  person is there, and the configuration can still be edited by hand.
+- **What you run yourself:** setup prints `sessionpipe ask on` and
+  `sessionpipe control folders add <folder>` and runs neither. Until both are
+  done nothing reaches the session.
+  `doctor` says when asking is off. Setup ends with the
+  [text to paste into the chat](#the-text-for-the-chat), which has the words for a
+  chat open in a window.
+
+It makes a new loop. To turn wakes on for a loop you already have, edit its
+configuration as above. This path was run against the real program only as far
+as its refusals ([what was checked](testing.md#a-wake-setup-the-real-program-refuses)).
+
+<a id="a-wake-in-an-open-chat"></a>
+
+#### A wake in a chat you have open
+
+Type this in the chat once; setup prints it for you:
+
+```text
+Run `sessionpipe wait` in the background and keep it running.
+```
+
+- **While it runs,** sessionpipe hands the wake to that command, the command
+  ends, and Claude Code starts a turn in the same chat, with the chat's own
+  permissions. `sessionpipe control status --json` lists the session under
+  `waiting` when it is ready.
+- **Without it, nothing is sent,** and `status` says what to type
+  ([the rule](#a-claude-code-chat-has-to-be-listening)). Sessionpipe itself would
+  answer from [a copy of the session](#a-wake-answered-by-a-copy), and the chat
+  would show nothing.
+- **Each wake ends the command,** so it has to be started again. Claude did that
+  by itself both times it was tried. If it does not, the next
+  wake is not sent.
+- **Closing the chat's tab ends the session** and the command with it. The loop
+  then holds for a person. After reopening the chat, type the line again and run
+  `resume`.
+- Asking must be on and the folder allowed, as for any wake.
+
+**Seen on 2027-01-01,** on macOS with Claude Code and sessionpipe 0.22.1. Three
+wakes reached a real session, all before Looptender looked for the command first.
+A copy answered
+[the first](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01). The
+other two were answered in a chat open in VS Code, with `sessionpipe wait`
+running in it: [one in 13.5 seconds](testing.md#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01),
+[one in 7.8](testing.md#lanes-from-a-vs-code-chat-2027-01-01). An open Codex chat is
+not known to answer a wake, and sessionpipe may refuse it: the review says so, and
+setup does not print the words for it. Other agents, Linux
+and Windows have not been checked.
 
 <a id="one-wake-after-a-limit-resets"></a>
 
@@ -818,7 +1052,46 @@ which session and which turn a line belongs to. Every other field, including
 of a tool, is dropped unparsed: it is never decoded, kept, logged or shown.
 The reader's record, `targets/<id>/sessionpipe-limits.json` (owner-only),
 holds its position in the file, the mapped class of the last errored turn with
-that turn's time, and the last reading's windows.
+that turn's time and sequence number, and the last reading's windows.
+
+With a limits file configured, the events reader also keeps the failed turn's
+sequence number. The two readers match the end of the turn by sequence, even
+when two turns have the same timestamp. This assumes one sender for the
+session. An earlier reader record may lack the number. The reader looks for
+the end within its 4 MiB read window. If an older closed record cannot be
+matched safely, the reopened chat reads as unknown until a later turn. No
+wake or requested lane starts from that reading. Neither record keeps the
+error text. A reader cannot restore evidence an earlier build discarded.
+
+If the limits reader cannot recover an older sequence number, the next
+saving check records that result in version 2 of the limits record. Until
+then, each read-only check can repeat the bounded search. An older build
+can reread the file after a downgrade.
+
+**An error notice is searched for once.** When the session reports an error
+notice and no failed turn, the events reader looks back once, at the check
+after the notice and over at most 4 MiB, for a failed turn it may have
+missed, and keeps the result with that notice:
+later checks do not search again until another error notice arrives. A
+read-only look made before the first saving check repeats it.
+
+**An events file over 4 MiB.** The look back covers the last 4 MiB. When the
+end of the last turn lies before that, the reader cannot match it, and the
+session reads unknown until its next turn. Nothing is sent from that
+reading.
+
+**Going back to an earlier build.** With a limits file, the events reader's
+record (`sessionpipe-read.json`) names more states of a session than an
+earlier build knows: a turn in progress, a failed turn, a chat closed with or
+without a failed turn, a chat reopened after one, and an error notice already
+searched for. The record keeps schema 4, because an earlier build can still
+read it: it reads such a state as unknown and sends nothing. The next
+`session.heartbeat` then reads as working, also for a chat that was closed,
+and the next turn event reads as usual. An earlier build also refuses the
+`limits_file` key, so remove the key before going back. Without a limits
+file the record holds only states an earlier build knows. The
+[rollback test](testing.md#what-the-rollback-test-covers) runs the previous
+release on such a record.
 
 **The class table.** A class maps only for the harness that sends it, and only
 as written:
@@ -846,7 +1119,13 @@ or switch-back, so a limit never moves it. A limit gives five things:
   the reset time is unknown and the reason says so.
 - *The limit outlasts the silence.* A session at a limit says nothing more, so
   a turn that ended at a limit goes on reading as one after `stale_after`, until
-  the session's next event. Every other silent session still reads unknown.
+  the next turn. Closing and reopening the same chat does not reset the
+  allowance or erase a used wake. Nothing is sent while the chat is closed.
+  A heartbeat after reopening means work is under way and prevents a wake,
+  even when the reset is due, until the session sends an idle notice
+  (`attention.needed` of kind `idle`): it then reads as reopened after the
+  failed turn again, and the one wake for the reset can go. A matched
+  provider restriction still holds.
 - *A way to carry on.* `status` and `doctor` show a command that starts a lane
   meanwhile, which you run ([how](native-lanes.md#carry-on-at-a-limit)).
 - *No wake into a limit.* With `send: wake_only`, a session that is between
@@ -878,10 +1157,14 @@ loops on this device hold until a person clears it.
   one and doctor reports the DACL check and cannot confirm the file is private.
 - The same path as `events_file`.
 
-When the limits file is missing, refused or not yet caught up, the loop reads
-exactly as a loop that did not opt in: tier-0 state, every error of class
-unknown. Only doctor reports it, and only when a person runs it: a check keeps
-no record of why the limits file was not read, and `status`, Studio and the
+If the limits file is readable but the matching error has yet to arrive, the
+failed turn stays unclassified across a close and reopen. No wake or requested
+lane starts on that reading. A later turn supersedes it.
+
+When the limits file is missing or refused, the loop uses tier 0 alone.
+Reopening can then read as idle. Only doctor reports the file problem when
+a person runs it. A check keeps no record of why the limits file was not
+read. `status`, Studio and the
 loop's history show nothing about it. Run doctor after opting in, and again
 when a loop that should read a limit reads unknown.
 
@@ -931,7 +1214,7 @@ mode check alone cannot tell you who can read the data.
 | `agent.<id>.hooks_run` | for `codex` only: the session's last two events are turn ends with nothing of its own between them (warning), which is what arrives while Codex has [not been told to trust the hooks](#codex-runs-hooks-only-once-trusted). Unavailable until there is enough to tell |
 | `agent.<id>.limits_sink` | with `limits_file` only: no file sink writes the limits file, or it sends tier 0 (no limits) or above tier 1 (prompts and replies; refused). Warning when it is paused |
 | `agent.<id>.limits` | without `limits_file`, never: it says usage and error classes are not read. With it: the limits file is missing (a warning when the sink is set up), is not a regular file, or, on Unix, can be written by group or other users, or read by them while its folder, after following links, is not open to its owner only. That last one is an error, where the tier-0 events file gets a warning: looptender refuses the file. Windows reports the DACL check instead of mode bits and cannot confirm the file is private |
-| `agent.primary.session` | the session has ended and not started again, or it reads between turns, working, waiting on a person, errored or at a usage limit while the loop is held for a person (both warnings; unavailable when its state is unknown). With `limits_file` it says when the session is at a usage limit, with the time to the reset if known. It reads the events file, and the limits file where one is set, as a check does, keeps nothing, and leaves the loop's place in each where it was. Printed after the steps above and not counted by `next` |
+| `agent.primary.session` | the chat is closed, or it reads between turns, working, waiting on a person, errored or at a usage limit while the loop is held for a person (both warnings; unavailable when its state is unknown). With `limits_file` it says when the session is at a usage limit, with the time to the reset if known. It reads the events file, and the limits file where one is set, as a check does, keeps nothing, and leaves the loop's place in each where it was. Printed after the steps above and not counted by `next` |
 | `agent.<id>.next` | some step above needs attention: it repeats that step's fix |
 
 Without the `sessionpipe` command, doctor warns and still checks the file.
@@ -977,7 +1260,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [fifteen tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [seventeen tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -1022,12 +1305,12 @@ CI and on request anywhere:
   with the loop's task, and `status` shows the `wake:` line until it answers;
 - when that stand-in also [fires the session's own hooks](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)
   in the order of a `codex exec` turn, the loop reads working during the
-  woken turn, then gone.
+  woken turn, then closed.
 
 A further test runs a whole observed loop against the program: a session that
 [ends and starts again](testing.md#a-session-that-ends-and-starts-again) under
-the same id holds the loop, doctor says when it is back, and a person's
-`resume` continues the checks.
+the same id makes the loop wait, doctor says the chat is closed, and the loop
+carries on by itself once it has started again.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and
@@ -1119,23 +1402,24 @@ read either: a link taken from a file another program writes is not launched.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):
   started, working and ended read as expected, and doctor's steps matched.
-  On 2027-01-01 one wake was answered by a copy of the session
+  On 2027-01-01 wakes reached a real session
+  ([a wake in an open chat](#a-wake-in-an-open-chat)): a copy of the session answered one
   ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01))
-  and one [in the chat itself](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself). The
+  and the chat itself answered [with `sessionpipe wait` running in it](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself). The
   [real-program check](#checked-against-the-real-program) runs sessionpipe
   itself with fictional hook events and no agent. Everything else is
   tested with fixture files and a stand-in for the sessionpipe command.
 - **A headless `claude -p` session cannot be woken.** It ends with its turn:
   it sends `session.ended` in the same second as `turn.ended`, so it reads as
-  gone and the loop holds for a person. Only a session that stays open (an
+  closed and the loop [waits](#a-closed-chat-waits). Only a session that stays open (an
   interactive one, or `claude -p --input-format stream-json` with its input
   kept open) is ever idle.
 - **A session whose woken turn ends the session takes one wake.** Sessionpipe
   delivers a wake to a Codex session by running a headless turn. Its recorded
   `codex exec` hook payloads end with `SessionEnd`; with a stand-in agent
   firing hooks in that order through the real program, the check after the
-  woken turn reads gone and holds the loop for a person, and a `resume`
-  holds it again until the session starts again
+  woken turn reads closed, and the loop [waits](#a-closed-chat-waits), sending
+  nothing, until the session starts again
   ([test](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)). Not
   confirmed with a real Codex turn.
 - **Two cases in which sessionpipe refuses a wake with `harness`** ("no Claude
@@ -1148,9 +1432,10 @@ read either: a link taken from a file another program writes is not launched.
     transcript for sessionpipe to find it by.
 - **A Claude Code chat that does not listen is not woken.** Looptender
   [looks first](#a-claude-code-chat-has-to-be-listening). With
-  `sessionpipe wait` running in the background of an open chat, one wake was
-  [answered in the chat itself](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself)
-  on 2027-01-01. Without it sessionpipe 0.22.1 answered from a copy and the
+  `sessionpipe wait` running in the background of an open chat, two wakes were
+  answered in the chat itself on 2027-01-01, one in the
+  [wake trial](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself)
+  and one in the [lanes trial](testing.md#lanes-from-a-vs-code-chat-2027-01-01). Without it sessionpipe 0.22.1 answered from a copy and the
   chat showed nothing, seen the same day before looptender looked first
   ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)).
 - **Sessionpipe's service must run as the person.** In the

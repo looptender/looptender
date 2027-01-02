@@ -328,6 +328,9 @@ func sharedLoopWarnings(cfg *config.Config, others []otherLoop) []string {
 
 func noteSupervisor(cfg *config.Config) {
 	id, ok := session.Of(cfg.Loop.Agent)
+	if !ok {
+		id, ok = session.Observed(cfg.Loop.Agent)
+	}
 	if !ok || cfg.Path() == "" {
 		return
 	}

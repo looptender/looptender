@@ -284,7 +284,7 @@ The existing limits stay as they are. No sign-in or key goes into a machine with
 
 **Unproven or missing:**
 
-- No wake has been delivered to a real session. Observation was checked live once, on 2026-11-24.
+- No wake had been delivered to a real session when this was written; [three were on 2027-01-01](../sessionpipe.md#a-wake-in-an-open-chat). Observation was checked live once, on 2026-11-24.
 - No installed receiver, phone or upstream conformance check has been tried for reporting.
 - At tier 0, every error is `unknown`: no limit, no reset time. So fallbacks, routes and switch-back are refused for this adapter.
 - A headless session cannot be woken at all; it reads as gone.

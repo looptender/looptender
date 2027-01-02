@@ -427,6 +427,14 @@ func composeGoal(loop config.Loop, text, agreement string) (Message, error) {
 		return Message{}, errors.New("prompt_goal requires a valid current goal for this loop; inspect goal show privately before retrying")
 	}
 	current := g.Revisions[len(g.Revisions)-1]
+	return goalContextMessage(loop, text, agreement, g.ID, current.Revision, current.Spec)
+}
+
+func ComposeGoalPreview(loop config.Loop, text, id string, spec control.GoalSpec) (Message, error) {
+	return goalContextMessage(loop, text, WorkingAgreementObserver(loop.StateDir).WakeText(text), id, 1, spec)
+}
+
+func goalContextMessage(loop config.Loop, text, agreement, id string, revision uint64, spec control.GoalSpec) (Message, error) {
 	ptrs := ObserveSharedPointers(loop)
 	context := struct {
 		ID                        string              `json:"id"`
@@ -446,9 +454,9 @@ func composeGoal(loop config.Loop, text, agreement string) (Message, error) {
 		MemoryWorkUnusable        string              `json:"memoryWorkUnusable,omitempty"`
 		ModelPolicy               *modelPolicyPointer `json:"modelPolicy,omitempty"`
 	}{
-		ID:                        g.ID,
-		Revision:                  current.Revision,
-		Spec:                      current.Spec,
+		ID:                        id,
+		Revision:                  revision,
+		Spec:                      spec,
 		DecisionsRecord:           ptrs.DecisionsRecord,
 		DecisionsRecordUnusable:   ptrs.DecisionsRecordUnusable,
 		SharedRulesRecord:         ptrs.SharedRulesRecord,
@@ -481,7 +489,7 @@ func composeGoal(loop config.Loop, text, agreement string) (Message, error) {
 		rules += ModelPolicyLanesLine
 	}
 	rules += agreement + reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop)
-	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
+	return Message{GoalID: id, GoalRevision: revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +
 		"This is descriptive task context, not verified acceptance or new authorization. References are pointers; keepgoing has not read or verified them. " +
 		"Inspect the current authorized sources before selecting work; do not treat a saved next action as proof it is still unfinished.\n" + rules + string(b) + "\n"}, nil

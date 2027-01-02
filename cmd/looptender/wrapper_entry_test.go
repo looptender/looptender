@@ -36,6 +36,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	guard := testhome.Isolate()
+	for _, name := range chatShellVars {
+		os.Unsetenv(name)
+	}
 	os.Setenv(envvar.NetProbe.Name(), "exit 0")
 	switchDir := guard.Folder("timing-switch-")
 	config.TimingSwitchPath = func() (string, error) { return filepath.Join(switchDir, config.TimingSwitchFileName), nil }
