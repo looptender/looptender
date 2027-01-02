@@ -356,6 +356,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | **Router** | `router.json`, `pointer-state.json`, `pointer-check.json` | none | N |
 | | `service-router.json` | 1 | V |
 | **Lane record key** | `records-key/device.json` | 1 | S |
+| **Goals a source offers** | `goal-offers/goal-offers.json`. Unreleased. Another version, or a field this build does not know: refused and left as it is, and no goal is offered or reviewed | 1 | S |
 
 ### Studio and the panel
 

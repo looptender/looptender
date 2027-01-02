@@ -228,7 +228,7 @@ func Closed(s State) bool {
 
 func KeepsGoal(s State) bool {
 	switch s {
-	case Offered, Reviewing, Confirmed, Started, Unknown:
+	case Offered, Reviewing, Confirmed:
 		return true
 	}
 	return false

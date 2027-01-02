@@ -88,6 +88,16 @@ offered -> reviewing -> confirmed -> started
 
 An offer is kept in Looptender's own folder, never in the project and never in the inbox folder. The goal text is deleted when the offer is declined, expires, is voided or failed. A started offer's text is kept as that loop's goal.
 
+How the record is kept, as built:
+
+- **One record per device**, `goal-offers.json`, in Looptender's own state folder for the user, with its own version number. A record of another version, or one that cannot be read, is refused and left as it is. It is not part of any loop's saved state.
+- **Text is kept only while it is needed.** The cleaned goal text is in the record while the offer waits, is under review or is confirmed. It is removed when the offer closes in any way: declined, expired, voided, failed, started, or ended with an unknown outcome. A closed offer keeps its digest, which is what "unchanged content" is compared with, and its review count. The source's reference is removed when the offer closes. A refused offer is recorded with its reason and no text.
+- **The stored text must still match.** Each time the record is read, the text of every open offer is compared with its recorded digest and length. An offer whose text no longer matches is voided with the reason `record_changed`, its text is removed, and it is never shown or confirmed.
+- **A terminal review also expires after 60 minutes.** A command that ends without an answer puts the offer back to waiting; a command that was killed leaves the review to expire, so the device's one open review is never held for good.
+- **A confirmed offer found with no outcome is unknown.** The command that confirms keeps the record locked until the start has ended, so a later reader that finds an offer still "confirmed" knows the outcome was lost.
+- **At most 20 offers wait** for a review on one device. The last 200 closed offers and 50 refusals are kept, all without text. An offer that ended with an unknown outcome is never among those removed, because it carries the notice a later review must show. When an older closed offer is removed, its reviews are added to a count kept per goal, so the per-goal limits do not depend on how many offers are kept.
+- **Size.** A new offer is refused while the record is over 4 MiB. A save that closes an offer is not refused for size; closing removes text, so it only makes the record smaller. A changed goal voids its earlier offer even when the new offer is refused by admission (the source is off, goals are paused, the project is not enabled or is stopped, or a cap is reached), because the content did change. Only the waiting limit is different: that check comes before the earlier offer is voided, so an offer refused for the waiting limit changes nothing.
+
 ### The goal is a copy
 
 The loop gets the goal **as the review showed it**. The core keeps its own copy and the loop reads that copy. A later change to the file does not reach the agent.
