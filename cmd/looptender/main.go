@@ -151,6 +151,9 @@ Control:
                            away, and agents in scope are told with their next wake (--level quiet|routine|extended);
                            back ends it and prints a summary built from records;
                            away status|line|ask|lower|summary|history [--json]
+  notes                    notes link|sync -c FILE --project DIR --stand-in-note FILE: trial only. link reads a
+                           note once, shows a review and records it for the loop when a person types yes; sync
+                           ticks the steps the agent recorded as finished and adds a status line
   stop                     Stop the running session on the next pass, then send nothing
   complete                 Mark the task finished; hold until resume. complete and await-user take
                            --request --via bb-plugin|bb-plugin-tool [--note-stdin]: leave a request for
@@ -377,6 +380,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return backCommand(e, rest)
 	case "away":
 		return awayCommand(e, rest)
+	case "notes":
+		return notesCommand(e, rest)
 	case "feedback-records":
 		return feedbackRecordsCommand(e, rest)
 	case "transfer":
