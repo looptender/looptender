@@ -271,6 +271,7 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		return exitFailed
 	}
 	defer l.Release()
+	defer enterCheckCaller()()
 	defer markSupervised(cfg.Loop.StateDir)()
 	if err := checkSupervision(cfg.Loop.StateDir, firstLease(leases)); err != nil {
 		recordRuntimeEvent(e, cfg.Loop.StateDir, "check_refused", "ownership_unverified", "", dryRun, "failed")
@@ -295,7 +296,15 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 	if fixedNow {
 		opts.Now = now
 	}
+	var gate *firstSessionGate
+	if !dryRun {
+		gate = newFirstSessionGate(cfg)
+		opts.BeforeSend, opts.AfterSend = gate.before, gate.after
+	}
 	res, err := supervise.Tick(e.ctx, cfg, opts)
+	if gate != nil {
+		gate.settle(e)
+	}
 	collectUsageAfterTick(e.ctx, cfg, res, dryRun)
 	if !dryRun {
 		awayDigestTick(e, cfg)
@@ -377,6 +386,7 @@ func daemonOwned(e env, cfg *config.Config, cfgPath string, dryRun, takeOver boo
 			return configLocationRefused(e, cfg, refusing, err)
 		}
 	}
+	defer enterCheckCaller()()
 	defer markSupervised(cfg.Loop.StateDir)()
 	lease, err := bindDaemonOwner(cfg.Loop.StateDir, takeOver)
 	if err != nil {

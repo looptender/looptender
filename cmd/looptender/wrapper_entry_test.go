@@ -51,7 +51,11 @@ func TestMain(m *testing.M) {
 	startFirstSessionByPerson = func() bool { return true }
 	productionPlainStartLaunch = plainStartLaunch
 	plainStartLaunch = func() (*coordinatorLaunchSlot, string) {
-		slot, _, err := openCoordinatorLaunchSlot(guard.Folder("plain-start-"), time.Now())
+		dir, err := filepath.EvalSymlinks(guard.Folder("plain-start-"))
+		if err != nil {
+			return nil, err.Error()
+		}
+		slot, _, err := openCoordinatorLaunchSlot(dir, time.Now())
 		if err != nil {
 			return nil, err.Error()
 		}

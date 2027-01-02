@@ -849,7 +849,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if code, ok := refuseStartForSuccession(e, cfg, "enable", false); !ok {
 			return code
 		}
-		return turnLoopOn(e, cfg, *f.note, *f.takeOver)
+		if problem := firstSessionEnableProblem(cfg, *f.cfgPath); problem != "" {
+			e.errf("%s", problem)
+			return exitFailed
+		}
+		code := turnLoopOn(e, cfg, *f.note, *f.takeOver)
+		if code == exitOK {
+			admitFirstSessionByPerson(cfg, firstSessionByEnable)
+		}
+		return code
 	case "stop":
 		return saved(stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately))
 	case "archive":
@@ -902,7 +910,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if *f.asLimit != "" {
 			e.ctx = context.WithValue(e.ctx, asLimitKey{}, *f.asLimit)
 		}
-		return saved(controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop))
+		code := saved(controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop))
+		if code == exitOK && cmd == "resume" {
+			admitFirstSessionByPerson(cfg, firstSessionByResume)
+		}
+		return code
 	case "session reset":
 		if *f.dryRun {
 			e.errf("session reset does not support --dry-run; no session reset")

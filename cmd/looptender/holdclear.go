@@ -2,6 +2,8 @@ package main
 
 import (
 	"os"
+	"strings"
+	"sync"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -25,8 +27,21 @@ func supervisedBy(stateDir string) bool {
 	return self != "" && session.CleanPath(marked) == self
 }
 
+var selfMark struct {
+	sync.Mutex
+	depth int
+	old   string
+	had   bool
+}
+
 func markSupervised(stateDir string) func() {
 	old, had := os.LookupEnv(control.SupervisedLoopVar)
+	selfMark.Lock()
+	if selfMark.depth == 0 {
+		selfMark.old, selfMark.had = old, had
+	}
+	selfMark.depth++
+	selfMark.Unlock()
 	if p := session.CleanPath(stateDir); p != "" {
 		os.Setenv(control.SupervisedLoopVar, p)
 	}
@@ -36,5 +51,38 @@ func markSupervised(stateDir string) func() {
 		} else {
 			os.Unsetenv(control.SupervisedLoopVar)
 		}
+		selfMark.Lock()
+		selfMark.depth--
+		selfMark.Unlock()
+	}
+}
+
+func environBeforeSelfMark(env []string) []string {
+	selfMark.Lock()
+	defer selfMark.Unlock()
+	if selfMark.depth == 0 {
+		return env
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, control.SupervisedLoopVar+"=") {
+			out = append(out, kv)
+		}
+	}
+	if selfMark.had {
+		out = append(out, control.SupervisedLoopVar+"="+selfMark.old)
+	}
+	return out
+}
+
+func adoptedSupervisor(stateDir string) func() {
+	if supervisedBy(stateDir) {
+		os.Unsetenv(control.SupervisedLoopVar)
+	}
+	left := enterCheckCaller()
+	unmark := markSupervised(stateDir)
+	return func() {
+		unmark()
+		left()
 	}
 }

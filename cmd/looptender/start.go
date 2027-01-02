@@ -205,11 +205,19 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		if !ok {
 			return exitFailed
 		}
-		refused := false
-		if slot != nil {
-			e.ctx = withStartNothingRan(e.ctx, &refused)
+		admitted, ok := startAdmitsFirstSession(e, cfg, ready, slot)
+		if !ok {
+			return exitFailed
 		}
+		refused, outer := false, e.ctx
+		e.ctx = withStartNothingRan(e.ctx, &refused)
 		code := startViaService(e, executable, abs, cfg, allowShare)
+		if code != exitOK && refused {
+			startNothingRan(outer)
+			if admitted {
+				removeFirstSession(cfg.Loop.StateDir)
+			}
+		}
 		switch {
 		case code == exitOK:
 			_ = slot.end(coordinatorLaunchDone, "")
@@ -366,6 +374,16 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 		return exitFailed
 	}
 	defer func() { _ = slot.end(coordinatorLaunchFailed, plainStartNotEnabled) }()
+	admitted, ok := startAdmitsFirstSession(e, cfg, ready, slot)
+	if !ok {
+		return exitFailed
+	}
+	on := false
+	defer func() {
+		if admitted && !on {
+			removeFirstSession(cfg.Loop.StateDir)
+		}
+	}()
 	monitor, err := daemoninfo.StartWithLease(cfg.Loop.StateDir, version, false, l.DiagnosticLease())
 	if err != nil {
 		e.errf("start: cannot open live daemon diagnostics; supervision was not enabled")
@@ -394,6 +412,7 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 	registered := publishEnabledLoop(e, cfg)
 	_ = tick.Release()
 	_ = slot.end(coordinatorLaunchDone, "")
+	on = true
 	startAcknowledged(e.ctx)
 	if ready != nil {
 		if err := ready(f, registered); err != nil {
