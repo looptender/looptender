@@ -15,6 +15,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/goalfiles"
 	"github.com/looptender/looptender/internal/goalinbox"
 	"github.com/looptender/looptender/internal/goaltext"
 	"github.com/looptender/looptender/internal/prompt"
@@ -39,12 +40,23 @@ type goalSourceFacts struct {
 	Label          string
 }
 
+type goalSourceWaiting interface {
+	waits(e goalOfferEntry) string
+}
+
+func goalOfferWaits(e goalOfferEntry) string {
+	if src, ok := goalSources[e.Source].(goalSourceWaiting); ok {
+		return src.waits(e)
+	}
+	return ""
+}
+
 type goalSource interface {
 	facts(e goalOfferEntry, now time.Time) goalSourceFacts
 	ended(e goalOfferEntry)
 }
 
-var goalSources = map[string]goalSource{}
+var goalSources = map[string]goalSource{goalfiles.Source: goalFilesSource{}}
 
 var goalsReviewNow = func() time.Time { return time.Now().UTC() }
 
@@ -63,8 +75,22 @@ func goalSourceEnded(e goalOfferEntry) {
 }
 
 func goalsCommand(e env, args []string) int {
-	if len(args) == 0 || args[0] != "review" {
-		e.errf("usage: looptender goals review [--agent claude|codex] [--name NAME]")
+	if len(args) == 0 {
+		e.errf(goalsUsage)
+		return exitUsage
+	}
+	switch args[0] {
+	case "review":
+	case "scan":
+		if len(args) != 1 {
+			e.errf(goalsUsage)
+			return exitUsage
+		}
+		return goalsScan(e)
+	case "folder":
+		return goalsFolderCommand(e, args[1:], startGoalInput)
+	default:
+		e.errf(goalsUsage)
 		return exitUsage
 	}
 	var o goalsReviewOptions
@@ -186,7 +212,7 @@ func (r *goalsReviewRun) next() (bool, error) {
 		for {
 			var e *goalOfferEntry
 			for i := range h.rec.Entries {
-				if h.rec.Entries[i].State == goalinbox.Offered {
+				if h.rec.Entries[i].State == goalinbox.Offered && goalOfferWaits(h.rec.Entries[i]) == "" {
 					e = &h.rec.Entries[i]
 					break
 				}

@@ -357,6 +357,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | | `service-router.json` | 1 | V |
 | **Lane record key** | `records-key/device.json` | 1 | S |
 | **Goals a source offers** | `goal-offers/goal-offers.json`. Unreleased. Another version, or a field this build does not know: refused and left as it is, and no goal is offered or reviewed | 1 | S |
+| **The goal folder** | `goal-files/goal-files.json`: the folder a person turned on, its projects, ready phrase and whether it appends to goal files, and per file what Looptender last saw, whether it started and the block it appended. Unreleased. Another version, or a field this build does not know: refused and left as it is, nothing is scanned and the source counts as off. The marker file in the goal folder, `.looptender-inbox.json`, has its own version 1 and is read strictly; one this build cannot read refuses the scan | 1 | S |
 
 ### Studio and the panel
 

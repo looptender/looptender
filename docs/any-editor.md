@@ -117,6 +117,49 @@ looptender stop -c ~/Library/Application\ Support/looptender/loops/my-app-plan/l
 
 `pause` holds the loop without stopping the agent's turn. See [controls](operations.md#starting-supervision).
 
+## A folder of goals, without naming the file each time
+
+A first part of a second way is built: a folder you set aside, where every plain text file is a goal. You write the goal, end it with `build it` on its own last line, and the file is offered for a review. It is built for macOS and Linux and checked only with offline fixtures; nothing about TextEdit itself has been verified.
+
+1. **Once, turn the folder on,** in Terminal. The folder must be outside every project. Name the projects a goal there may go to:
+
+   ```sh
+   looptender goals folder add ~/Goals --project example-app=~/code/example-app --default-project example-app
+   ```
+
+   It shows what Looptender will read and write in the folder and asks for a typed `yes`.
+
+2. **Write a goal** as a `.txt` or `.md` file directly in that folder, as ordinary text. To send it to another project you enabled, make `Project: name` its first line. End with the ready phrase on its own last line:
+
+   ```text
+   Add a page that greets the visitor by name.
+   Done when the example tests pass.
+   build it
+   ```
+
+3. **Look for goals,** then answer the review:
+
+   ```sh
+   looptender goals scan
+   looptender goals review
+   ```
+
+   The scan starts nothing. The review shows the goal and the permissions and starts the agent on a typed `yes`.
+
+4. **After the start, progress is in a second file beside yours,** `plan.progress.md` for `plan.txt`. Looptender never writes to your file.
+
+What to know:
+
+- **Nothing watches the folder yet.** You run `looptender goals scan` yourself.
+- **Save as plain text.** A new TextEdit document is rich text: choose Format, then Make Plain Text, and save it as `.txt`. A `.rtf` file is never opened or changed, and the scan says so.
+- **`Build it` works too.** TextEdit capitalises the phrase at the start of a line; case does not matter.
+- **A goal file is one goal.** Once it has a progress file beside it, it is not looked at again. Text you add to it later is not picked up: how a change or an answer is written when progress is in a second file is not decided. Save a new file for a new goal.
+- **One file instead of two is a choice,** `--append-to-goal-file` when you turn the folder on. Looptender then adds its lines at the end of your file. An editor that has the file open does not show them until you open the file again, and if you save, it may warn that the file changed; saving anyway removes Looptender's lines. Looptender adds them once more at the next scan and not again after that. Text you add below its lines that ends with the ready phrase is recorded as a change, but sending a change to the running loop is not built.
+- **A goal that names no project needs a default project.** Making a new project folder for it is not built.
+- **Not on Windows.** The commands answer with one line saying so.
+
+The details, and everything that is not built, are in [the file source, as built](design/goal-inbox.md#the-file-source-as-built).
+
 ## Limits to know about
 
 - **A restart of the computer ends the supervisor.** Run the same command again afterwards. It asks nothing when the agent already has a session; if the agent never started, it shows the review again. A [service](services.md) keeps checks running across restarts.
@@ -132,3 +175,4 @@ looptender stop -c ~/Library/Application\ Support/looptender/loops/my-app-plan/l
 - Whether TextEdit or any other editor reloads the progress file by itself.
 - Whether Claude Code honours a read rule for a path with a space. Such paths are refused.
 - Linux and Windows have not been tried by hand.
+- The goal folder's tests use plain files only. What an editor does with a file that was appended to while open was observed once, with TextEdit on macOS, and not with any other editor or system.

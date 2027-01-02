@@ -151,7 +151,7 @@ Every surface confirms the same offer with the same id, and the first valid conf
 
 ### The terminal review, as built
 
-`looptender goals review` shows the next waiting goal in a terminal and starts its loop on a typed `yes`. No source is built yet, so today it always answers that no goal is waiting; it is checked with fixtures only.
+`looptender goals review` shows the next waiting goal in a terminal and starts its loop on a typed `yes`. One source offers goals to it, [the folder of text files](#the-file-source-as-built); it is checked with fixtures only.
 
 - It is refused from a BB thread or a supervised session, when its output is not a terminal, and when the terminal cannot throw away what was typed before the question (cooperative checks).
 - The review lists the permissions first, then where the goal came from, the project and the route, then the first message in full, exactly as the agent receives it, and the limits. The goal is the last part of that message and is shown there once: whole, or its first lines with `goal` to read all of it. Any answer but `yes` declines the goal.
@@ -220,6 +220,67 @@ A step runs at most once a minute. If none of these runs, nothing is noticed and
 The command family is named `goals`, because `looptender inbox` already lists notices between loops.
 
 ## The file source
+
+### The file source, as built
+
+A first part of the file source is built, for macOS and Linux, and checked with offline fixtures only. It differs from the design below where it follows the later page on starting a goal and what comes back (`docs/design/goal-start-and-return.md`, in pull request #1799): a first line chooses the project, and a person may choose to have Looptender append a block to the goal file instead of writing a progress file beside it. Its source name is `files`.
+
+**Turning it on.** `looptender goals folder add FOLDER [--project NAME=FOLDER]... [--default-project NAME] [--phrase TEXT] [--append-to-goal-file]`, by a person in a terminal. It is refused from a BB thread, a supervised session or a terminal below one (a cooperative check), and when the answer cannot be typed after the review is read. It shows a review of what Looptender reads and writes in the folder and turns the folder on only on a typed `yes`. One folder per device. Off by default; `looptender goals folder off` turns it off, which anyone may do, and `looptender goals folder show` prints the settings and each file's last state.
+
+The folder is refused when it is a link, is reached through a link, is inside a Git working tree at any level above it, or holds or is inside a folder Looptender keeps its own files in. The same checks run at every scan. A project may not hold the folder, nor the folder a project.
+
+Setup writes the marker file `.looptender-inbox.json` (a random inbox id, the device's name, the time) if it is not there. A marker that names another device refuses setup; moving a folder to another device is not built. A scan reads nothing unless the marker names this device and this inbox. Turning the folder off leaves the marker.
+
+**One pass.** `looptender goals scan` looks at the folder once. Nothing runs it by itself yet. It starts nothing and sends nothing.
+
+- It lists the entries directly in the folder and takes regular files whose names end in `.txt` or `.md`, with one name, owned by the person. It skips names starting with `.` or `~`, names ending in `.progress.md`, a file with a progress file beside it, links and subfolders.
+- **Anything that is not plain text is left untouched.** A file named `.rtf`, `.rtfd`, `.doc`, `.docx`, `.odt` or `.pages` is never opened or changed, and the scan says so with how to save it as plain text. A `.txt` or `.md` file whose content starts with rich text codes is not offered and not changed. A new TextEdit document is rich text unless the person chooses Format, then Make Plain Text.
+- The ready phrase is matched without regard to case, by the core, so `Build it`, as TextEdit writes a typed `build it` at the start of a line, counts.
+- It reads a file's content when the file is new or its size, modification time or file numbers changed since the last look, and also while an earlier look left something that time alone changes (the ten quiet minutes, a cap). A file is opened without following a link and read up to 256 KiB.
+- A goal's identity is an id Looptender gives the file at the first look. The id follows the file by its device and inode numbers, and otherwise by its name, so a rename keeps it and so does an editor that saves by writing a new file under the same name. An edit therefore does not reset the goal's review counts.
+- Readiness, the caps and the counts are the core's: the source hands it the text, the time since the file was last seen to change, and the key.
+- A file that is gone has its waiting offer voided as removed.
+
+**The project.** A first non-empty line `Project: NAME` chooses among the projects a person enabled with `--project`, ignoring case, and is not part of the goal. A name nobody enabled is refused and creates nothing. A goal with no such line goes to the folder's `--default-project`. Without one it waits: making a new project folder under a home folder is not built, because setup still needs an existing Git project with a commit. The scan prints the label the new folder would get, cut to letters, digits and hyphens, at most 40 characters.
+
+**After a start: two files, by default.** When the terminal review's start ends as started, Looptender makes the progress file beside the goal file, `NAME.progress.md`, with the mechanism `looptender start --goal --progress-beside` uses: its own structured records only, rewritten when the loop's state changes, and only while it is the plain file Looptender created. The goal file is never written. If the progress file cannot be made, the fixed reason is recorded and it is not made later.
+
+Two files are the default because of what an open editor does. Observed once, with TextEdit on macOS: a window that had the file open never showed a line appended from outside, also after autosave and in iCloud Drive; with unsaved edits TextEdit warned that the file had changed, and saving anyway removed the appended line. With two files each file has one writer.
+
+With two files, a goal file with a progress file beside it is not looked at again, as the design below says, so **no change or answer is recognised in the goal file in this mode.** The accepted sentences describe a follow-up only as text after Looptender's newest block in the file; what that is when the blocks live beside it is not decided.
+
+**The block, when a person chose `--append-to-goal-file`.** The setup review then says, before the yes, that an open editor does not show Looptender's lines until the file is opened again and may save over them. When the start ends as started, Looptender appends one block at the end of the goal file:
+
+```text
+— Looptender —
+Started 2027-01-02 14:02 on example-device.
+Working in /fictional/example-app
+To see progress, run: looptender status -c "$HOME/.config/looptender/loops/example/looptender.yaml"
+— end —
+```
+
+- Every line is fixed text with values from Looptender's own records: the time the offer closed as started, the device, the project folder a person enabled, and the loop's configuration path. No agent or transcript text.
+- It is appended, never written over, and never from an earlier copy: the file is opened for appending without following a link, its device and inode numbers are compared with those of the last look, its content is read again at that moment, and the block is written only if the goal in it still has the digest the person confirmed. After the write the content is read once more and must be the earlier bytes followed by the block.
+- If the file changed after the review, or another file took its name, nothing is written, the fixed reason is recorded (`changed_since_the_review`, `another_file`), and the block is not added later. The loop has started all the same; `goals scan` and `goals folder show` say why the block is missing.
+- If the record was in use when the start ended, the next scan adds the block, or makes the progress file, under the same checks.
+- Looptender records the length and SHA-256 of everything before the block, and the block's text. That record decides what is the person's text; the marking lines decide nothing in a file Looptender has a record for.
+
+**Saved over.** An editor that had the file open may save its older copy over the block. At the next scan, when everything before the block is as recorded and the block is nowhere after it, Looptender appends the block once more, after whatever the person typed meanwhile. It does this once per block. If the block is gone again it writes nothing more and says so. A block that is still there, directly after the recorded text or further down, is never added twice.
+
+**Text after the newest block, in a file Looptender appended to.** What follows the recorded text, without the block itself, is the person's next text. When it ends with the ready phrase it is offered to the core as a change, under the file's id with the block's number, so it has its own review counts. Without the phrase nothing is offered, whatever the wait. **A change is only offered; it is not delivered.** No review shows it and nothing starts from it, because delivering it to the loop that started, as a reply or a new goal revision, is not built. "Start without asking" is not built either.
+
+**What is refused for now.**
+
+| Case | What happens |
+| --- | --- |
+| The text before the block changed | Nothing from the file is offered and a waiting change is voided. Offering the whole content for a review is not built |
+| A file Looptender has no record for holds a line that is exactly the block's first line | Not offered. Here the marking line only ever refuses |
+| A file over 256 KiB, not valid UTF-8, or a goal over 64 KiB | Not offered, with the reason |
+| Windows | `goals folder add` and `goals scan` answer with one fixed line and read nothing. The checks need a file's device and inode numbers and an open that follows no link |
+
+**Not built:** anything that runs the scan by itself; a change or an answer in a goal file whose progress is beside it; pausing the folder; a standing stop on the project (the source always reports none, so a confirmation is not refused for it); project subfolders; the starter file; the line beside an `.rtf` file; the `Change` and `Answer` headings; a progress file for a person who turns appending off; the Studio, menu, notification and Telegram surfaces.
+
+**The record.** `goal-files/goal-files.json` in Looptender's own state folder, version 1, with its own lock: the folder's settings, with whether a person chose appending, and, per file, the id, name, file numbers, size and times of the last look, the last state word, and for a started goal the project, the recorded length and digest, whether it started, the block and whether it was put back. It holds no goal text. A record of another version or with a field this build does not know is refused and left as it is; then nothing is scanned and the source counts as off.
 
 ### Set up
 
