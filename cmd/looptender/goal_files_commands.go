@@ -146,7 +146,7 @@ func printGoalFolderReview(w io.Writer, set goalFolderSettings, markerThere bool
 		fmt.Fprintln(w, "  You chose to have Looptender add its lines to the goal file itself. After you answer yes to a goal's review and its loop has started: one block of Looptender's own lines at the end of that goal's file, saying when it started, where the project is and how to see progress. It only adds at the end and never changes, moves or removes what is there.")
 		fmt.Fprintln(w, "  KNOW THIS FIRST: an editor that has the file open, TextEdit for one, does not show those lines until you open the file again. If you then save, it may warn that the file changed, and saving anyway removes Looptender's lines. Looptender adds them once more at the next scan, and not again after that.")
 	} else {
-		fmt.Fprintln(w, "  After you answer yes to a goal's review and its loop has started: one progress file beside that goal's file, named like it and ending in .progress.md, rewritten when the loop's state changes, for as long as that loop runs and also after this folder is turned off. Your goal file is never written, and after the start it is not read again.")
+		fmt.Fprintln(w, "  After you answer yes to a goal's review and its loop has started: one progress file beside that goal's file, named like it and ending in .progress.md, rewritten when the loop's state changes, for as long as that loop runs and also after this folder is turned off. Your goal file is never written, and after the start it is not read again. If the file was changed or replaced after it was last looked at, no progress file is made.")
 	}
 	fmt.Fprintln(w, "  Nothing else, and no other file. A file whose name says it is not plain text, such as one ending in .rtf, is never opened or changed. A .txt or .md file that turns out to hold rich text is opened, found so, and left as it is.")
 	fmt.Fprintln(w, "Who can run the scan")
@@ -388,9 +388,15 @@ func (s *goalsScanRun) offer(r *goalFileRecord, d goalFileOffer) {
 }
 
 func (s *goalsScanRun) file(r *goalFileRecord, seen goalFileSeen) {
-	changed := r.see(seen, goalFilesNow())
 	started := s.offers.latest(goalinbox.GoalKey{Source: goalfiles.Source, Identity: goalfiles.Key(r.ID, r.Round)})
 	owed := !r.Started && r.Problem == "" && started != nil && started.State == goalinbox.Started
+	if owed && !s.set.Append {
+		goalFileStartedWrite(s.set, s.folder, r, *started)
+		r.see(seen, goalFilesNow())
+		s.say(r, r.State)
+		return
+	}
+	changed := r.see(seen, goalFilesNow())
 	if r.Problem != "" {
 		r.Retry = false
 		s.say(r, r.Problem)

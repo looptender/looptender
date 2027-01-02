@@ -158,6 +158,7 @@ What to know:
 - **Turning the folder off does not stop a loop that already started.** `looptender goals folder off` stops the scan and the reviews. A running loop keeps rewriting its progress file beside the goal until you stop the loop.
 - **An agent's session can run the scan.** A scan starts nothing. In the folder it can write only the progress file or the lines for a goal whose start you confirmed, when those could not be written at the start, and put Looptender's lines back once.
 - **Two goals, one progress file name.** `plan.txt` and `plan.md` would both get `plan.progress.md`, so once that file is there the other goal is not read, and the scan says so. A file of your own with that name has the same effect.
+- **Keep the folder out of every repository.** A folder inside a Git working tree or a bare repository is refused. A repository somewhere else that names this folder as its work tree (`core.worktree` or `GIT_WORK_TREE`) is not detected, because nothing in or above the folder shows it; do not set one up.
 - **A goal that names no project needs a default project.** Making a new project folder for it is not built.
 - **Not on Windows.** The commands answer with one line saying so.
 

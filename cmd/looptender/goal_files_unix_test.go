@@ -923,6 +923,87 @@ func TestNothingIsWrittenForAStartAfterTheFolderWasTurnedOffOrChanged(t *testing
 	}
 }
 
+func TestNoProgressFileIsMadeBesideAFileChangedOrReplacedSinceTheReview(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		held   bool
+		change func(f *goalFilesFixture, t *testing.T)
+		made   bool
+	}{
+		{"another file under the same name", false, func(f *goalFilesFixture, t *testing.T) { f.saveOver(t, "plan.txt", fictionalFileGoal) }, false},
+		{"new text in the same file", false, func(f *goalFilesFixture, t *testing.T) {
+			f.write(t, "plan.txt", fictionalFileGoal+"One more fictional-files line.\n")
+		}, false},
+		{"removed", false, func(f *goalFilesFixture, t *testing.T) {
+			if err := os.Remove(filepath.Join(f.folder, "plan.txt")); err != nil {
+				t.Error(err)
+			}
+			f.write(t, "other.txt", "A fictional-files note.\n")
+		}, false},
+		{"replaced before the scan makes the file up", true, func(f *goalFilesFixture, t *testing.T) { f.saveOver(t, "plan.txt", fictionalFileGoal) }, false},
+		{"unchanged when the scan makes the file up", true, func(f *goalFilesFixture, t *testing.T) {}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newGoalFilesFixture(t)
+			f.on(t)
+			f.write(t, "plan.txt", fictionalFileGoal)
+			f.scan(t)
+			starts := f.starts
+			var held *goalFilesHold
+			startDetached = func(env, string, string, bool) int {
+				*starts++
+				if c.held {
+					h, err := acquireGoalFiles()
+					if err != nil {
+						t.Error(err)
+					}
+					held = h
+				} else {
+					c.change(f, t)
+				}
+				return exitOK
+			}
+			if code, out, errOut := f.review("yes"); code != exitOK || *f.starts != 1 {
+				t.Fatalf("%d\n%s\n%s", code, out, errOut)
+			}
+			if c.held {
+				if _, err := os.Lstat(filepath.Join(f.folder, "plan.progress.md")); !os.IsNotExist(err) {
+					t.Fatalf("a progress file was made while the record was in use: %v", err)
+				}
+				held.Release()
+				c.change(f, t)
+			}
+			for i := 0; i < 2; i++ {
+				*f.now = f.now.Add(time.Minute)
+				out := f.scan(t)
+				_, err := os.Lstat(filepath.Join(f.folder, "plan.progress.md"))
+				if c.made != (err == nil) {
+					t.Fatalf("the progress file beside the goal: %v\n%s", err, out)
+				}
+				if !c.made && c.name != "removed" && !strings.Contains(out, "plan.txt: "+goalFileSentence(goalFileReplacedBeside)) {
+					t.Fatalf("the scan does not say why no progress file is made:\n%s", out)
+				}
+				if c.made && !strings.Contains(out, "plan.txt: its loop started; progress is in the progress file beside it") {
+					t.Fatalf("scan: %s", out)
+				}
+			}
+			var r *goalFileRecord
+			rec := f.record(t)
+			for i := range rec.Files {
+				if rec.Files[i].ID == "fictionalfile1" {
+					r = &rec.Files[i]
+				}
+			}
+			if r == nil || !r.Started || r.Beside != c.made || c.made != (r.Problem == "") || !c.made && r.Problem != goalFileReplacedBeside {
+				t.Fatalf("%+v", rec.Files)
+			}
+			if len(f.offers(t)) != 1 || *f.starts != 1 {
+				t.Fatalf("a started goal was offered or started again: %+v", f.offers(t))
+			}
+		})
+	}
+}
+
 func TestAStartWithAnUnknownOutcomeWritesNothingInTheGoalFolder(t *testing.T) {
 	for _, appending := range []bool{false, true} {
 		t.Run(fmt.Sprintf("appending %v", appending), func(t *testing.T) {

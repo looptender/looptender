@@ -97,6 +97,17 @@ func (g *goalFolderHandle) list() ([]goalFileSeen, []string, error) {
 	return out, rich, nil
 }
 
+func (g *goalFolderHandle) stat(name string) (goalFileSeen, string) {
+	named, err := g.root.Lstat(name)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return goalFileSeen{}, goalFileGone
+	case err != nil:
+		return goalFileSeen{}, goalFileUnread
+	}
+	return goalFileSeenOf(name, named)
+}
+
 func (g *goalFolderHandle) open(name string, flag int) (*os.File, goalFileSeen, string) {
 	named, err := g.root.Lstat(name)
 	switch {

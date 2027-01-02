@@ -14,6 +14,8 @@ func (g *goalFolderHandle) list() ([]goalFileSeen, []string, error) {
 	return nil, nil, errGoalFilesUnsupported
 }
 
+func (g *goalFolderHandle) stat(string) (goalFileSeen, string) { return goalFileSeen{}, goalFileUnread }
+
 func (g *goalFolderHandle) read(string) ([]byte, goalFileSeen, string) {
 	return nil, goalFileSeen{}, goalFileUnread
 }
