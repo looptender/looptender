@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"sync/atomic"
@@ -235,6 +236,8 @@ PR observations (requires configuration and an initialized loop):
 
 Tools (no config needed):
   init                     Guide setup of a disabled loop outside the checkout
+  finish LOOP              Finish the setup of an observed session in one review: its sink, the loop
+                           itself and, if you add them, wakes and lanes; only from a person's terminal
   pr-backlog               Check configured GitHub PR WIP policy (read-only)
   pr-ready                 Check exact head/base readiness (read-only)
   outcome                  Which delivery stages a PR's evidence supports, merge to verified (read-only)
@@ -478,6 +481,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return doctor(e, rest, doctorExec)
 	case "init":
 		return initLoop(e, rest)
+	case "finish":
+		return finishCommand(e, rest, os.Stdin, exec.LookPath, doctorExec)
 	case "version", "--version":
 		fmt.Fprintln(stdout, version)
 		return exitOK
@@ -839,12 +844,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if code, ok := refuseStartForSuccession(e, cfg, "enable", false); !ok {
 			return code
 		}
-		code := controlCmd(e, cfg, cmd, *f.note, *f.takeOver)
-		if code == exitOK {
-			noteSupervisor(cfg)
-			publishEnabledLoop(e, cfg)
-		}
-		return code
+		return turnLoopOn(e, cfg, *f.note, *f.takeOver)
 	case "stop":
 		return saved(stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately))
 	case "archive":

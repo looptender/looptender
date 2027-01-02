@@ -2459,6 +2459,11 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 		caller := os.Getenv("BB_THREAD_ID")
 		transfer := cmd == "enable" && caller != "" && f.Ownership != nil && f.Ownership.ThreadID != caller
 		if cmd == "enable" {
+			if guard, ok := e.ctx.Value(finishEnableKey{}).(func(control.File) error); ok {
+				if err := guard(*f); err != nil {
+					return err
+				}
+			}
 			if err := control.ClaimOwner(f, os.Getenv("BB_THREAD_ID"), len(takeOver) > 0 && takeOver[0]); err != nil {
 				return err
 			}

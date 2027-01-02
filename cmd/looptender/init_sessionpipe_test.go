@@ -117,7 +117,7 @@ func TestDoctorSessionpipeWalksTheSteps(t *testing.T) {
 	if got := strings.Join(ids(r), ","); got != "observed,cli,version,hooks,sink,pool,events_file,limits,next" {
 		t.Fatalf("order: %s", got)
 	}
-	if next.Status != "error" || !strings.Contains(next.Message, "(sink)") || !strings.Contains(next.Fix, "sessionpipe sink add") {
+	if next.Status != "error" || !strings.Contains(next.Message, "(sink)") || !strings.Contains(next.Fix, "sessionpipe sink list") || strings.Contains(next.Fix, "sink add") {
 		t.Fatalf("next: %+v", next)
 	}
 	_, next = walk(&fakeSessionpipe{version: "0.18.2", status: sessionpipeStatusJSON("file:"+file, 0, "null", "null", "current")})

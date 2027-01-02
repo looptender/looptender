@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -52,5 +55,44 @@ func TestSetupAddsItsSinkToTheRealSessionpipeProgram(t *testing.T) {
 		t.Fatalf("sessionpipe %s: the sink was not added:\n%s", lab.Version, out)
 	}
 	lab.EventsFile = events
+	lab.Step("SessionStart", map[string]any{"source": "startup"}, "session.started", 1)
+}
+
+func TestFinishAddsItsSinkToTheRealSessionpipeProgram(t *testing.T) {
+	finishPerson(t)
+	lab := testsessionpipe.Start(t)
+	asPersonOutsideBB(t)
+	onTerminal(t, true)
+	find := func(name string) (string, error) {
+		if name == "sessionpipe" {
+			return lab.Program, nil
+		}
+		return "", os.ErrNotExist
+	}
+	if out, err := lab.Output(t.Context(), lab.Program, []string{"sink", "remove", "looptender"}); err != nil {
+		t.Fatalf("removing the first sink: %v\n%s", err, out)
+	}
+	code, dir, _, errOut := runObservedInit(t, "", noCLI, "--non-interactive", "--session", lab.Session, "--name", "observed-example")
+	if code != exitOK {
+		t.Fatalf("setup: exit %d: %s", code, errOut)
+	}
+	r := &finishRig{standInSinks: &standInSinks{t: t, dir: t.TempDir()}, path: filepath.Join(dir, config.FileName)}
+	var out, errs bytes.Buffer
+	none := func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
+		return nil, os.ErrNotExist
+	}
+	args := append([]string{"-c", r.path}, finishEverything(finishRepo(t))...)
+	code = finishCommand(env{ctx: t.Context(), stdout: &out, stderr: &errs}, args, strings.NewReader("yes\n"), find, none)
+	if runtime.GOOS == "windows" {
+		listed, err := lab.Output(t.Context(), lab.Program, []string{"sink", "list", "--json"})
+		if code != exitFailed || out.Len() != 0 || !strings.Contains(errs.String(), "finish does not run on Windows") || err != nil || strings.Contains(string(listed), `"looptender"`) {
+			t.Fatalf("sessionpipe %s on Windows: exit %d: %s\n%s\nsinks: %s (%v)", lab.Version, code, errs.String(), out.String(), listed, err)
+		}
+		return
+	}
+	if enabled, lanes, _ := r.state(); code != exitOK || !enabled || !lanes || !strings.Contains(out.String(), "sessionpipe lists the sink") {
+		t.Fatalf("sessionpipe %s: exit %d, on %v, lanes %v: %s\n%s", lab.Version, code, enabled, lanes, errs.String(), out.String())
+	}
+	lab.EventsFile = r.load().Loop.Agent.Sessionpipe.EventsFile
 	lab.Step("SessionStart", map[string]any{"source": "startup"}, "session.started", 1)
 }
