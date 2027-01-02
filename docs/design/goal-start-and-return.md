@@ -1,6 +1,6 @@
 # Starting a goal with less asking, and what comes back (design)
 
-Status: **proposal for a decision. Nothing here is accepted, built or released, and `AGENTS.md` is unchanged.** This page proposes changes to rules A, B and C of the [goal folder design](goal-inbox.md), which were accepted on 2027-01-02, and two new sentences. Until each sentence here is accepted as written, the accepted text stands. Findings marked **unverified** were not tried.
+Status: **sentences 1, 2, 3 and 5 accepted on 2027-01-02, as written; sentence 4 is not decided; nothing here is built or released.** The four accepted sentences (rule A reworded, rule B's choice of a project by a first line, rule C with appending and agent-supplied text, and a new project's folder) are now in `AGENTS.md`, with two existing sentences amended to agree. They permit what later pull requests build; they add no behaviour by themselves. Sentence 4, on what may start a new loop's supervisor after a confirmation outside Studio and what notices a goal, is still a proposal with two variants. Until it is accepted, a click on the menu app or a notification, a tap in Telegram, and a start under "start without asking" cannot be built, because nothing may yet start the loop's supervisor for them. Findings marked **unverified** were not tried.
 
 The direction this page works out, decided in substance and not yet as rule text:
 
@@ -13,7 +13,16 @@ Points 3 and 4 open real risks. This page names them and proposes limits. It als
 
 ## The proposed sentences
 
-Each is shown against the text `AGENTS.md` has today. Changed words are in bold in the "after" text.
+Each is shown against the text `AGENTS.md` had before. Changed words are in bold in the "after" text. The "after" text of rules A, B and C and of the new project's folder is what `AGENTS.md` now says; the reach rule is unchanged and its two variants remain proposals.
+
+### Sentences amended to agree
+
+| Where | Before | After | Why |
+| --- | --- | --- | --- |
+| The fifth case, its first sentence | "…or confirms a review prepared from a goal a source offers, as described below." | "…or confirms a review prepared from a goal a source offers, or has turned on \"start without asking\" for that source, as described below." | Under the switch the ready phrase is the confirmation, and no review is confirmed |
+| The fifth case, what a launch may create in a repository | "…and the progress file and marker file the first rule of this section allows." | "…and what the first rule of this section allows Looptender to write in a goal file or beside it." | Rule C now allows appended blocks and, where appending is off, a progress file; a goal file may be inside a project |
+
+The rule on a person's reply was left as it is. It refuses a reply from an agent's session; text read from a note or a file cannot be checked that way, and rule C says it is delivered under that rule and carries no more authority than a reply has.
 
 ### Rule A: the confirmation
 
@@ -409,22 +418,24 @@ A watched folder in iCloud Drive makes the same files reachable from the phone's
 | A question changes something | None: a question is a goal, with the standard preset | The agent may change files when asked only a question. A read-only run is a possible later option |
 | Looptender's own lines are taken for the person's | What is the person's is decided from Looptender's record of what it appended, never from the marking lines; a changed note needs a person's confirmation | A person who edits old text gets a review instead of an automatic start |
 
-## Open choices
+## Choices
 
-1. **The sentences** for rules A, B and C, the reach rule and the new-project folder: as written, or changed.
-2. **Start without asking:** accept it with the limits above? Refuse it for shared notes, as proposed?
-3. **The presence check** to turn the switch on (recommended), or the cooperative check alone.
-4. **A notification's button** starting directly for a short goal, or always opening the review first (two clicks).
-5. **What notices a goal:** only processes a person already runs (variant 1 of the reach sentence), or one small watching service installed when a source is turned on (variant 2, recommended).
-6. **The home folder's default,** `~/Looptender`, and `git init` by Looptender with no commit.
-7. **`Project:` as the first line,** for both sources, and a new project when a goal says nothing.
-8. **A follow-up while the loop works** becomes a reply (recommended), rather than waiting for the loop to finish or being refused.
-9. **A text file is one file that reads as the conversation,** which changes "never writes the goal file" to "only appends to it"; two files only when a person turns appending off. Whether it stays the default depends on the experiments.
-10. **The headings** Looptender appends as the place to write: `Change` and `Answer`, each with a started list.
-11. **"Looks ready?"** kept for a first goal only while "start without asking" is off (recommended), or dropped.
-12. **Plain text first:** the starter file, and one fixed line beside an `.rtf` file.
-13. **Numbers:** 5 result lines of 300 characters, one question of 1,000 characters, a 40-character folder name.
-14. **How the result is seen:** (a), then (b), then (c) as an opt-in with its own design; (d) not offered.
+| # | Choice | State |
+| --- | --- | --- |
+| 1 | The sentences | Rules A, B and C and the new project's folder accepted on 2027-01-02, as written. The reach sentence is open |
+| 2 | Start without asking, with its limits | Accepted, in rule A. Refusing it for notes that report they are shared is this page's proposal, used as written when it is built |
+| 3 | The presence check to turn the switch on | Open |
+| 4 | A notification's button starting directly for a short goal, or always opening the review first | Open |
+| 5 | What notices a goal: only processes a person already runs, or one small watching service (recommended) | Open; it is the reach sentence |
+| 6 | The home folder's default, `~/Looptender`, and `git init` by Looptender with no commit | `git init` with no commit is accepted, in the new sentence. The default name is open |
+| 7 | `Project:` as the first line, and a new project when a goal says nothing | Accepted, in rule B and the new sentence |
+| 8 | A follow-up while the loop works becomes a reply | Accepted, in rule C |
+| 9 | A text file is one file that reads as the conversation; two files only when a person turns appending off | Accepted, in rule C. Whether appending stays the default depends on the experiments |
+| 10 | The headings `Change` and `Answer`, each with a started list | A fixed heading with a started list is accepted, in rule C. The two words are this page's proposal |
+| 11 | Numbers: 5 result lines of 300 characters, one question and one answer of 1,000 characters, a 40-character folder name | Open; rule C says only that agent-supplied text is limited |
+| 12 | How the result is seen: the folder, then links the agent reports, then an opt-in page with its own design; no public tunnel | The folder's path and agent-reported links are allowed by rule C. Serving a page is open and needs its own sentence |
+| 13 | "Looks ready?" kept for a first goal only while "start without asking" is off | Rule A keeps the one question after ten minutes. Limiting it to a first goal is this page's proposal |
+| 14 | Plain text first: the starter file, and one fixed line beside an `.rtf` file | Accepted, in rule C |
 
 ## Undecided, whatever is chosen
 
