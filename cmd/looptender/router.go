@@ -357,7 +357,7 @@ func readRouterSummary(ctx context.Context, flagDir string, offline bool) (route
 }
 
 func supervisedCaller() bool {
-	return os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != ""
+	return os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || menuOriginMarked()
 }
 
 func routerOnCommand(e env, args []string) int {

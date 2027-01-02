@@ -54,7 +54,7 @@ func peerChainMarked(p peerProcess, pid, uid int, passUnreadable bool) bool {
 		}
 		for _, kv := range env {
 			name, _, _ := strings.Cut(kv, "=")
-			for _, marker := range completionMarkers {
+			for _, marker := range personMarkers {
 				if name == marker {
 					return true
 				}

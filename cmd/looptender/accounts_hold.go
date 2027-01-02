@@ -16,7 +16,7 @@ import (
 )
 
 func fromAgentSession() bool {
-	return os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || os.Getenv("KEEPGOING_SUPERVISED_LOOP") != ""
+	return os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || os.Getenv("KEEPGOING_SUPERVISED_LOOP") != "" || menuOriginMarked()
 }
 
 type accountHoldClearOut struct {

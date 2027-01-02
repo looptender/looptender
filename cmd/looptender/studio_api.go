@@ -985,7 +985,7 @@ func studioNonPersonReason(h *panelHandler, session string) string {
 	if h == nil || h.changes == nil {
 		return ""
 	}
-	if h.changes.caller != "" || h.changes.supervised {
+	if h.changes.caller != "" || h.changes.supervised || h.changes.menuOrigin {
 		return h.changes.nonPersonSessionReason(session)
 	}
 	if h.state != nil && h.state.filesServed {

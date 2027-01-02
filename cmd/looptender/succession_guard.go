@@ -83,7 +83,7 @@ func successionGuardInput(pred *config.Config, now time.Time) control.Succession
 }
 
 func overrideByPerson() error {
-	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" {
+	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || menuOriginMarked() {
 		return errOverrideNotPerson
 	}
 	return nil

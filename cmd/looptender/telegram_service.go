@@ -270,7 +270,7 @@ func telegramServiceCommand(e env, args []string) int {
 	}
 	switch sub {
 	case "install":
-		if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" {
+		if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || menuOriginMarked() {
 			e.errf("telegram service install refused, nothing changed: run it yourself in Terminal, not from a BB thread or a supervised session")
 			return exitFailed
 		}

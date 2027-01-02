@@ -24,6 +24,8 @@ func (c *panelChanges) timingWho(session string) config.TimingChanger {
 		return config.TimingChanger{By: "thread " + c.caller, Caller: "bb_thread", Via: "panel"}
 	case c.supervised:
 		return config.TimingChanger{By: "supervised session", Caller: "supervised_session", Via: "panel"}
+	case c.menuOrigin:
+		return config.TimingChanger{By: "menu opened for an agent", Caller: "unverified_session", Via: "panel"}
 	case c.personOpened(session):
 		return config.TimingChanger{By: "person", Caller: "person", Via: "panel"}
 	}

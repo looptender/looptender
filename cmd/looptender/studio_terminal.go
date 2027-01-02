@@ -48,6 +48,9 @@ func studioTerminalCaller(lookup func(string) (string, bool), ancestors func() b
 			return "a BB thread or a supervised session"
 		}
 	}
+	if _, set := lookup(menuOriginVar); set {
+		return "a menu an agent asked for"
+	}
 	if ancestors() {
 		return "a program that a BB thread or a supervised session started, or one Looptender could not check"
 	}

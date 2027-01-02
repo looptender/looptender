@@ -2279,7 +2279,7 @@ func recordedCaller(f control.File) string {
 	if caller != "terminal" {
 		return caller
 	}
-	for _, marker := range completionMarkers {
+	for _, marker := range personMarkers {
 		if os.Getenv(marker) != "" {
 			return "unavailable"
 		}

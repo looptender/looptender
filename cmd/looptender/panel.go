@@ -77,6 +77,9 @@ func (r panelRecord) mode() int {
 
 func panelCallerHash() string {
 	t, marked := os.Getenv("BB_THREAD_ID"), os.Getenv(control.SupervisedLoopVar)
+	if menuOriginMarked() {
+		marked += "\n" + menuOriginVar
+	}
 	if t == "" && marked == "" {
 		return ""
 	}
@@ -429,7 +432,7 @@ type panelOptions struct {
 
 func panelServerEnvironment() []string {
 	env := []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
-	for _, name := range []string{"BB_THREAD_ID", control.SupervisedLoopVar, "HOME", "USER", "LOGNAME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
+	for _, name := range []string{"BB_THREAD_ID", control.SupervisedLoopVar, menuOriginVar, "HOME", "USER", "LOGNAME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
 		if v, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+v)
 		}
@@ -743,13 +746,10 @@ func runPanelCommand(e env, args []string, name string) int {
 		e.errf("%s: --read-only and --allow-changes do not go together", name)
 		return exitUsage
 	}
-	want := panelControlsMode
-	switch {
-	case *readOnly:
-		want = panelReadOnly
-	case *changes:
-		want = panelFullMode
+	if menuOriginMarked() {
+		*changes = false
 	}
+	want := panelWantedMode(*readOnly, *changes)
 	if *studioDir != "" {
 		abs, err := filepath.Abs(*studioDir)
 		if st, serr := os.Stat(abs); err != nil || serr != nil || !st.IsDir() {
@@ -1244,8 +1244,18 @@ func panelListCommand(e env, args []string) int {
 	return exitOK
 }
 
+func panelWantedMode(readOnly, changes bool) int {
+	switch {
+	case readOnly:
+		return panelReadOnly
+	case changes:
+		return panelFullMode
+	}
+	return panelControlsMode
+}
+
 func panelCallerKind() string {
-	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" {
+	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || menuOriginMarked() {
 		return "agent"
 	}
 	return "person"

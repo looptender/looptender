@@ -160,6 +160,9 @@ func timingCaller(lookup func(string) (string, bool)) (who config.TimingChanger,
 			return config.TimingChanger{By: "supervised session", Caller: "supervised_session", Via: "command"}, false
 		}
 	}
+	if _, ok := lookup(menuOriginVar); ok {
+		return config.TimingChanger{By: "menu opened for an agent", Caller: "unverified_session", Via: "command"}, false
+	}
 	return config.TimingChanger{By: "person", Caller: "person", Via: "command"}, true
 }
 

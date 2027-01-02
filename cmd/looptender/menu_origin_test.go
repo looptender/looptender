@@ -1,0 +1,149 @@
+package main
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/looptender/looptender/internal/control"
+)
+
+func menuOriginOnly(t *testing.T, value string) {
+	t.Helper()
+	for _, name := range completionMarkers {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	t.Setenv(menuOriginVar, value)
+}
+
+func TestMenuOriginMarkerCountsAtEachSharedPersonCheck(t *testing.T) {
+	for _, value := range []string{menuOriginAgent, ""} {
+		t.Run("value "+value, func(t *testing.T) {
+			menuOriginOnly(t, value)
+			lookup := os.LookupEnv
+			checks := map[string]bool{
+				"enrollByPerson":     !enrollByPerson(),
+				"fromAgentSession":   fromAgentSession(),
+				"supervisedCaller":   supervisedCaller(),
+				"supervisedSession":  supervisedSession(),
+				"overrideByPerson":   overrideByPerson() != nil,
+				"cloudPersonRefusal": cloudPersonRefusal() != "",
+				"panelCallerKind":    panelCallerKind() == "agent",
+				"panelCallerHash":    panelCallerHash() != "",
+				"studioTerminal":     studioTerminalCaller(lookup, func() bool { return false }) == "a menu an agent asked for",
+				"cortexAgentMarker":  slices.Contains(cortexAgentMarker, menuOriginVar),
+				"panelEnvironment":   slices.Contains(panelServerEnvironment(), menuOriginVar+"="+value),
+				"panelWantedMode":    panelWantedMode(false, false) == panelControlsMode,
+			}
+			if _, person := timingCaller(lookup); !person {
+				checks["timingCaller"] = true
+			}
+			if _, err := completionOrigin(lookup, completionDirectory, t.TempDir(), true); err != nil {
+				checks["completionIssuer"] = true
+			}
+			procs := menuLoginProcs{
+				100: {parent: 50, uid: 501, env: []string{"HOME=/Users/example"}},
+				50:  {parent: 1, uid: 501, env: []string{menuOriginVar + "=" + value}},
+			}
+			checks["parentChain"] = peerChainAgent(procs, 100, 501)
+			c, err := newPanelChanges(context.Background(), t.TempDir(), nil, dockNow, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.personSession = func(string) bool { return true }
+			checks["panelPersonCaller"] = !c.isPersonCaller() && !c.isPersonStudioSession("s") && c.nonPersonSessionReason("s") == menuOriginSession
+			for _, name := range []string{"enrollByPerson", "fromAgentSession", "supervisedCaller", "supervisedSession", "overrideByPerson", "cloudPersonRefusal", "panelCallerKind", "panelCallerHash", "studioTerminal", "cortexAgentMarker", "panelEnvironment", "panelWantedMode", "timingCaller", "completionIssuer", "parentChain", "panelPersonCaller"} {
+				if !checks[name] {
+					t.Errorf("%s does not treat %s as an agent's", name, menuOriginVar)
+				}
+			}
+		})
+	}
+	t.Run("recorded caller", func(t *testing.T) {
+		menuOriginOnly(t, menuOriginAgent)
+		if got := recordedCaller(control.File{}); got != "unavailable" {
+			t.Fatalf("a control change under the marker must not be recorded as a terminal's: %q", got)
+		}
+	})
+	t.Run("without the marker", func(t *testing.T) {
+		menuOriginOnly(t, "")
+		os.Unsetenv(menuOriginVar)
+		if !enrollByPerson() || fromAgentSession() || supervisedCaller() || panelCallerKind() != "person" || panelCallerHash() != "" {
+			t.Fatal("a session with no marker must stay a person's")
+		}
+	})
+}
+
+func TestMenuOriginClosedCommandList(t *testing.T) {
+	allowed := [][]string{
+		{"panel"}, {"panel", "list", "--json"}, {"panel", "status", "--json"}, {"panel", "stop"}, {"panel", "--allow-changes", "--studio"},
+		{"panel", "notify", "heartbeat", "--notifying=true", "--pid=4242"}, {"panel", "notify", "set", "--kind", "limit", "--off"},
+		{"studio"}, {"registry", "list", "--json"}, {"accounts", "usage-worker", "--owner-stdin"},
+		{"client", "status", "--id", "example", "--json"}, {"client", "review", "pause", "--loop", "l000000000001", "--json"},
+		{"client", "apply", "stop", "--all", "--expect", "l000000000001=abc", "--json"},
+		{"menu", "status"}, {"menu", "login", "off", "--from", "menu"}, {"menu", "login", "on", "--from", "menu"},
+	}
+	refused := [][]string{
+		{}, {"start"}, {"resume"}, {"reply", "hello"}, {"away", "start"}, {"init"}, {"menu", "open"}, {"menu"}, {"accounts", "connect"}, {"accounts"},
+		{"registry", "remove"}, {"client", "resume", "example"}, {"client", "hold"}, {"client"},
+		{"client", "apply", "resume", "--loop", "l000000000001", "--expect", "abc", "--json"}, {"client", "review", "resume", "--loop", "l000000000001", "--json"},
+		{"lanes", "spawn"}, {"schedule", "enable"}, {"router", "service", "install"}, {"service", "install"}, {"cortex", "pack", "apply"}, {"no-such-command"},
+	}
+	for _, args := range allowed {
+		if !menuOriginAllows(args) {
+			t.Errorf("a limited menu runs %v", args)
+		}
+	}
+	for _, args := range refused {
+		if menuOriginAllows(args) {
+			t.Errorf("a limited menu must not run %v", args)
+		}
+	}
+	menuOriginOnly(t, menuOriginAgent)
+	for _, args := range refused[1:] {
+		var stderr strings.Builder
+		if code := run(context.Background(), args, io.Discard, &stderr); code != exitFailed || strings.TrimSpace(stderr.String()) != menuOriginRefusal {
+			t.Errorf("%v under the marker: exit %d, %q", args, code, stderr.String())
+		}
+	}
+	menuLoginWorld(t, "darwin", true)
+	menuLoginByPerson = enrollByPerson
+	menuLoginInstall(t, true)
+	var stderr strings.Builder
+	dir := t.TempDir()
+	if code := run(context.Background(), []string{"menu", "login", "on", "--from", "menu", "--panel-directory", dir}, io.Discard, &stderr); code == exitOK || readMenuLoginState(dir).StartAtLogin {
+		t.Fatalf("Start at login was turned on under the marker: exit %d, %q", code, stderr.String())
+	}
+}
+
+func TestMenuOriginStudioSessionIsNotAPersons(t *testing.T) {
+	menuLoginWorld(t, "darwin", false)
+	menuLoginInstall(t, true)
+	w, d := newStudioWorld(t, "")
+	t.Setenv(menuOriginVar, menuOriginAgent)
+	w.h.changes.menuOrigin = menuOriginMarked()
+	d.panelDir = t.TempDir()
+	w.h.studio.telegramDir = t.TempDir()
+	w.h.changes.controlsOnly = false
+	person, err := w.h.state.newSessionFor(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &studioMenuLoginWorld{t: t, w: w, dir: panelClientsDir(d.panelDir), person: person}
+	for _, body := range []string{studioMenuLoginOnBody, studioMenuLoginNotNowBody, `{"action":"set_quiet_notifications","enabled":true}`} {
+		if got := m.prepare(person, body); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), menuOriginSession) {
+			t.Fatalf("prepare %s must be refused with the menu's origin: %d %s", body, got.Code, got.Body)
+		}
+	}
+	if doc := m.document(person); doc.CanEdit || doc.MenuLogin == nil || !doc.MenuLogin.CanTurnOff {
+		t.Fatalf("the session may only turn Start at login off: %+v", doc.MenuLogin)
+	}
+	if panelPersonOnlyActions["resume"] != true || w.h.changes.isPersonStudioSession(person) {
+		t.Fatal("resume must stay a person's, and this session is not one")
+	}
+}

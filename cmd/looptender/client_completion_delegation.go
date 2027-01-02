@@ -56,7 +56,7 @@ func completionOrigin(lookup func(string) (string, bool), resolve func(string) (
 	var o completionOriginValue
 	caller, present := lookup(completionMarkers[0])
 	if issuer {
-		for _, key := range completionMarkers {
+		for _, key := range personMarkers {
 			if _, ok := lookup(key); ok {
 				return o, errRenewal
 			}
