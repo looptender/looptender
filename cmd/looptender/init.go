@@ -81,6 +81,7 @@ type initOptions struct {
 	goalGiven, limitsGiven                               bool
 	prompter                                             initPrompter
 	noIdleSpacing                                        bool
+	wakeWhenIdle                                         bool
 	networkURL                                           string
 	noNetworkCheck                                       bool
 	laneProgress                                         bool
@@ -156,7 +157,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.DurationVar(&o.noProgressTimeout, "no-progress-timeout", 0, "hold after this time without verified Git changes; zero disables")
 	fs.Int64Var(&o.maxSends, "max-sends", 0, "total automatic send attempts while this limit is enabled; zero disables")
 	fs.StringVar(&o.deadline, "deadline", "", "RFC3339 cutoff for future supervision; does not cancel running turns")
-	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken); detects installed CLIs")
+	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken unless --wake-when-idle); detects installed CLIs")
 	fs.StringVar(&o.grokTransport, "grok-transport", "", "cursor (Grok Build): print runs one agent -p command per turn; acp runs grok agent stdio, which can report a rate limit, hold for permission requests and use fallbacks and --account-dir (experimental: tried once with a real login, on macOS). Default: print when the agent command is on PATH, otherwise acp")
 	fs.StringVar(&o.acpCommand, "acp-command", "", "acp: explicit locally installed ACP agent executable name or path (never downloaded or auto-installed)")
 	fs.Func("acp-arg", "acp: argument passed to --acp-command; repeatable", func(s string) error {
@@ -166,8 +167,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.acpRegistry, "acp-registry", "", "acp: local agent.json or registry.json manifest file path (used with --acp-agent; never fetched over the network)")
 	fs.StringVar(&o.acpAgent, "acp-agent", "", "acp: agent ID to select from --acp-registry")
 	var spSession, spEventsFile string
-	fs.StringVar(&spSession, "session", "", "sessionpipe: the session to observe, as <harness>:<id>")
+	fs.StringVar(&spSession, "session", "", "sessionpipe: the session to observe, as <harness>:<id> (default: the chat's own session, when run in the shell of a Claude Code or Codex chat)")
 	fs.StringVar(&spEventsFile, "events-file", "", "sessionpipe: the tier-0 events file sessionpipe writes (default: inside the new setup directory)")
+	fs.BoolVar(&o.wakeWhenIdle, wakeWhenIdleFlag, false, "sessionpipe: also wake the session when it is idle, with the text of --task or --task-file and at most --max-sends times; shows what it will send and writes only after you type yes (a person's choice, refused from an agent session)")
 	fs.StringVar(&o.thread, "thread", "", "existing BB thread ID; required for bb")
 	fs.StringVar(&o.provider, "provider", "", "existing BB thread provider label; required for bb")
 	fs.StringVar(&o.account, "account-dir", "", "existing Claude Code or Codex account configuration directory, or with --grok-transport acp a Grok Build home")
@@ -248,12 +250,24 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	o.terminal = !o.nonInteractive && initInputIsTerminal(input)
 	o.short = o.terminal && !o.advanced && o.succeeds == ""
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if o.wakeWhenIdle && o.agent == config.SessionpipeAdapter {
+		if err := wakeSetupInsideAChatProblem(spSession); err != nil {
+			e.errf("init: %v", err)
+			return exitUsage
+		}
+	}
+	if o.wakeWhenIdle {
+		if err := wakeWhenIdleProblem(o, asJSON, visited); err != nil {
+			e.errf("init: %v; nothing was written", err)
+			return exitUsage
+		}
+	}
 	if (asJSON || o.taskFile == "-") && !o.nonInteractive {
 		e.errf("init: --json and stdin task input require --non-interactive")
 		return exitUsage
 	}
-	visited := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	o.goalGiven = visited["with-goal"]
 	if provider := strings.TrimSpace(o.provider); initLooksLikeThread(provider) {
 		e.errf("init: --provider: %v; give the thread with --thread; no setup written", initThreadAsProvider(provider))

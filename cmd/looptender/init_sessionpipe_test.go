@@ -56,7 +56,7 @@ func TestInitSessionpipeNonInteractive(t *testing.T) {
 		t.Fatalf("json: exit %d: %s", code, errOut.String())
 	}
 	var r initSessionpipeReport
-	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Outcome != "dry_run" || !r.Observed || r.EventsFile != ev || r.SinkCommand != sessionpipeSinkLine(ev) || len(r.Next) != 3 {
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Outcome != "dry_run" || !r.Observed || r.EventsFile != ev || r.SinkCommand != sinkList || !strings.Contains(strings.Join(r.Limitations, " "), sinkManual) || !strings.Contains(strings.Join(r.Limitations, " "), sessionpipeSinkLine(ev)) || len(r.Next) != 3 {
 		t.Fatalf("json: %+v %v\n%s", r, err, out.String())
 	}
 	if _, err := os.Stat(dry); !os.IsNotExist(err) {
