@@ -645,6 +645,14 @@ func (c *panelChanges) serveStudioSettings(w http.ResponseWriter, r *http.Reques
 		menuLoginOff = c.pendingMenuLoginOff(session, value)
 	}
 	if !menuLoginOff {
+		if !c.isPersonStudioSession(session) && c.controlsOnly {
+			reason := c.nonPersonSessionReason(session)
+			if reason == "" {
+				reason = "this Studio session does not carry person authority; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+			}
+			http.Error(w, "refused: "+reason, http.StatusForbidden)
+			return
+		}
 		if !c.isPersonStudioSession(session) {
 			http.Error(w, c.studioStrictPersonRefusal(session, "Settings changes require a person's own local Studio session."), http.StatusForbidden)
 			return
