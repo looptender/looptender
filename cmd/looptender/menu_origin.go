@@ -21,27 +21,40 @@ func menuOriginMarked() bool {
 	return ok
 }
 
-var menuOriginClient = []string{"status", "review", "apply"}
+func menuOriginAny([]string) bool { return true }
+
+func menuOriginFirst(allowed ...string) func([]string) bool {
+	return func(rest []string) bool { return len(rest) > 0 && slices.Contains(allowed, rest[0]) }
+}
+
+var menuOriginAllowed = map[string]func(rest []string) bool{
+	"panel":          menuOriginAny,
+	"studio":         menuOriginAny,
+	"__panel-server": menuOriginAny,
+	"menu":           menuOriginFirst("status", "login"),
+	"registry":       menuOriginFirst("list"),
+	"accounts":       menuOriginFirst("usage-worker"),
+	"client": func(rest []string) bool {
+		return menuOriginFirst("status", "review", "apply")(rest) && !slices.Contains(rest[1:], "resume")
+	},
+}
+
+var menuOriginRefused = []string{
+	"control", "hint", "local", "legacy-retire", "memory", "cortex", "project", "ask-tools", "inbox", "cloud", "messages", "names", "migrate",
+	"routes", "limits", "successor", "handoff-request", "decisions", "memory-dir", "shared-rules", "review-level", "reply", "records", "claim",
+	"afk", "back", "away", "feedback-records", "transfer", "open", "lanes", "assignment", "goal", "prompt-policy", "config", "service", "schedule",
+	"router", "__router-run", "__router-front", "__service-daemon", "daemon-shutdown", "start", "__start-background", "model-step", "model-switch",
+	"route-account", "usage-rank", "usage-overhead", "usage-watch", "timing", "effort-ceiling", "metered", "timeline", "runs", "adapter", "dock",
+	"build", "telegram", "doctor", "init", "version", "--version", "pr-backlog", "delivery", "pr-ready", "outcome", "ci-wait", "admission",
+	"net-retry", "fallbacks", "report", "session", adoptCommandName, "resume", "await-user", "complete", "enable",
+	"disable", "archive", "unarchive", "display-name", "wait", "retarget", "session reset", "session clear-unconfirmed", "report flush",
+	"report resume", "validate", "tick", "daemon", "status", "context", "stop", "pause", "fallbacks check", "fallbacks list", "report test",
+}
 
 func menuOriginAllows(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	sub := ""
-	if len(args) > 1 {
-		sub = args[1]
-	}
-	switch args[0] {
-	case "panel", "studio":
-		return true
-	case "menu":
-		return sub == "status" || sub == "login"
-	case "registry":
-		return sub == "list"
-	case "accounts":
-		return sub == "usage-worker"
-	case "client":
-		return slices.Contains(menuOriginClient, sub) && !slices.Contains(args[2:], "resume")
-	}
-	return false
+	rule := menuOriginAllowed[args[0]]
+	return rule != nil && rule(args[1:])
 }

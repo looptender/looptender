@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,7 +86,7 @@ func TestMenuOriginClosedCommandList(t *testing.T) {
 	allowed := [][]string{
 		{"panel"}, {"panel", "list", "--json"}, {"panel", "status", "--json"}, {"panel", "stop"}, {"panel", "--allow-changes", "--studio"},
 		{"panel", "notify", "heartbeat", "--notifying=true", "--pid=4242"}, {"panel", "notify", "set", "--kind", "limit", "--off"},
-		{"studio"}, {"registry", "list", "--json"}, {"accounts", "usage-worker", "--owner-stdin"},
+		{"studio"}, {"__panel-server", "--panel-directory", "/private/example"}, {"registry", "list", "--json"}, {"accounts", "usage-worker", "--owner-stdin"},
 		{"client", "status", "--id", "example", "--json"}, {"client", "review", "pause", "--loop", "l000000000001", "--json"},
 		{"client", "apply", "stop", "--all", "--expect", "l000000000001=abc", "--json"},
 		{"menu", "status"}, {"menu", "login", "off", "--from", "menu"}, {"menu", "login", "on", "--from", "menu"},
@@ -117,6 +121,85 @@ func TestMenuOriginClosedCommandList(t *testing.T) {
 	dir := t.TempDir()
 	if code := run(context.Background(), []string{"menu", "login", "on", "--from", "menu", "--panel-directory", dir}, io.Discard, &stderr); code == exitOK || readMenuLoginState(dir).StartAtLogin {
 		t.Fatalf("Start at login was turned on under the marker: exit %d, %q", code, stderr.String())
+	}
+}
+
+func TestMenuOriginDecidesEveryTopLevelCommand(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := map[string]bool{}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "run" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			sw, ok := n.(*ast.SwitchStmt)
+			if !ok {
+				return true
+			}
+			if tag, ok := sw.Tag.(*ast.Ident); !ok || tag.Name != "cmd" {
+				return true
+			}
+			for _, stmt := range sw.Body.List {
+				for _, expr := range stmt.(*ast.CaseClause).List {
+					if id, ok := expr.(*ast.Ident); ok && id.Name == "adoptCommandName" {
+						commands[adoptCommandName] = true
+						continue
+					}
+					lit, ok := expr.(*ast.BasicLit)
+					if !ok {
+						t.Errorf("a command case in run is not a plain word")
+						continue
+					}
+					name, err := strconv.Unquote(lit.Value)
+					if err != nil {
+						t.Fatal(err)
+					}
+					commands[name] = true
+				}
+			}
+			return true
+		})
+	}
+	if len(commands) < 100 {
+		t.Fatalf("read only %d commands from run; the test no longer sees the command switch", len(commands))
+	}
+	for name := range commands {
+		_, allowed := menuOriginAllowed[name]
+		refused := slices.Contains(menuOriginRefused, name)
+		switch {
+		case !allowed && !refused:
+			t.Errorf("command %q has no decision for a limited menu: add it to menuOriginRefused, or to menuOriginAllowed with a rule", name)
+		case allowed && refused:
+			t.Errorf("command %q is both allowed and refused for a limited menu", name)
+		}
+	}
+	for name := range menuOriginAllowed {
+		if !commands[name] {
+			t.Errorf("menuOriginAllowed names %q, which is not a command", name)
+		}
+	}
+	seen := map[string]bool{}
+	for _, name := range menuOriginRefused {
+		if !commands[name] || seen[name] {
+			t.Errorf("menuOriginRefused names %q, which is not a command or is listed twice", name)
+		}
+		seen[name] = true
+		if menuOriginAllows([]string{name}) {
+			t.Errorf("a limited menu must not run %q", name)
+		}
+	}
+	want := []string{"__panel-server", "accounts", "client", "menu", "panel", "registry", "studio"}
+	got := make([]string, 0, len(menuOriginAllowed))
+	for name := range menuOriginAllowed {
+		got = append(got, name)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("the commands a limited menu may run changed to %v; change this list and the documents with it", got)
 	}
 }
 
