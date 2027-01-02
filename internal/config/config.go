@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/goaltext"
 	"github.com/looptender/looptender/internal/wakecache"
 )
 
@@ -63,6 +64,7 @@ type Loop struct {
 	PromptFile          string      `yaml:"prompt_file,omitempty"`
 	PromptGoal          bool        `yaml:"prompt_goal,omitempty"`
 	PromptGoalOnChange  bool        `yaml:"prompt_goal_on_change,omitempty"`
+	GoalTextFile        string      `yaml:"goal_text_file,omitempty"`
 	LanesOwnFoldersOnly bool        `yaml:"lanes_own_folders_only,omitempty"`
 	LaneRoutes          []LaneRoute `yaml:"lane_routes,omitempty"`
 	PRBacklog           *PRBacklog  `yaml:"pr_backlog,omitempty"`
@@ -519,7 +521,7 @@ func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 	if err := l.Memory.resolve(base); err != nil {
 		return nil, err
 	}
-	for _, p := range []*string{&l.PromptFile, &l.HandoffFile, &l.Fallbacks} {
+	for _, p := range []*string{&l.PromptFile, &l.HandoffFile, &l.Fallbacks, &l.GoalTextFile} {
 		if *p != "" {
 			*p = resolve(base, *p)
 		}
@@ -913,6 +915,14 @@ func (c *Config) Validate() error {
 	if l.PRBacklog != nil {
 		if err := l.PRBacklog.Policy().Validate(); err != nil {
 			add("loop.pr_backlog: %v", err)
+		}
+	}
+	if l.GoalTextFile != "" {
+		if !l.PromptGoal {
+			add("loop.goal_text_file needs loop.prompt_goal: true")
+		}
+		if !goaltext.Inside(l.StateDir, l.GoalTextFile) {
+			add("loop.goal_text_file must be %s in the loop's own state folder", goaltext.FileName)
 		}
 	}
 	if l.PromptGoalOnChange && !l.PromptGoal {

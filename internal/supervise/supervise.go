@@ -2397,6 +2397,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				Conversation: conversation, ConversationKnown: known, GoalID: id, GoalRevision: revision, Now: t.now})
 			return form == prompt.GoalShort && prompt.WorkingAgreementObserver(loop.StateDir).Revision() == state.LoadAgreementSent(t.loop.StateDir)
 		})
+		if errors.Is(err, prompt.ErrGoalText) {
+			return t.holdForGoalText()
+		}
 		if err != nil {
 			return err
 		}
@@ -3032,6 +3035,19 @@ func (t *tick) laneReportToCome() bool {
 
 func (t *tick) isCaller(agent config.Agent) bool {
 	return t.opts.CallerThread != "" && agent.Adapter == "bb" && agent.BB != nil && agent.BB.Thread == t.opts.CallerThread
+}
+
+const GoalTextHoldReason = "the goal text a person confirmed is missing or is not the text that was recorded; nothing was sent"
+
+func (t *tick) holdForGoalText() error {
+	t.res.Action, t.res.Reason = string(decide.AwaitUser), GoalTextHoldReason
+	if t.opts.DryRun {
+		return nil
+	}
+	_, err := control.Update(t.loop.StateDir, func(f *control.File) {
+		f.AwaitingUser, f.Note, f.AwaitingOrigin = true, GoalTextHoldReason, nil
+	})
+	return err
 }
 
 func (t *tick) holdForBriefs() error {
