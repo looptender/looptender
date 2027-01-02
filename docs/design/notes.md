@@ -6,17 +6,22 @@ The real tries are prepared and wait for a person to run them; this document is 
 
 ## The experience
 
-1. A person writes a note in Apple Notes: a title and a checklist of steps, on the Mac or the phone.
-2. On the Mac they choose Share, then **Start with Looptender**. One review appears: the goal as read, the
-   project folder, the agent, the limits. They confirm.
-3. They close Notes. A headless agent works; Looptender wakes it between steps.
-4. The checklist ticks itself, step by step, and Notes syncs that to the phone.
+The target, as the owner chose it:
+
+1. A person writes a note, a title and a checklist of steps, in the one Notes folder they chose at setup (for
+   example "Looptender"), on any device. Notes syncs it to the Mac.
+2. Looptender on the Mac notices the new note and sends the start review to the person's paired Telegram:
+   project, route, limits and the first lines of the goal.
+3. The person taps **Start**. A headless agent works; Looptender wakes it between steps.
+4. The checklist in that same note ticks itself, and Notes syncs that back to every device.
 5. At a usage limit, or when a person is needed, one plain line appears at the end of the note.
 
-Acts after the note is written, as designed: **two** every later time (Share ▸ Start with Looptender, then
-Confirm), while the project stays the same. The first time costs more: add Looptender's Shortcut, answer the
-macOS prompts, and choose the project folder in the review. The real counts are **unverified** until the tries
-run, and this section will state them.
+Acts for each goal after the note is written: **one**, the tap. Acts once, to set it up: **about five** (see
+"Setting up, once"). Both counts are as designed and **unverified** until the tries have run.
+
+The first thing to build is the start from the Mac's Share menu ("Starting from the Mac"), because reading
+one note, the review and writing progress back are all in it, and the folder path adds only the noticing
+and the tap. From the Mac it is two acts for each goal: Share ▸ Start with Looptender, then Confirm.
 
 ## What Notes allows
 
@@ -35,9 +40,7 @@ The largest open question is how a later write names the one note. AppleScript a
 The Shortcuts actions take a note that a person picked or that arrived as input, and it is **unverified**
 whether a saved id can stand in for that.
 
-## How starting works
-
-Stage 1, on the Mac:
+## Starting from the Mac (built first)
 
 1. The Share menu item runs Looptender with the one note the person shared. It is refused from a BB thread or
    a supervised session, as `start` is (a cooperative check).
@@ -45,24 +48,101 @@ Stage 1, on the Mac:
    line is a step. It refuses a note with no steps, more than 40 steps, two steps with the same text, a locked
    note or a shared note.
 3. It prepares the coordinator review a person already confirms today in their own local Studio session, with
-   the goal filled in and the last project preselected. The start itself is the existing fifth case, with its
-   caps (one at a time per device, capped per day) and its hold on an unknown outcome. Nothing is loosened.
+   the goal filled in and the last project preselected. The start is the existing fifth case, with its caps
+   and its hold on an unknown outcome. Nothing is loosened.
 4. On confirmation it records, in the loop's own files, the note's id, the title and the steps as read. The
    note is never read again: steps added or reworded later are not part of the goal.
 
-Stage 2, from the phone (design only, not built):
+## Starting from the folder (the target; design only)
 
-1. Once, on the Mac, the person names one Notes folder and sets what a start from it uses: the project, the
-   route, the permissions and the limits.
-2. On the phone they write a note in that folder. Looptender on the Mac lists that one folder, and no other,
-   to notice a new note that has stopped changing.
-3. It reads that note once and sends the review (title, steps, project, agent, limits) to the person's paired
-   Telegram account, with a Start button. The goal text leaves the device to Telegram at this step, and the
-   setup says so.
-4. Start, pressed by the paired account, confirms that one review, once. Same limits as a start today: one at
-   a time per device, the day's launch cap, the paired account only, nothing loosened, and an unknown outcome
-   holds the loop for a person and is never retried. A review nobody confirms expires, and that note's text
-   is not kept.
+### How the Mac learns of a new note
+
+At setup Looptender creates the folder itself and keeps the id Notes returns, so it never lists or reads any
+other folder to find it. While the watch is on, it asks Notes, about once a minute, for three fields of each
+note directly in that folder: **id, creation date, modification date**. No name, no text. Notes in other
+folders, in subfolders, and notes created before the setup are never listed or read.
+
+Whether Notes answers while its window is closed, and how soon a note written on the phone reaches the Mac,
+are **unverified**.
+
+### What is read before a person confirms
+
+Only when a note is ready (next section) Looptender reads, of that one note: **locked, shared, and its plain
+text**, once for that review. A locked or shared note is skipped and its text is not read. From the text it
+keeps the title and the steps, in its own files, until the review is tapped or expires; an expired review's
+title and steps are deleted. The review sent to Telegram carries the project's name, the route, the limits,
+the title and at most the first three steps. That text leaves the device to Telegram; setup says so.
+
+### A note that is still being written
+
+The review must not fire on half a note. Three rules were considered:
+
+| Rule | Cost to the person | What Looptender must read to apply it |
+| --- | --- | --- |
+| A last line "go" | One more line each time | The text of every changing note, again and again |
+| A box the person ticks | One tap, and a box in every note | Checklist state, which AppleScript cannot read |
+| **No edit for two minutes** | Nothing; a two-minute wait | Only the modification date |
+
+Recommended: **no edit for two minutes**, with one guard. The review records the note's modification date. If
+the note changes before the tap, that review is void: Start answers "the note changed, a new review follows",
+and a new review is sent once the note has been quiet again. So a review sent too early cannot start half a
+note: the person either keeps writing, which voids it, or ignores it until it expires. A note gets at most
+three reviews; after that it is left alone until a person starts it from the Mac.
+
+### Which project a note belongs to
+
+The folder has one default project, chosen at setup with its route, permissions and limits. A note whose
+first line begins with the name of another project the person enabled for notes, followed by a colon
+("Example site: tidy the footer"), goes to that project with that project's own saved settings. A name that
+matches nothing is simply part of the title. A note can only choose among projects a person enabled on the
+Mac; it can never name a folder path, a route or a permission.
+
+### The Telegram start
+
+- The review goes only to the paired account, and only that account's tap counts.
+- The button carries an opaque, random, single-use id. The goal, the project and the note's id are never in
+  the button; Looptender looks the id up in its own record of that review.
+- A review expires if it is not tapped (proposed: 30 minutes). One review is open at a time per device;
+  other ready notes wait their turn. Reviews sent are capped per day.
+- The tap starts a coordinator through the same path as a confirmed Studio review: one at a time per device,
+  counted against the same daily launch cap, and an unknown outcome holds the loop for a person, counts
+  against the cap and is never retried.
+- It is refused while a stop or a pause stands on that project's loop, or while the person has paused note
+  starts, and it says so in the chat.
+- It uses the standard preset and the settings saved for that project at setup. Nothing in a note or in the
+  chat can loosen a permission, add a writable folder, raise a cap or choose a stronger route; anything
+  looser needs the Mac, as today.
+- On a start Looptender adds one line to the note ("Looptender: started on Example-Mac"), then ticks and
+  reports as described below.
+
+A tap in Telegram is a weaker proof of a person than a review in their own local Studio session: whoever
+holds the unlocked phone can tap. That is why it can only ever start the standard preset, and why shared
+folders and shared notes are refused.
+
+### Two devices on the same Apple account
+
+Both Macs would see the folder. Only one may act:
+
+- The watch is off by default and is turned on per device, by a person, at setup. Setup on a second device
+  tells the person that only one device should watch and asks which one.
+- As a backstop, the starting device's first line in the note changes the note's modification date. Any
+  other device's open review for that note is then void, and a note that already carries a Looptender line
+  is never offered again.
+- What remains: until that line has synced, a person who received two reviews (each names its device) could
+  tap both. Closing that window needs a shared record between devices, which is not designed here.
+
+### Setting up, once
+
+On the Mac, in Studio:
+
+1. Pair Telegram, if not paired already (existing steps; not counted below).
+2. Click "Set up Notes". Looptender creates the "Looptender" folder in Notes.
+3. Answer the macOS prompt that asks whether Looptender may control "Notes".
+4. Choose the default project; route, permissions and limits are shown prefilled with the standard preset.
+5. Confirm. The confirmation shows what will be read, what is sent to Telegram, and the caps.
+6. If ticking needs a Shortcut (see the findings), add it: one more act, possibly one more prompt.
+
+Four acts, five if a Shortcut is needed. After that: write a note in the folder, tap Start.
 
 ## How progress reaches the note
 
@@ -86,19 +166,21 @@ Stage 2, from the phone (design only, not built):
 - A step the person rewords after the start can no longer be ticked.
 - Ticking is reported by the agent; a ticked step means the agent recorded it as finished, not that
   Looptender verified the work.
+- From the folder, a goal starts at the earliest two minutes after the last edit, plus the sync time.
 
 ## Unknown
 
-- Everything marked unverified above, and how fast a change reaches the phone.
+- Everything marked unverified above.
+- How a later write names the one note to the Shortcuts actions.
 - Whether a Shortcut in the Share menu can open the review without a setting a person must turn on first.
-- Stage 2: whether a folder can be listed while Notes is closed, and how to tell that a person has finished
-  writing.
+- Whether Notes answers a program while closed, and whether listing a folder disturbs a person using Notes.
+- Whether the two-minute rule is long enough for someone writing on a phone.
 
 ## Proposed sentences for AGENTS.md
 
 Not applied. The owner decides this text.
 
-Stage 1, after the fifth case's sentence on what the review shows:
+**The start from the Mac.** After the fifth case's sentence on what the review shows:
 
 > The review of a coordinator launch may be prepared from one Apple Notes note that a person hands to
 > Looptender from Notes on the same device, through the Share menu or an equally direct act; Looptender reads
@@ -106,7 +188,7 @@ Stage 1, after the fifth case's sentence on what the review shows:
 > hand-over from a BB thread or a supervised session is refused (a cooperative check), and the confirmation
 > stays the review's.
 
-Stage 1, after the exceptions in the first Engineering rule:
+**Writing into the note.** After the exceptions in the first Engineering rule:
 
 > For a loop a person started from a note, Looptender may write into that one note, and no other: it ticks the
 > steps the note had at the start and adds its own fixed status lines at the end, and nothing else. What it
@@ -115,14 +197,29 @@ Stage 1, after the exceptions in the first Engineering rule:
 > or rewrites a person's text, a line whose outcome is unknown is not written again, and the agent gets no
 > access to Notes.
 
-Stage 2, after the stage 1 sentence on the review:
+**The folder and the tap.** This is written as an extension of the fifth case, not a sixth. What is created
+is the same thing, a coordinator a person starts, through the same path and against the same caps; a sixth
+case would need its own caps and would let the two drift apart. What differs is who prepares the review and
+where it is confirmed, and the sentences say exactly that. After the sentences above, in the fifth case:
 
-> When a person has named one Notes folder for it on a device, Looptender may list that folder's notes, and no
-> other's, to notice a new one, read that note once to prepare a review, and send the review to the person's
-> paired Telegram account; Start pressed there by the paired account confirms that one review, once. Such a
-> start uses only the project, route, permissions and limits the person set for that folder on the device,
-> loosens nothing, is one at a time per device and counts against the day's launch cap; an unknown outcome
-> holds the loop for a person and is never retried, and a note nobody confirms is not kept.
+> When a person has set it up on a device, Looptender may create one Notes folder and, while that person
+> leaves the watch on, read the id and the creation and modification dates of the notes directly in that
+> folder, and nothing of any other folder, to notice a new note that has not changed for two minutes. Of such
+> a note it reads whether it is locked or shared and, if neither, its text once, to prepare a review; it
+> keeps the title and steps only until that review is answered or expires.
+
+> It sends that review, with the project, the route, the limits and the first lines of the goal, to the
+> person's paired Telegram account, with a button that carries an opaque single-use id. A tap by the paired
+> account confirms that one review, once, and starts the coordinator as a confirmed Studio review does: one
+> at a time per device, against the same daily cap, with only the standard preset and the settings a person
+> saved for that project on the device, and an unknown outcome holds the loop for a person, counts against
+> the cap and is never retried. A review expires if it is not tapped, is void if the note changed after it
+> was prepared, and is refused while a stop or a pause stands; nothing in a note or a chat can loosen a
+> permission, add a writable folder, raise a cap or choose a stronger route. Only one device watches a
+> folder, by a person's choice.
+
+The sentence "or runs `start` from an ordinary terminal" and the words "in exactly five cases" stay as they
+are.
 
 ## The trial
 
@@ -133,3 +230,8 @@ Real: parsing, the once-only read, the record of what was written, the fixed lin
 agent's session. Stand-in: the note (a text file), the agent, the account, the review (a typed "yes" in a
 terminal in place of Studio) and the Share menu. The Apple Notes writer replaces the stand-in behind the
 same interface once the tries have run.
+
+Run so far: the package and command tests; and, with the built binary in an isolated HOME, a scratch loop
+whose checks wake a stand-in agent that records finished steps. `notes link` is refused from an agent's
+session, as designed, so the whole chain through the built binary waits for a person to run it once.
+Nothing of the folder watch or the Telegram start is built.
