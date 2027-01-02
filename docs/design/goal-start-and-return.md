@@ -1,6 +1,6 @@
 # Starting a goal with less asking, and what comes back (design)
 
-Status: **sentences 1, 2, 3 and 5 accepted on 2027-01-02, as written; a review then found that they contradict other rules in six places, and [the smallest fix for each](#contradictions-found-in-review) waits for a decision; sentence 4 is not decided; nothing here is built or released.** The four accepted sentences (rule A reworded, rule B's choice of a project by a first line, rule C with appending and agent-supplied text, and a new project's folder) are now in `AGENTS.md`, with two existing sentences amended to agree. They permit what later pull requests build; they add no behaviour by themselves. Sentence 4, on what may start a new loop's supervisor after a confirmation outside Studio and what notices a goal, is still a proposal with two variants. Until it is accepted, a click on the menu app or a notification, a tap in Telegram, and a start under "start without asking" cannot be built, because nothing may yet start the loop's supervisor for them. Findings marked **unverified** were not tried.
+Status: **sentences 1, 2, 3 and 5 accepted on 2027-01-02, as written; [the fixes for the contradictions a review found](#contradictions-found-in-review) accepted on 2027-01-02, as written (rows i-a, 1, 2, 4 and 6, and row 3 in variant 3b); for sentence 4, variant 2 accepted on 2027-01-02, and its text is not in `AGENTS.md` yet; nothing here is built or released.** The four accepted sentences (rule A reworded, rule B's choice of a project by a first line, rule C with appending and agent-supplied text, and a new project's folder) and the accepted fixes are in `AGENTS.md`. They permit what later pull requests build; they add no behaviour by themselves. Sentence 4, on what may start a new loop's supervisor after a confirmation outside Studio and what notices a goal, is accepted in variant 2; [its exact placement](#the-reach-rule-what-starts-the-new-loops-supervisor) in the rule as it now stands is not settled. Until it is in `AGENTS.md`, a click on the menu app or a notification, a tap in Telegram, and a start under "start without asking" cannot be built, because nothing may yet start the loop's supervisor for them. Findings marked **unverified** were not tried.
 
 The direction this page works out, decided in substance and not yet as rule text:
 
@@ -13,7 +13,7 @@ Points 3 and 4 open real risks. This page names them and proposes limits. It als
 
 ## The proposed sentences
 
-Each is shown against the text `AGENTS.md` had before. Changed words are in bold in the "after" text. The "after" text of rules A, B and C and of the new project's folder is what this pull request puts into `AGENTS.md`; the reach rule is unchanged and its two variants remain proposals. The two amended sentences in the next table were not on the page that was accepted, so they need their own yes.
+Each is shown against the text `AGENTS.md` had before. Changed words are in bold in the "after" text. The "after" text of rules A, B and C and of the new project's folder is what this pull request puts into `AGENTS.md`; the reach rule is unchanged: variant 2 was accepted on 2027-01-02 and is not placed yet. Of the two amended sentences in the next table, the first was accepted on 2027-01-02 (row i-a below) and the second was withdrawn: that sentence is back to the wording on `main` (row i-b below).
 
 ### Sentences amended to agree
 
@@ -26,7 +26,9 @@ The rule on a person's reply was left as it is. It refuses a reply from an agent
 
 ### Contradictions found in review
 
-A review of the four accepted sentences against the rest of `AGENTS.md` found the points below. Each row gives the smallest change that removes the contradiction by narrowing what is allowed, never by widening it. The four accepted sentences stay word for word as accepted: every fix is a sentence added beside them or a change to another sentence. None of these is in `AGENTS.md` yet; each needs a yes.
+A review of the four accepted sentences against the rest of `AGENTS.md` found the points below. Each row gives the smallest change that removes the contradiction by narrowing what is allowed, never by widening it. The four accepted sentences stay word for word as accepted: every fix is a sentence added beside them or a change to another sentence.
+
+**Accepted on 2027-01-02, as written: rows i-a, 1, 2, 4 and 6, and row 3 in variant 3b.** Their "after" texts are in `AGENTS.md`, character for character. Row i-b needed no approval: the sentence is as on `main`. Row 3a was not chosen.
 
 | # | What contradicts | Where the fix goes | Before | After |
 | --- | --- | --- | --- | --- |
@@ -39,7 +41,7 @@ A review of the four accepted sentences against the rest of `AGENTS.md` found th
 | 4 | Rule A accepts one click on the menu app. The menu rule says a menu opened at an agent's request carries no person authority, and rule A does not exclude it | The menu rule, in the rule on Looptender's reach | "…it shows state and notices, may pause and stop, and opens Studio only as a session that is refused every person-only action, until a person passes the presence check in that menu or quits it and opens it themselves;" | "…it shows state and notices, may pause and stop, **never confirms a goal's review, by a click in it or on a notification it posts,** and opens Studio only as a session that is refused every person-only action, until a person passes the presence check in that menu or quits it and opens it themselves;" |
 | 6 | Rule B says a first line "can choose only among projects the person enabled, and otherwise chooses nothing". The new-folder sentence names a folder from the goal's first line | A new sentence right after the new-folder sentence | (no sentence) | "**Rule B's limit wins: a first line never chooses a folder. Where it names a project the person enabled, that project is used and no folder is created; otherwise the new folder's name is only a label made from that line, cut to letters, digits and hyphens, and it can name nothing outside the home folder.**" |
 
-Rows 3a and 3b are two answers to the same point; one of them is chosen.
+Rows 3a and 3b are two answers to the same point. Row 3b was chosen on 2027-01-02.
 
 | | 3a | 3b |
 | --- | --- | --- |
@@ -102,7 +104,7 @@ Before (as on `main`), the second exception and the words around it:
 
 > Four exceptions: … ; confirming a coordinator launch in Studio (the fifth case below) may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; a person may turn on Start at login for the menu app on macOS, … ; and on macOS an agent's session may ask Looptender to open the menu app, … ; nothing else installs or starts looptender.
 
-Two variants are proposed, to choose between. They differ only in what does the noticing.
+Two variants were proposed. They differ only in what does the noticing. **Variant 2 was accepted on 2027-01-02.** Its text is not in `AGENTS.md` yet: the wording that was accepted was written against the rule as it stood with two exceptions, and the rule on `main` now has four, so where its words go, and whether it also refuses a menu an agent asked for as the form below does, is being settled before it is placed.
 
 **Variant 1: only a process the person already runs.**
 
@@ -456,14 +458,14 @@ A watched folder in iCloud Drive makes the same files reachable from the phone's
 
 | # | Choice | State |
 | --- | --- | --- |
-| 1 | The sentences | Rules A, B and C and the new project's folder accepted on 2027-01-02, as written. [Six fixes found in review](#contradictions-found-in-review) and the reach sentence are open |
+| 1 | The sentences | Rules A, B and C and the new project's folder accepted on 2027-01-02, as written. [The fixes found in review](#contradictions-found-in-review) accepted on 2027-01-02: rows i-a, 1, 2, 4 and 6, and row 3 in variant 3b. The reach sentence: variant 2 accepted on 2027-01-02, not placed yet |
 | 2 | Start without asking, with its limits | Accepted, in rule A. Refusing it for notes that report they are shared is this page's proposal, used as written when it is built |
 | 3 | The presence check to turn the switch on | Open. The switch has only a cooperative check today, while other loosening needs the OS presence check; the switch is not built until this is decided |
 | 4 | A notification's button starting directly for a short goal, or always opening the review first | Open |
-| 5 | What notices a goal: only processes a person already runs, or one small watching service (recommended) | Open; it is the reach sentence |
+| 5 | What notices a goal: only processes a person already runs, or one small watching service (recommended) | One small watching service (variant 2) accepted on 2027-01-02. Its text is not in `AGENTS.md` yet |
 | 6 | The home folder's default, `~/Looptender`, and `git init` by Looptender with no commit | `git init` with no commit is accepted, in the new sentence. The default name is open |
 | 7 | `Project:` as the first line, and a new project when a goal says nothing | Accepted, in rule B and the new sentence |
-| 8 | A follow-up while the loop works becomes a reply | Accepted, in rule C |
+| 8 | A follow-up while the loop works becomes a reply | Accepted, in rule C. Under "start without asking" it is delivered as further goal text and never as a reply (row 3b, accepted on 2027-01-02) |
 | 9 | A text file is one file that reads as the conversation; two files only when a person turns appending off | Accepted, in rule C. Whether appending stays the default depends on the experiments |
 | 10 | The headings `Change` and `Answer`, each with a started list | A fixed heading with a started list is accepted, in rule C. The two words are this page's proposal |
 | 11 | Numbers: 5 result lines of 300 characters, one question and one answer of 1,000 characters, a 40-character folder name | Open; rule C says only that agent-supplied text is limited |
