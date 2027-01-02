@@ -114,7 +114,7 @@ var decisionsSamePackage = map[string][]string{
 		"pathWithin",
 	},
 	"prompt.go": {"ComposeGoal", "composeGoal", "ComposeGoalPreview", "goalContextMessage", "WorkingAgreementObserver", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine", "AwayWakeLine",
-		"lanesPolicy"},
+		"lanesPolicy", "confirmedGoalText"},
 	"handoff.go": {"composeBrief"},
 }
 
