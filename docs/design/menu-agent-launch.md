@@ -151,23 +151,42 @@ relaunch already passes its arguments on unchanged, so a menu that updates
 itself stays what it was. It is used instead of a file alone because a file
 cannot say which start it belongs to.
 
-### What a menu opened at an agent's request may do
+### What a limited menu may do
+
+Two kinds of menu are limited, in exactly the same way:
+
+- a menu opened at an agent's request, which carries the fixed word; and
+- a menu whose own process carries a BB thread or supervisor marker
+  (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`),
+  which is a menu started from an agent's shell.
+
+Both show the same first line, both offer the same **Confirm it's you…** action
+to lift the limit, and both put the same marker on the commands they run. The
+build must cover both: the table below, the confirmation and the refusals apply
+to either, and a test that passes for one kind must exist for the other.
 
 | It may | It may not, until a person confirms |
 | --- | --- |
 | Show loops, lanes, accounts, usage and the build line | Open Studio with person authority: every Studio session it opens is a non-person session, refused Ask, switching, launches, account changes, approvals, going away and every other person-only action, each with a reason that names the menu's origin |
 | Post notices | Resume a loop or clear a hold |
 | Pause and stop, with the usual review (anyone may; stop and pause win) | Turn on Start at login, or change any setting only a person may change |
-| End an away state ("I'm back"; anyone may end it) | Answer the setup question |
+| End an away state ("I'm back"; anyone may end it) | Answer the setup question: its row is hidden in a limited menu, not shown disabled |
 | Open Studio to look and to use loop controls | Relaunch itself into a menu without the word |
 | Quit | |
 
+The rule in AGENTS.md lists less than the left column: it names state, notices,
+pause, stop and Studio without person authority. Ending an away state and Quit
+are also in the table because both are already open to anyone under existing
+rules (an away state is ended or lowered by anyone; quitting the menu leaves
+supervision alone). Listing them grants nothing.
+
 This is the authority a menu started from a thread has today, with one thing
 tightened: today such a menu's **Resume…** acts as a person, because the
-command it runs has a clean environment. In an agent-requested menu Resume
-waits for the confirmation below. That is [question 3](#questions-for-the-owner).
+command it runs has a clean environment. In a limited menu of either kind,
+Resume waits for the confirmation below. That is
+[question 3](#questions-for-the-owner).
 
-How it is enforced: the menu gives every `looptender` command it runs one new
+How it is enforced: a limited menu of either kind gives every `looptender` command it runs one new
 marker, `LOOPTENDER_MENU_ORIGIN=agent-request`, and the panel's person check
 and the client commands' person checks treat it as they treat the existing
 markers. It is a cooperative check like them, not proof of anything: it records
@@ -188,8 +207,14 @@ program from starting the app another way.
   agent asked, a hash of the caller's marker (never the thread id itself), the
   build, and the outcome (`started`, `already_running`, `refused` with its
   reason, `unknown`). `looptender menu status` prints it. Later it gains
-  `confirmed_at` or `quit_by_person_at`. It holds no path outside the install,
+  `confirmed_at` or `quit_from_menu_at`. It holds no path outside the install,
   no thread id and no account name.
+
+No field of `menu-open.json` is ever read to lift the limit or to grant
+anything. The limit is lifted only by the presence check inside the running
+menu, or by a start that carries no word and no marker. The one refusal that
+rests on the record, no agent-requested start after a quit from the menu, is a
+cooperative check like the others.
 
 ### How the person gets full authority
 
@@ -223,17 +248,24 @@ menu, or quit it and run this again."
 | Limit | Rule |
 | --- | --- |
 | **One menu per user session** | Before launching, Looptender reads the menu's own heartbeat record and checks that its process is alive; a running menu means `already_running` and no launch. The launch never asks for a new instance, so the system's launcher is the second guard |
-| **No relaunch loop** | An agent's request starts a menu at most once in 10 minutes and 6 times a day on a device. After a person quits a menu (its **Quit** item, recorded as `quit_by_person_at`), agent requests are refused until a person next opens the menu themselves: the person's quit wins. A menu that exits by itself within 10 seconds of an agent-requested start counts as `unknown` and is not followed by another start |
+| **No relaunch loop** | An agent's request starts a menu at most once in 10 minutes and 6 times a day on a device. After the menu is quit from its own **Quit** item (recorded as `quit_from_menu_at`, which is what is known: the item was chosen, not who chose it), agent requests are refused until the menu is next opened without the word: a quit from the menu wins. A menu that exits by itself within 10 seconds of an agent-requested start counts as `unknown` and is not followed by another start |
 | **A stop or pause is standing** | A request from a supervised session whose loop is stopped, paused or held is refused, read from the loop's control record just before the launch, as `lanes spawn` does. A record that cannot be read refuses. A person's own request is never refused by a loop's state |
 | **The person said no** | A device setting, **Let agents open the menu**, on by default ([question 1](#questions-for-the-owner)). Anyone may turn it off; only a person may turn it on |
 | **Headless or remote** | Nothing is opened unless the caller is in the desktop session of the user logged in at the screen: launchd reports the session as `Aqua`, the console user is the calling user, and the caller's environment and parents show no SSH session. Otherwise `refused: no desktop session`. A screen-sharing session looks like the desktop and is treated as one |
-| **No focus stealing** | `open -g`, and the menu is an accessory app with no Dock icon and no window. An agent-requested menu shows no alert or question at start: a start problem exits quietly and is reported by `menu open`; the setup question stays a row in the menu until a person's start |
+| **No focus stealing** | `open -g`, and the menu is an accessory app with no Dock icon and no window. A limited menu shows no alert or question at start: a start problem exits quietly and is reported by `menu open`, and the setup question's row is hidden until the limit is lifted or a person starts the menu themselves |
 | **Unknown outcome** | After the launch Looptender waits up to 10 seconds for a heartbeat from a new menu process. No heartbeat, or a launcher error it cannot classify, is `unknown`: recorded, counted against the day's cap, printed, and never retried. The person is told to open the menu themselves |
 | **No installs** | `menu open` registers nothing, writes no launchd file and does not turn on Start at login |
 
 An away state does not refuse the request: the headless rule already covers a
 machine nobody is at, and a menu waiting in the menu bar for the person's
 return steals nothing.
+
+**The rule is the floor.** AGENTS.md names fewer limits than this table: it
+does not mention the refusal for a session whose loop is stopped, paused or
+held, the 10-minute and daily numbers, or the 10-second wait. Each of those is
+a further refusal on top of the rule. None of them widens it, and a build may
+add refusals of this kind without a rule change but may not drop one the rule
+names.
 
 ## 4. `init`
 
@@ -259,7 +291,7 @@ the person. `init` requests the menu as an agent and prints one of:
 Menu: opened at your agent's request, limited. In the menu choose "Confirm it's you…", or quit it and open Looptender yourself, for full controls.
 Menu: already running.
 Menu: not opened (no desktop session). Open Looptender from Finder when you are at the computer.
-Menu: not opened (a person quit it; agents do not reopen it). Open Looptender from Finder.
+Menu: not opened (it was quit from its own menu; agents do not reopen it). Open Looptender from Finder.
 Menu: not opened (turned off for agents). Open Looptender from Finder.
 Menu: not opened (this install has no menu app). Open Studio with looptender panel.
 Menu: the start could not be confirmed and was not retried. Open Looptender from Finder.
@@ -398,8 +430,9 @@ sentence of the reach rule changed. Nothing else in AGENTS.md changed.
 
 > A menu opened at an agent's request says so, is recorded so, and carries no person authority: it shows state and notices, may pause and stop, and opens Studio only as a session that is refused every person-only action, until a person passes the presence check in that menu or quits it and opens it themselves; the origin is a fixed word Looptender itself puts on the menu's command line, a cooperative check and not proof of who asked.
 
-If only Start at login is accepted, the after-text is the same with "Three
-exceptions", without the fourth clause and without the added sentence.
+Where the rule says "not after a person quit the menu", what Looptender can
+know and records is that the menu's own Quit item was chosen
+(`quit_from_menu_at`); the refusal rests on that.
 
 ## 7. What was verified, and what was not
 
@@ -427,12 +460,13 @@ exceptions", without the fourth clause and without the added sentence.
 
 ### Verified by a read-only check on one Mac (macOS 26)
 
-Run from an agent's shell, changing nothing:
+Read from a shell whose environment carried one of the markers, changing
+nothing:
 
-- The shell had one of the markers in its environment.
+- The shell's own environment had the marker.
 - `launchctl getenv BB_THREAD_ID` returned nothing: the desktop session's
   launchd environment does not carry the marker.
-- `launchctl managername` printed `Aqua` from that agent's shell. So this check
+- `launchctl managername` printed `Aqua` in that shell. So this check
   tells a desktop session from an SSH or background one; it does not tell an
   agent from a person, and the design does not use it for that.
 - The console user was the calling user.
@@ -446,7 +480,7 @@ of its own, never against a running menu or an installed service.
 
 | Not verified | Experiment |
 | --- | --- |
-| That an app started with `open` from a shell that has the markers gets none of them and has launchd as its parent. This is the documented behaviour and fits the check above, but it was not observed: the launcher is not reachable from the session this page was written in | Start a scratch app that writes its environment and parent to a file, with `open -g` from a shell that has a fictional marker; repeat on macOS 13 |
+| That an app started with `open` from a shell that has the markers gets none of them and has launchd as its parent. This is the documented behaviour and fits the check above, but no start through the launcher was observed | Start a scratch app that writes its environment and parent to a file, with `open -g` from a shell that has a fictional marker; repeat on macOS 13 |
 | That `--args` given to `open` reach a fresh start and are ignored when the app already runs | Same scratch app, both cases |
 | That `open -g` of an accessory app takes no focus, and that a second `open` starts no second copy | Same scratch app, with a foreground window open |
 | That `SMAppService.mainApp` registers an ad hoc build without an approval prompt, what the person sees in System Settings and as a notice, and what moving to a new build folder with a new ad hoc signature does to the entry (one entry, two, or a stale one) | Register a scratch ad hoc app, move it to a second build folder, log out and in, in a virtual machine |
@@ -464,8 +498,12 @@ before the fix, and compilation kept apart from native runs and from a person's
 live check. Documents to bring in line in the same changes: the menu's
 [README](../../integrations/macos/README.md) (which says nothing starts at
 login and that Open at Login is never changed), [availability](../availability.md),
-the away-mode page's sentence on a menu started from a thread, and the README's
-setup section.
+the away-mode page's sentence on a menu started from a thread, the README's
+setup section, and the AGENTS.md sentence that names the three markers in
+brackets (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or
+`KEEPGOING_SUPERVISED_LOOP`), which gains `LOOPTENDER_MENU_ORIGIN` in the pull
+request that builds the limited menu, since that marker is treated the same
+way from then on.
 
 ## Questions for the owner
 
@@ -482,7 +520,7 @@ request.
    switch to turn it off. The other choice is off until the person turns it on
    once, which means the first `init` can only print a line.
 2. **Is the limited menu right?** Recommended: as in
-   [section 2](#what-a-menu-opened-at-an-agents-request-may-do): look, notices,
+   [section 2](#what-a-limited-menu-may-do): look, notices,
    pause, stop, "I'm back", Studio without person authority.
 3. **Should Resume wait for the confirmation in a limited menu?** Recommended:
    yes. Today a menu started from a thread can resume as a person; this
