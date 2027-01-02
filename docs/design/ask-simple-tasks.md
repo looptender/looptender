@@ -1,6 +1,6 @@
 # Ask prepares simple tasks
 
-Status: **proposal, not decided, and nothing here is built.** It extends the [Ask design](ask.md) that was decided on 2026-12-07. The choices for the owner are in [what the owner decides](#what-the-owner-decides). Everything here was read in the source and documents of both repositories (core `141873cee`, Studio's `main` on 2027-01-02); nothing was tried in a running Studio.
+Status: **accepted on 2027-01-02; nothing here is built.** The owner accepted sentence A in variant A1, left the Start at login rule as it is (B1), and took the recommendation in each of the six design choices: 1a with 1b for resume, 2a, 3a, 4a, 5a and 6a. Sentence A is added to `AGENTS.md` by pull request #1819; it permits what later pull requests build and adds no behaviour by itself. This page extends the [Ask design](ask.md) that was decided on 2026-12-07. The choices are in [what the owner decided](#what-the-owner-decided). Everything here was read in the source and documents of both repositories (core `141873cee`, Studio's `main` on 2027-01-02); nothing was tried in a running Studio.
 
 The aim: a person types a plain sentence in Studio's Ask panel, such as "pause Example Notes" or "put Opus before Codex on my coordinators", and gets a card in the panel that says exactly what will change, with one **Confirm** and one **Cancel**. Ask still changes nothing. The person's click does, through the same review every Studio button uses.
 
@@ -217,22 +217,21 @@ Nothing changes here. Ask answers a person's local Studio session only, and each
 
 Some changes on the list are open to any local session by the rules: pause and stop, ending away, and turning Start at login off. The card does not widen that: Ask itself is still a person's session only.
 
-## What the owner decides
+## What the owner decided
 
 ### Sentences for AGENTS.md
 
-`AGENTS.md` today constrains the Ask turn and says nothing about what an answer may ask Studio to show. The proposals are written as exact sentences. Nothing in `AGENTS.md` is edited by this pull request.
+`AGENTS.md` today constrains the Ask turn and says nothing about what an answer may ask Studio to show. The proposals are written as exact sentences. **Decided on 2027-01-02: A1 and B1.** Nothing in `AGENTS.md` is edited by this pull request; #1819 adds sentence A.
 
 | # | Where | Proposed words | Variants | Recommendation |
 | --- | --- | --- | --- | --- |
 | A | Engineering, after the fourth conversation case, as a sentence of its own | "An Ask answer may carry one request from a closed list Looptender defines, which Studio shows as a review of that change in Looptender's own words. A request is not a tool and changes nothing: the core checks it against that list and the device's current records before it is shown, and the change is made only when a person confirms the review in their own local Studio session, with every check, refusal and presence check the same change has elsewhere in Studio. A request names its targets only in words the person typed. No request creates a conversation, loosens a permission, raises a cap or an effort, renews anything, changes an account, a login or a hold, answers a prompt or an approval, starts or raises an away state, writes memory or rules, or changes Ask itself." | **A1** as written. **A2** add "or resumes a loop" to the last sentence, which removes today's resume card. **A3** no sentence; the boundary stays in `docs/ask.md` only. | **A1.** The boundary is real today and lives only in a design page. Writing it in `AGENTS.md` keeps a later change from widening it unnoticed. Resume stays as the owner decided on 2026-12-07. |
 | B | Engineering, the Start at login exception: "a person may turn on Start at login for the menu app on macOS, in the menu, in Studio or by answering the setup question that is asked once" | "a person may turn on Start at login for the menu app on macOS, in the menu, in Studio, also by confirming there a review Ask prepared, or by answering the setup question that is asked once" | **B1** no change: Ask prepares only turning it off, which the rules already let anyone do. **B2** the words above: Ask may prepare turning it on too. | **B1.** Turning it on is done once per install and extends reach. It is not worth a rule change. |
 
-With A3 and B1 nothing in `AGENTS.md` changes, and the whole first set can still be built on the design choices below.
 
 ### Design choices
 
-These change the Ask design the owner decided on 2026-12-07. They need no words in `AGENTS.md`.
+These change the Ask design the owner decided on 2026-12-07. They need no words in `AGENTS.md`. **Decided on 2027-01-02: the recommendation in every row.**
 
 | # | Choice | Variants | Recommendation |
 | --- | --- | --- | --- |
@@ -243,9 +242,9 @@ These change the Ask design the owner decided on 2026-12-07. They need no words 
 | 5 | **New kinds.** The Ask design names the kinds that get cards. | **5a** Add: end away, disable a schedule, Start at login off, turn a fallback step off or on, lanes alone. **5b** Add only the fallbacks ones. | **5a.** Each lowers or withholds, and each has a review already. |
 | 6 | **Settings.** The Ask design lists settings as never prepared. | **6a** Keep that, except the named switch Start at login off. **6b** Also notice kinds and quiet notices. | **6a** now; 6b is the second set. |
 
-## What can be built without a decision
+## The slice that needed no decision
 
-These stay inside the decided Ask design and today's `AGENTS.md`.
+These stay inside the Ask design as it was before this page and the `AGENTS.md` of that day. They are built first.
 
 | # | Slice | Where | Why no decision is needed |
 | --- | --- | --- | --- |
@@ -256,7 +255,7 @@ These stay inside the decided Ask design and today's `AGENTS.md`.
 | 5 | Lanes alone (`same` or `keep`) in the fallbacks form | core | The form already changes lanes, in the same review; only "no model named" is new. |
 | 6 | The card keeps its outcome after a reload | core and Studio | It stores the outcome the core returned with the exchange, as the Ask design's history already describes. |
 
-Everything else in the first set waits for a choice: the one-click card (1), several loops (2), lowering a send allowance (4), and the new kinds (5).
+Everything else in the first set needed a choice, and each is now decided: the one-click card (1), several loops (2), lowering a send allowance (4), and the new kinds (5).
 
 ## Build order after the decisions
 
