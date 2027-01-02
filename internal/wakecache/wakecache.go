@@ -30,11 +30,11 @@ func ByTimes(turnEnded, wake time.Time, lifetime time.Duration) Label {
 	return Cold
 }
 
-func ByTokens(input, cachedInput, cacheWriteInput *int64) Label {
-	if input == nil || cachedInput == nil || cacheWriteInput != nil || *input <= 0 || *cachedInput < 0 || *cachedInput > *input {
+func ByTokens(uncachedInput, cachedInput, cacheWriteInput *int64) Label {
+	if uncachedInput == nil || cachedInput == nil || cacheWriteInput != nil || *uncachedInput < 0 || *cachedInput < 0 || *uncachedInput == 0 && *cachedInput == 0 {
 		return Unknown
 	}
-	if *cachedInput >= *input-*cachedInput {
+	if *cachedInput >= *uncachedInput {
 		return Warm
 	}
 	return Cold

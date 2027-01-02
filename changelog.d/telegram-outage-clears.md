@@ -1,0 +1,1 @@
+- The notice that Telegram could not be reached now ends with the next answer to the saved bot token. An outage recorded by a process that had another token in its environment stayed until `looptender telegram test`, even while notices arrived.

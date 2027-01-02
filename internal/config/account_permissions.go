@@ -2,7 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"io"
 
 	"github.com/looptender/looptender/internal/billing"
 )
@@ -14,17 +13,9 @@ type AccountPermissions struct {
 }
 
 func ReadAccountPermissions(dir string) (AccountPermissions, error) {
-	f, _, err := openAccountSettings(dir)
-	if err != nil || f == nil {
+	raw, err := ReadClaudeSettingsFile(dir, "settings.json")
+	if err != nil || raw == nil {
 		return AccountPermissions{}, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, billing.MaxSettingsBytes+1))
-	if err != nil {
-		return AccountPermissions{}, err
-	}
-	if len(raw) > billing.MaxSettingsBytes {
-		return AccountPermissions{}, billing.ErrSettings
 	}
 	var top *struct {
 		Permissions struct {

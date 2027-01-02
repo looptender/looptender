@@ -25,9 +25,10 @@ installed    yes      in builds/444444444444  444444444444
 verified     yes      passed 2026-12-06       444444444444: smoke on example host
 ```
 
-`--json` prints the same stages with the full commit as `scope`, the `source`
-each was read from and a one-sentence `caveat` saying what the stage does not
-show.
+`--json` prints the same stages with the full commit as `scope` (for
+`verified`, the first 12 characters of the commit and then the `scope` the record
+names), the `source` each was read from and a one-sentence `caveat` saying what
+the stage does not show.
 
 ## Stages
 
@@ -76,7 +77,7 @@ Everything is read-only and only what the flags name:
   ```
 
   `commit` is a full or abbreviated (7+) commit, `result` is `pass` or `fail`,
-  `scope` is one line of at most 200 characters naming what was checked. A
+  `scope` is one line of at most 200 bytes naming what was checked. A
   malformed record makes the whole file unusable (verified is then unknown)
   rather than being skipped. A record for another build never counts.
 

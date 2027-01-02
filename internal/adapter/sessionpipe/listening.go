@@ -73,7 +73,11 @@ func (a *Adapter) WakeHeldBack(ctx context.Context) (string, bool) {
 	mu := askLock(a.dir)
 	mu.Lock()
 	defer mu.Unlock()
-	_ = a.saveAsk(askRecord{StartedAt: a.now(), Outcome: WakeNotSent, Code: code})
+	last, err := a.readAsk()
+	if err != nil {
+		return NotListeningText(code), true
+	}
+	_ = a.saveAsk(askRecord{StartedAt: a.now(), Outcome: WakeNotSent, Code: code, LimitAt: last.usedLimit()})
 	return NotListeningText(code), true
 }
 

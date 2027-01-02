@@ -43,7 +43,10 @@ When pull request state cannot be read, nothing in that repository is
 reclaimable and the inventory says it is incomplete (exit status 1). Sizes are
 allocated space, each file counted once even when hard-linked into several
 trees. The reclaimable total leaves out files with another hard link, which
-removing a worktree or cache would not free, so it is a lower bound. A size
+removing a worktree or cache would not free, so it is a lower bound. On Windows
+a size is the file's length and hard links are not recognized: a linked file is
+counted once per path and stays in the reclaimable total, so that total can be
+too high. A size
 that could not be read in full is shown as "at least". The thread storage
 directory defaults to the parent of `$BB_THREAD_STORAGE`, else
 `~/.bb/thread-storage`; `--thread-storage` names another.

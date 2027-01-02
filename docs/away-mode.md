@@ -304,8 +304,10 @@ The agent's own text on the phone is not built yet.
 
 A message from you does not end away mode: you may be on your phone. Agents are
 told to check the state when you write, answer you, ask once whether you are
-back, and end it only on your word. They can forget to check
-([what is guaranteed](design/away-mode.md#13-the-away-state-on-every-message-proposed)).
+back, and end it only on your word. They can forget to check,
+unless you add the [Claude Code hook](operations.md#when-the-person-is-away)
+that tells them at each message
+([what is guaranteed](design/away-mode.md#13-the-away-state-on-every-message)).
 
 ## Decisions taken for you
 
@@ -426,6 +428,33 @@ Allow may cover the rest of this agent's turn in BB.
   an agent's included; Looptender adds no such ability. Nothing answers a
   prompt by itself.
 
+## Which loops were covered at the start
+
+When the scope names a project, the away record also keeps a list, `loops`, of
+the registered loops whose project could be read at the start: each loop's
+registration id and whether the scope covered it. It holds no names and no
+paths. A loop that names no repository, or whose configuration changed or could
+not be read, is not listed.
+
+The list decides one thing: whether a loop whose configuration [later changed or
+cannot be read](#digests-while-away) is reported. A loop whose configuration
+reads and did not change is decided by its own project, and the list is not
+consulted for it. A loop added later, or a replacement that keeps its name, is
+covered as before. A scope of only loop names has no list; the name decides.
+
+- **Running `afk` again** during an absence keeps the loops already listed as
+  they are and adds those whose project can be read then. With another scope,
+  the list starts again, because the old one says what the old scope covered.
+- **At most 128 loops** are listed, as many as the registry holds. Past that,
+  which takes loops removed and added within one absence, no list is saved, and
+  every loop whose project is not certain is reported, as for one not listed.
+- **Older builds.** A record with the list has `"version": 2`; one without it
+  stays at 1. A build from before the list cannot read version 2: it treats
+  away mode as ended, says that the record could not be read, and hands over
+  nothing. It also leaves such an absence out of `away history`. Its loops are
+  still checked. If you go back to such a build while away, run `looptender
+  afk` again from it.
+
 ## Digests while away
 
 A digest is a short "So far" push of counts while you are away.
@@ -466,10 +495,13 @@ A digest is a short "So far" push of counts while you are away.
 - **A changed or unreadable configuration under a project scope.** A loop's
   project comes from its configuration. When that file changed in a folder its
   agent may write, its record cannot be read, or the file does not load, the
-  project is not certain. While the scope names a project, such a loop then
-  counts for the notices that go to a paired Telegram at once, the digests and
-  the counts of `away status` and `back`, which also list its configuration as
-  not read. So a loop may be reported although it belongs to another project.
+  project is not certain. While the scope names a project, [what was so when
+  away mode started](#which-loops-were-covered-at-the-start) decides such a
+  loop. One that was covered then, or that was not recorded, counts for the
+  notices that go to a paired Telegram at once, the digests and the counts of
+  `away status` and `back`, which also list its configuration as not read. One
+  that was not covered then does not count. So only a loop that was not
+  recorded may be reported although it belongs to another project.
   It counts for nothing else: no permission notice, no question and no away line
   in a wake; it neither counts for "every loop in scope is held" nor sends that
   notice; and its own notices are not held for the digest, so they go out as
@@ -595,9 +627,10 @@ read. A loop whose controls, state, lanes, log or configuration cannot be read
 is named under "Could not read", and the heading says how many loops that is.
 Lists are cut to their newest 50 rows.
 
-A registered loop whose configuration cannot be read has no known project, so
-with a project scope it counts as unread even when it belongs elsewhere, and
-"All clear" does not show. Repair its configuration, or, if the loop is gone,
+A registered loop whose configuration cannot be read has no known project. With
+a project scope, [the list from the start](#which-loops-were-covered-at-the-start)
+decides whether it counts; one that is not listed counts as unread even when it
+belongs elsewhere, and "All clear" does not show. Repair its configuration, or, if the loop is gone,
 find its id with `looptender registry list` and drop it with `looptender
 registry remove --id ID`. With loop scopes only, the name decides and other
 loops are ignored.

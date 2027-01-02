@@ -952,26 +952,28 @@ and native projections each have a 1 MiB cap. See the
 
 ### Read device activity in Overview
 
-From v0.6.0, in local Studio, choose **Overview → Device activity → Read activity**.
-You can leave identifiers hidden and changes off. Studio requests this report
-only when you ask. **Refresh** updates the report, **Cancel** stops waiting
-and **Hide** clears the report. Studio keeps the report out of browser
-storage. Remote Studio and routine snapshots omit it.
+In local Studio, the last line of Overview counts what this device did in
+the last seven days. It loads after the page, and while Overview stays open
+it is read again at most every ten minutes. You can leave identifiers hidden
+and changes off. The line is absent when there is nothing to count or the
+read fails. Studio keeps the counts out of browser storage. Remote Studio
+and routine snapshots omit them. In v0.6.0 the counts sit under **Device
+activity** and load only when you choose **Read activity**.
 
 The [device report](studio-api.md#device-activity) covers the previous six
 UTC dates and today up to the time shown. It counts checks that sent
-nothing, wakes withheld, messages sent and session resets. Withheld wakes
-already count among checks that sent nothing. These totals do not
+nothing (**quiet checks**), wakes withheld, messages sent and session resets.
+Withheld wakes already count among quiet checks. These totals do not
 measure token use, cost or subscription savings. For provider readings,
 see **Account usage**.
 
-Check how many registered loops contributed. Paused, inactive and archived
+The **i** gives the dates and how many registered loops contributed. Paused, inactive and archived
 loops remain eligible while registered. A readable empty history counts
 as zero activity. Studio skips loops it cannot verify and histories it
-cannot read. If no loop contributes, there are no totals.
+cannot read. If no loop contributes, there is no line.
 
 Even a counted loop can have gaps. Studio marks affected totals with
-“At least” or “0 recorded”. A daily summary can fill gaps in checks and
+“+”, which means at least (v0.6.0 writes “At least” or “0 recorded”). A daily summary can fill gaps in checks and
 sends without restoring missing resets, so the reset count can still be
 a lower bound.
 

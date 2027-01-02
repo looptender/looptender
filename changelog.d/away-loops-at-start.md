@@ -1,0 +1,1 @@
+- Away mode with a project scope now records which loops it covered when it started, by registration id. A loop whose configuration later changes or does not load is then reported only if it was covered, instead of always. A loop that was not recorded, such as one added later, is still reported. An away record with this list has version 2, which an older build treats as ended.

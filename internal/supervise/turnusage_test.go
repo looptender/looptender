@@ -262,7 +262,7 @@ func TestSuperviseCodexCumulativeTurnUsageAndWakeCache(t *testing.T) {
 	}
 	day := got.Days[0]
 	if day.Turns != 2 ||
-		day.Input != (state.TurnUsageSum{Tokens: 150_000, Turns: 2}) ||
+		day.Input != (state.TurnUsageSum{Tokens: 60_000, Turns: 2}) ||
 		day.CachedInput != (state.TurnUsageSum{Tokens: 90_000, Turns: 2}) ||
 		day.Output != (state.TurnUsageSum{Tokens: 200, Turns: 2}) ||
 		day.ReasoningOutput != (state.TurnUsageSum{Tokens: 46_052, Turns: 2}) {

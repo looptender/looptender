@@ -30,6 +30,7 @@ const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
 const awayUsage = "usage: looptender away status [--json]\n" +
 	"       looptender away line [--from person|agent|looptender] [-c looptender.yaml]\n" +
+	"       looptender away hook print claude-code\n" +
 	"       looptender away ask --question-file FILE [--urgent] [-c looptender.yaml] [--json]\n" +
 	"       looptender away lower (--level quiet|routine | --drop-extra NAME) [--json]\n" +
 	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
@@ -377,6 +378,8 @@ func awayCommand(e env, args []string) int {
 		return awayStatusCommand(e, args[1:])
 	case "line":
 		return awayLineCommand(e, args[1:])
+	case "hook":
+		return awayHookCommand(e, args[1:])
 	case "ask":
 		return awayAskCommand(e, args[1:])
 	case "lower":
@@ -902,8 +905,21 @@ func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project)
 	return projects, nil
 }
 
+func awayReadableLoops(loops []awayLoopRef) []away.ReadableLoop {
+	var out []away.ReadableLoop
+	for _, l := range loops {
+		if l.cfg != nil && !l.unsure && l.key != "" {
+			out = append(out, away.ReadableLoop{ID: l.entry.ID, Name: l.entry.Loop, ProjectKey: l.key})
+		}
+	}
+	return out
+}
+
 func awayReports(r away.Record, l awayLoopRef) bool {
-	return r.InScope(l.key, l.entry.Loop) || l.unsure && r.ScopesProject()
+	if l.unsure {
+		return r.ReportsUncertain(l.entry.ID, l.entry.Loop)
+	}
+	return r.InScope(l.key, l.entry.Loop)
 }
 
 func awayInScope(r away.Record, loops []awayLoopRef) []awayLoopRef {

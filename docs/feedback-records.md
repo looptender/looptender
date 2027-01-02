@@ -4,12 +4,11 @@ A coordinator learns from its failures only if each one is written down when it 
 
 A loop can **name** that file as its **feedback records file**. With [`loop.prompt_goal: true`](goals.md), every full wake then points at it and carries one fixed line. looptender never opens it.
 
-The feedback records file is the [decisions record](decisions-record.md)'s twin. It differs in four ways:
+The feedback records file is the [decisions record](decisions-record.md)'s twin. It differs in three ways:
 
 - **What it holds.** Cortex Markdown feedback records the agent appends, not the person's standing decisions.
 - **What the wake says.** A full wake that points at it also carries one fixed line: read the queue at takeover and before handoff, and file a failure in the same turn, whoever found it.
 - **A missing file is not pointed at.** The wake says it is missing instead, so the agent reports it rather than creating a file in its place.
-- **Succession carries it.** `init --succeeds` names the earlier loop's file for the new loop, after checking it again.
 
 Everything else is the decisions record's: the same path checks, the same callers, the same lstat-only observation, the same status line and the same pointer rules.
 
