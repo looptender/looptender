@@ -21,16 +21,22 @@ The target, as the owner chose it:
 2. Looptender on the Mac notices the new note and sends the start review to the person's paired Telegram:
    project, route, limits and the first lines of the goal.
 3. The person taps **Start**. A headless agent works; Looptender wakes it between steps.
-4. Progress appears in that same note as plain lines Looptender adds at the end, and Notes syncs that back
-   to every device.
-5. At a usage limit, or when a person is needed, one plain line says so.
+4. Progress appears in that same note, as plain lines Looptender adds below the person's text. Notes syncs
+   it to every device.
+5. At a usage limit, or when a person is needed, one plain line there says so.
+6. To change the goal or answer a question, the person writes below Looptender's lines, in the same note,
+   and ends with the ready phrase again.
+
+Looptender writes into the goal note only while that note has no attachment, checked just before every
+write, because a write destroys attachments. When the note has one, Looptender's lines go to a note of its
+own beside it, and say so (see "Where Looptender writes").
 
 Decided by the owner on 2027-01-02: a goal is ordinary text. Numbers, lists and checklists are never
 required and Looptender never offers them; what Looptender adds is plain lines. A numbered list, a
 checklist, a link or an image are the "what if the person uses them anyway" cases: they must survive, and a
 checklist the person did write may be ticked if that proves safe, as an extra.
 
-Acts for each goal after the note is written: **one**, the tap. Acts once, to set it up: **four to six** (see
+Acts for each goal after the note is written: **one**, the tap. Acts once, to set it up: **four** (see
 "Setting up, once"). Both counts are as designed and **unverified** until the tries have run.
 
 The first thing to build is the start from the Mac's Share menu ("Starting from the Mac"), because reading
@@ -51,13 +57,22 @@ Seen, through AppleScript, on one Mac with macOS 26.4:
 | Adding a line by writing the body plus a line | **Seen.** It works when nobody is editing. It is a whole-body write. |
 | Prompts | None appeared: the terminal used had been allowed to control Notes before. The prompt's wording is still **unverified**. |
 
-What this means: **AppleScript is fit for reading and unfit for writing into a person's note.** Its only
-write replaces the whole body through the same conversion that turned a numbered list into bullets and
-dropped a link's target. A person's own formatting would be damaged by any such write, and a numbered list
-is what typing "1. 2. 3." produces, because Notes turns those into an automatic list.
-That a list made by a person in Notes is damaged in the same way on write-back is the expected consequence,
-not yet seen directly: the try wrote its lists in as HTML. Adding a line or a mark by rewriting the body is
-therefore dropped from the design, including the ☐ to ☑ fallback.
+A second try on the same note, ordinary writing put in by program and then two blocks of plain lines added
+by rewriting the body:
+
+| Question | Finding |
+| --- | --- |
+| Plain paragraphs | **Seen: unchanged**, as words and as stored, after both rewrites. |
+| A bold word | **Seen: still bold** after both. |
+| A heading (stored by Notes as larger bold text) | **Seen:** words unchanged; the stored form changed once (a line break added) and was stable on the second rewrite. |
+| The ready phrase on its own last line | **Seen: still a line of its own.** |
+| An image | **Seen: destroyed.** A program could attach a small image (Notes then counted 2 attachments). The image never appears in the HTML body at all. After the first body rewrite the count was still 2 but the image could no longer be exported; after the second the count was 0 and two blank lines were left where it had been. |
+
+What this means: **AppleScript is fit for reading. Its only write replaces the whole body, and the body
+does not carry attachments, so a rewrite destroys every image or other attachment in the note.** It also
+converts formatting on the way in: a numbered list to bullets, a link to plain underlined words. Ordinary
+paragraphs, a bold word and heading-sized text came through. That a list or a paragraph a person typed in
+Notes itself behaves the same is expected, not yet seen: both tries put their text in by program.
 
 Still unverified, all of it in the Shortcuts half:
 
@@ -74,33 +89,33 @@ The largest open question is how a later write names the one note. AppleScript a
 The Shortcuts actions take a note that a person picked or that arrived as input, and it is **unverified**
 whether a saved id can stand in for that.
 
-### The candidate, and what the next try must show
+## Where Looptender writes
 
-The candidate is: **read by AppleScript, write only through the Shortcuts actions** ("Append to Note" for a
-line, "Set Checklist Items Checked" for a tick). For that to stand, the Shortcuts half must show, on a note
-that holds a numbered list and a link a person made by hand:
+Turning the Notes source on at setup is the person's consent to this; the setup step shows that Looptender
+writes its lines into the goal note.
 
-1. After "Append to Note", the body read back is the same as before, plus the new line: the numbered list is
-   still numbered, the link still has its target, real checkboxes are still checkboxes.
-2. The same after a tick, with only that item changed.
-3. Nothing a person types while either runs is lost or moved.
-4. A Shortcut can be told which note to act on without a person picking it each time.
-5. It runs from the loop's background service.
+**Into the goal note, below the person's text**, by rewriting the body with its lines added. Just before
+every write Looptender checks, and writes there only when all of these hold:
 
-### If no write into the person's note is safe
+1. The note has **no attachment** (the count Notes reports is 0). One image, and it does not write there.
+2. The stored body holds only what the tries showed survives a rewrite: paragraphs, bold or italic words
+   and heading-sized text. A list, a checklist, a link or a table, and it does not write there.
+3. The note is neither locked nor shared, and is the note the loop was started from.
 
-Two fallbacks were weighed:
+**Otherwise into a note of its own, beside it.** Looptender creates one note in the same folder, named from
+the goal note ("Tidy the example site · Looptender"), and its first line says why: "Looptender: the note
+has an image, so these lines are kept here and your note is left as it is." From then on it writes only
+there for that loop, and the goal note is read and never written. In its own note it replaces its lines
+instead of piling them up. The watch ignores its own notes by their ids, and by a first line that begins
+"Looptender"; they are never offered as goals.
 
-- **A note of Looptender's own, beside the person's (recommended fallback).** On a start Looptender creates
-  one note in the same folder, named after the goal with "progress" added, and writes only there: the steps
-  with ☐ and ☑, and one status line that it replaces, so it never piles up. Whole-body writes are safe in a
-  note no person formats or types in, so this needs no Shortcut at all and setup stays at four acts. The
-  person's note is read and never written. The cost is the heart of the experience: the checklist the person
-  wrote does not tick itself; a second note does. It also needs a rule that lets Looptender create that one
-  note, and the watch ignores it by its id.
-- **Plain "1." lines that Notes is told not to turn into a list.** Not recommended. It asks every person to
-  change a Notes setting on every device and to write in a particular way, it protects nothing else in the
-  note (a link, a checklist, a heading), and a single formatted line brings the damage back.
+Neither way needs a Shortcut, an extra setup act, or anything beyond the permission to control Notes.
+
+Two things about writing into the goal note are not measured yet, and the design carries them as open
+risks: what a rewrite does to text a person typed in Notes itself (both tries put their text in by
+program), and what is lost when a person is typing in the note at the moment of a write. Writing through
+Shortcuts or through the Notes window stays in "Routes for writing" below as alternatives; neither is part
+of this.
 
 ## Starting from the Mac (built first)
 
@@ -112,7 +127,7 @@ Two fallbacks were weighed:
    the goal filled in and the last project preselected. The start is the existing fifth case, with its caps
    and its hold on an unknown outcome. Nothing is loosened.
 4. On confirmation it records, in the loop's own files, the note's id and the goal as read. The note is
-   never read again: what is added or reworded later is not part of the goal.
+   read again only for what the person adds below (see "Changes and answers").
 
 ## Starting from the folder (the target; design only)
 
@@ -238,11 +253,13 @@ Both Macs would see the folder. Only one may act:
 
 - The watch is off by default and is turned on per device, by a person, at setup. Setup on a second device
   tells the person that only one device should watch and asks which one.
-- As a backstop, the starting device's first line in the note changes the note's modification date. Any
-  other device's open review for that note is then void, and a note that already carries a Looptender line
-  is never offered again.
-- What remains: until that line has synced, a person who received two reviews (each names its device) could
-  tap both. Closing that window needs a shared record between devices, which is not designed here.
+- As a backstop, the starting device's first line changes the goal note's modification date. Any other
+  device's open review for that note is then void, and a note that already carries a Looptender line is
+  never offered again as a new goal. Where the lines go to Looptender's own note instead, the other device
+  sees that note, whose first line names the goal note, and voids its review the same way; that is weaker,
+  because it depends on reading that line.
+- What remains: until that write has synced, a person who received two reviews (each names its device)
+  could tap both. Closing that window needs a shared record between devices, which is not designed here.
 
 ### A Mac that is asleep or off
 
@@ -269,79 +286,76 @@ On the Mac, in Studio:
 4. Choose the default project; route, permissions and limits are shown prefilled with the standard preset.
 5. Confirm. The confirmation shows what will be read, what is sent to Telegram, and the caps.
 
-Four acts, if ticking needs nothing more. It may need a Shortcut, because only Shortcuts can tick a real
-checkbox. Making Shortcuts by hand is the opposite of what the owner asked for, so the smallest real setup
-matters, and most of it is **unknown** until tried:
+Four acts. The confirmation in step 5 also shows that Looptender writes its lines into the goal note, and
+into a note of its own when the goal note has an attachment. No Shortcut is needed for any of this. After
+that: write a note in the folder, end it with the ready phrase, tap Start.
 
-| Question | What is known |
-| --- | --- |
-| Can one Shortcut do every write? | Likely: one Shortcut that takes the kind of write, the note and the text, with one "If". **Unverified.** It depends on the next row. |
-| Can a Shortcut be told which note, by input? | **Unknown**, and it decides the rest. If a Shortcut can only act on a note a person picked inside it, no shared Shortcut can work and real ticks would need a Shortcut per person, made by hand. |
-| Can it be added with one click? | Shortcuts can share a Shortcut as an iCloud link, and a file signed for anyone can be added by a double-click. Either needs the owner's own Apple account signed in to iCloud on their Mac: they would build the Shortcut once, then copy its iCloud link, or sign the file, for each version. No developer account. What the "Add Shortcut" dialog shows, and whether the link names its author, are **unverified**. |
-| Does `shortcuts run` work from the loop's background service? | **Unknown.** The service runs as the person's own launchd user service, which is the likely case to work while they are logged in; with nobody logged in it is expected to fail. Which app a macOS prompt names when a background service asks is also **unknown**. |
+## How progress reaches the person
 
-Best case: one more act (Add Shortcut) and perhaps one more prompt, five or six acts in all. If real ticks
-turn out to need hand-made Shortcuts, the recommendation is to drop writing into the person's note and use
-a note of Looptender's own, which needs no Shortcut (see "If no write into the person's note is safe").
-
-## How progress reaches the note
-
-- What Looptender adds is plain lines at the end of the note, nothing else: a first line when the loop
-  starts ("Looptender: started on Example-Mac."), and one line when the loop's structured records change: a
-  usage limit and its reset time, a hold for a person, a pause, a stop, and "working again" after one of
-  those. The text is Looptender's own; a hold's note and any transcript text never reach the note. A line
-  whose outcome is unknown is not written again. At most 20 lines per loop.
+- What Looptender writes is plain lines: a separator and a first line when the loop starts ("Looptender:
+  started on Example-Mac."), a progress line, and one status line when the loop's structured records
+  change: a usage limit and its reset time, a hold for a person, a pause, a stop, and "working again" after
+  one of those. The text is Looptender's own; a hold's note and any transcript text never reach a note.
+- In the goal note the lines are added, never replaced, at most 20 per loop, and a line whose outcome is
+  unknown is not written again. In Looptender's own note they are replaced in place.
 - **Progress through the goal.** When the goal has several lines, the first message to the agent numbers
   them, for the agent only, and asks it to record the finished ones in `.looptender/note-progress.json` in
   the project, as `{"version":1,"done":[1,2]}`. Numbers only; Looptender accepts nothing else from that file
-  and writes nothing while it is invalid. The note then gets a plain line such as "Looptender: the agent
-  reports 2 of 5 parts done." The numbers never appear as a list in the note, and the person's words are not
-  repeated back.
+  and writes nothing while it is invalid. The line reads "Looptender: the agent reports 2 of 5 parts done."
+  The person's words are not repeated back.
 - **A line claims only what is known.** "The agent reports" is part of every progress line, and the last one
   reads "Looptender: the agent reports everything done.", not "finished". Looptender has verified nothing.
-- **If the person wrote a checklist anyway**, its boxes may be ticked from the same file, as an extra, only
-  if the tries show a tick is safe. A tick is repeated until it succeeds and changes nothing when the box is
-  already ticked. Tying a tick to a recorded commit was considered and is not the rule, because a part such
-  as "check the links" has no commit; the commit may be kept in Looptender's own records.
-- Only the note the loop was started from is written. The agent gets no access to Notes.
-- Looptender never deletes or rewrites the person's text. Which way of adding a line is safe is the open
-  question of the next section.
+- The agent gets no access to Notes.
 
-## Routes for writing into the note
+## Changes and answers
 
-Seen means observed in a real try on one Mac with macOS 26.4. Round 3 of the tries, prepared and not yet
-run, measures every "untested" cell below, with plain writing as the main case and a hand-made numbered
-list, checklist, link and image as the extra cases.
+The direction, approved by the owner for the file source and taken over here; the exact rule sentence is
+still theirs. Looptender keeps the person's note's text as it was at the confirmed start. Text the person
+adds **after** that, ending with the ready phrase again, is a change to the goal or an answer to a question.
+It is noticed the same way a new note is (the modification date changes, the text is read, the last line is
+the phrase), and it goes through the same review before it reaches the agent. In the goal note that text
+sits below Looptender's lines, which Looptender recognises as its own from its record of what it wrote. Text changed **inside** the
+part that was there at the start is not a follow-up: it is shown to the person as "the earlier part changed"
+and nothing is sent.
+
+This replaces the earlier rule that the note is never read after the start. What stays: reading decides
+nothing by itself, only a person's confirmation sends anything to an agent, and Looptender never reads a
+note to decide a wake, a control, a route or a hold.
+
+## Routes for writing
+
+Seen means observed in a real try on one Mac with macOS 26.4, with text put in by program.
 
 | Route | Proven (seen) | Inferred | Untested |
 | --- | --- | --- | --- |
-| **AppleScript: rewrite the body with a line added** | It adds the line. Formatting written in as HTML is converted on the way in: a numbered list became bullets, a marked checklist a bullet, a link lost its target, headings became bold text. An unchanged write-back changed the HTML once, then was stable; the plain text did not change. | A numbered list, a checklist or a link the person made in Notes is damaged the same way. Plain paragraphs come through. | Whether plain paragraphs, a bold word and a heading made in Notes survive; whether a pasted image survives; what is lost when a person types during the write. |
-| **Shortcut: "Append to Note"** | Nothing yet. | It adds at the end without touching the rest, because it does not rewrite the body. | Everything: whether generated, signed Shortcut files import; whether the rest of the note is unchanged; typing during a write; whether one Shortcut can be pointed at a note at run time; whether it runs from a background process; how long a run takes. |
-| **Typing into the Notes window** (show the note, go to the end, paste) | Nothing yet. | Formatting survives, since it is what a person does. | Whether it works at all; the prompts. Known limits whatever the result: Notes must be in front, the screen unlocked, the person's clipboard and keyboard are taken for a moment. A fallback at most. |
-| **A note of Looptender's own, beside the person's** | A program can create a note and rewrite it freely; plain lines and ☐ ☑ marks survive. | Safe, because no person formats or types in it. | Nothing that blocks it. Its cost is that progress is not in the note the person wrote. |
+| **A note of Looptender's own, beside the person's** (used when the goal note has an attachment or formatting that would not survive) | A program can create a note, address it by id and rewrite it; plain lines and heading-sized text survive repeated rewrites. | Safe, because no person formats or types in it and it holds no attachment. | Nothing that blocks it. |
+| **AppleScript: rewrite the goal note with lines added** (the normal way, with the checks above) | Paragraphs, a bold word, heading-sized text and the ready-phrase line survive. Every attachment is destroyed. A numbered list becomes bullets, a marked checklist a bullet, a link loses its target. | Text a person typed in Notes itself behaves like text put in by program. | Text a person typed in Notes itself; what is lost when a person types during the write. |
+| **Shortcut: "Append to Note"** | Nothing yet. | It adds at the end without touching the rest. | Everything: whether generated, signed Shortcut files import; whether the rest of the note, attachments included, is unchanged; typing during a write; pointing one Shortcut at a note at run time; a background run; how long a run takes. |
+| **Typing into the Notes window** | Nothing yet. | Formatting and attachments survive, since it is what a person does. | Whether it works; the prompts. Whatever the result: Notes in front, screen unlocked, the person's clipboard and keyboard taken for a moment. A fallback at most. |
 
-Which kinds of note a plain AppleScript append is safe for is not known yet. From what was seen, it is
-**not** safe for a note holding a numbered list, a checklist or a link. Whether it is safe for a note of
-plain paragraphs, which is now the main case, and for one holding an image, is what round 3 measures. If
-plain writing survives and typing during the write loses nothing, AppleScript alone may serve the main
-case with no Shortcut at all, and the other routes matter only for notes with lists, links or images.
+A plain AppleScript append into a person's note is safe, on what has been seen, only for a note of
+ordinary paragraphs with bold words or heading-sized text and **no attachment**. It is not safe for a note
+with an image or any other attachment, a numbered list, a checklist or a link.
 
 ## Limits
 
-- The Mac must be on and signed in; Notes does the syncing.
-- Lines are added, never replaced, so a long run leaves several status lines.
-- A step the person rewords after the start can no longer be ticked.
 - macOS with iCloud Notes only.
 - A Mac that is asleep, off or offline does nothing and says nothing.
+- A note with an image, a list, a checklist or a link gets its progress in a second note, not in itself.
+- In the goal note Looptender's lines are added and never replaced, so a long run leaves several.
 - The ready phrase is one more line to write; without it a goal waits ten minutes for one "Looks ready?".
+- Progress is what the agent reports; Looptender verifies nothing.
 
-## Unknown
+## Unmeasured
 
-- Everything marked unverified above.
-- How a later write names the one note to the Shortcuts actions.
-- Whether a Shortcut in the Share menu can open the review without a setting a person must turn on first.
-- Whether Notes answers a program while closed, and whether listing a folder disturbs a person using Notes.
-- Whether a tag shows in a note's plain text, and whether a checklist item's state can be read.
+- Writing that a person typed in Notes itself: how it reads, and what a body rewrite does to it. Both tries
+  put their text in by program.
+- Anything with Shortcuts: whether generated files sign and import, what an append leaves untouched,
+  ticking a box, pointing one Shortcut at a note, a background run.
+- Typing while a write happens, by any route.
+- The macOS prompt's wording (the terminal used was already allowed), whether Notes answers a program while
+  closed, how fast a change reaches another device, whether a tag shows in a note's plain text.
+- Whether a move into the folder can be told apart from a late sync.
 
 ## Proposed sentences for AGENTS.md
 
@@ -351,18 +365,22 @@ Not applied. The owner decides this text.
 
 > The review of a coordinator launch may be prepared from one Apple Notes note that a person hands to
 > Looptender from Notes on the same device, through the Share menu or an equally direct act; Looptender reads
-> that note's text once, as the goal the review shows, and never reads it again to decide anything; a
+> that note's text as the goal the review shows, and never reads a note to decide anything by itself; a
 > hand-over from a BB thread or a supervised session is refused (a cooperative check), and the confirmation
 > stays the review's.
 
-**Writing into the note.** After the exceptions in the first Engineering rule:
+**Where Looptender writes.** After the exceptions in the first Engineering rule:
 
-> For a loop a person started from a note, Looptender may write into that one note, and no other: it adds
-> its own plain lines at the end and may tick a checklist the note had at the start, and nothing else. What
-> it writes comes only from its structured records (the loop's controls, a limit's reset time) and from a
-> file of numbers the agent keeps in the project, never from transcript text or from the note; it never
-> deletes or rewrites a person's text, a line whose outcome is unknown is not written again, and the agent
-> gets no access to Notes.
+> For a loop a person started from a note, where that person turned the Notes source on, Looptender may add
+> its own plain lines at the end of that one note, and of no other. Just before each write it checks the
+> note: if it has an attachment, a list, a checklist, a link or a table, or is locked or shared, it does not
+> write there, and instead creates one note of its own in the same folder, says so in its first line, and
+> writes only there. What it writes comes only from its structured records (the loop's controls, a limit's
+> reset time) and from a file of numbers the agent keeps in the project, never from transcript text or from
+> a note; it never deletes a person's text, and the agent gets no access to Notes.
+
+**Changes and answers** (text a person adds below, after the start) need a sentence of the owner's own. The
+direction is in "Changes and answers" above; no wording is proposed here.
 
 **The folder.** After the sentences above, in the fifth case:
 
