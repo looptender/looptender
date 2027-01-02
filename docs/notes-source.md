@@ -53,7 +53,7 @@ Notes gives a program no way to add to a note, only to write its whole body. So 
 
 Otherwise it creates one note of its own in the same folder, whose first line says why ("Looptender: your goal note has a link, so these lines are kept here and your note is left as it is."), and from then on writes only there for that loop. The read never offers one of looptender's own notes as a goal, nor any note whose text begins "Looptender: ".
 
-When an outcome is not known (Notes did not confirm a write or a new note), looptender stops writing lines for that loop and does not try again; the loop itself goes on. It also stops when the goal note is gone, when its own note can no longer be written safely, and after 100 lines. Nothing is written while the source is off, on another device, or while the folder is shared. The reason is kept in `notes-lines.json` in the loop's state folder; no command shows it yet.
+When an outcome is not known (Notes did not confirm a write or a new note), looptender stops writing lines for that loop and does not try again; the loop itself goes on. It also stops when the goal note is gone, when its own note can no longer be written safely, and after 100 lines. Nothing is written while the source is off, on another device, or while the folder is shared. `looptender notes status` says, for each loop started from a note, how many lines were written, where, and why writing stopped.
 
 ## Limits
 

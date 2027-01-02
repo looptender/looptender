@@ -29,6 +29,7 @@ type fictionalNotes struct {
 	makeErr   error
 	setErr    error
 	edited    bool
+	afterBody func()
 	sets      int
 }
 
@@ -37,6 +38,9 @@ func (n *fictionalNotes) body(_ context.Context, folderID, noteID string) (strin
 	body, ok := n.bodies[noteID]
 	if folderID != "x-example://folder/1" || !ok {
 		return "", errNotesNoAnswer
+	}
+	if n.afterBody != nil {
+		n.afterBody()
 	}
 	return body, nil
 }

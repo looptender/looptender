@@ -311,6 +311,7 @@ func notesStatus(e env) int {
 	}
 	fmt.Fprintf(e.stdout, "Apple Notes is a place for goals on %s.\n  Folder   %s\n  Project  %s\n  Ready    last line %q, or once after ten minutes without a change\n  Notes seen at the last read: %d\n",
 		rec.Device, rec.FolderName, rec.Project, rec.Phrase, len(rec.Marks))
+	notesLinesStatus(e.stdout, notesNow())
 	return exitOK
 }
 

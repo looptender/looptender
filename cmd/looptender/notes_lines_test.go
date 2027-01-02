@@ -237,3 +237,72 @@ func TestNotesGoalEndedRecordsNothingUnlessALoopStarted(t *testing.T) {
 		t.Fatal("a record was written")
 	}
 }
+
+func TestNotesLinesNeverOverwriteWhatWasTypedBetweenTheReadAndTheWrite(t *testing.T) {
+	f := newNotesLinesFixture(t, fictionalNoteBody)
+	typed := fictionalNoteBody + "<div>A fictional line typed just now</div>"
+	f.app.afterBody = func() {
+		f.app.bodies[fictionalNoteID] = typed
+		f.app.notes[0].Modified = goalOfferT0.Add(30 * time.Second)
+		f.app.afterBody = nil
+	}
+	f.check(time.Minute)
+	if f.app.bodies[fictionalNoteID] != typed || f.app.sets != 1 {
+		t.Fatalf("%q, %d writes", f.app.bodies[fictionalNoteID], f.app.sets)
+	}
+	if rec := loadNotesLines(f.state); rec.Writes != 0 || rec.Stopped != "" {
+		t.Fatalf("%+v", rec)
+	}
+	f.check(2 * time.Minute)
+	line, _ := notesource.StateLine("enabled", goalOfferT0.Add(2*time.Minute).Local())
+	if got := f.app.bodies[fictionalNoteID]; got != typed+"<div><br></div><div>"+line+"</div>" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestNotesStatusSaysWhereALoopsLinesGoAndWhyTheyStopped(t *testing.T) {
+	for name, c := range map[string]struct {
+		rec  *notesLinesRecord
+		want string
+	}{
+		"no record":      {nil, "Lines for loop example-from-a-note: no lines are written for it."},
+		"none yet":       {&notesLinesRecord{}, "none written yet."},
+		"in the note":    {&notesLinesRecord{Writes: 3}, "3 written in your note."},
+		"in its own":     {&notesLinesRecord{Writes: 2, OwnNoteID: "x-example://note/own", OwnReason: notesource.RefusedLink}, "2 written in a note of looptender's own, because the goal note has a link."},
+		"write unknown":  {&notesLinesRecord{Writes: 1, Stopped: notesStoppedWriteUnknown}, "1 written in your note; stopped: Notes did not confirm a write"},
+		"note unknown":   {&notesLinesRecord{Stopped: notesStoppedNoteUnknown}, "stopped: Notes did not confirm the note looptender tried to create"},
+		"goal note gone": {&notesLinesRecord{Stopped: notesStoppedGoalGone}, "stopped: the goal note is no longer in the folder."},
+		"own unsafe":     {&notesLinesRecord{Writes: 4, OwnNoteID: "x-example://note/own", Stopped: notesStoppedOwnNote}, "stopped: looptender's own note can no longer be written safely"},
+		"full":           {&notesLinesRecord{Writes: notesource.MaxWrites}, "stopped: that is the most looptender writes for one loop."},
+		"unknown reason": {&notesLinesRecord{Stopped: "a-fictional-reason"}, "0 written in your note; stopped."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newNotesFixture(t)
+			f.on(t)
+			f.app.put(fictionalNoteID, goalOfferT0.Add(-time.Hour), fictionalNoteGoal+"\nbuild it")
+			if code, out, errOut := f.run("read"); code != exitOK {
+				t.Fatalf("%d %s %s", code, out, errOut)
+			}
+			*f.now = goalOfferT0.Add(time.Minute)
+			if code, out, errOut := f.review("yes"); code != exitOK {
+				t.Fatalf("%d %s %s", code, out, errOut)
+			}
+			state := f.offers(t)[0].StateDir
+			if c.rec == nil {
+				os.Remove(notesLinesPath(state))
+			} else {
+				c.rec.Version, c.rec.Loop, c.rec.FolderID, c.rec.NoteID = 1, f.name, "x-example://folder/1", fictionalNoteID
+				if err := saveNotesLines(state, *c.rec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, out, _ := f.run("status")
+			if code != exitOK || !strings.Contains(out, "Lines for loop "+f.name+": ") || !strings.Contains(out, c.want) {
+				t.Fatalf("%d\n%s", code, out)
+			}
+			if strings.Contains(out, "x-example") {
+				t.Errorf("status shows a note's id\n%s", out)
+			}
+		})
+	}
+}

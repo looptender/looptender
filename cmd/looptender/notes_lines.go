@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"path/filepath"
 	"time"
 
@@ -157,4 +159,66 @@ func refreshNotesLines(ctx context.Context, stateDir string, now time.Time) {
 		rec.Writes++
 	}
 	_ = saveNotesLines(stateDir, *rec)
+}
+
+var notesStoppedWords = map[string]string{
+	notesStoppedWriteUnknown: "stopped: Notes did not confirm a write, so looptender does not write there again. Look at the note; the loop itself goes on",
+	notesStoppedNoteUnknown:  "stopped: Notes did not confirm the note looptender tried to create, so it does not try again. Look in the folder; the loop itself goes on",
+	notesStoppedGoalGone:     "stopped: the goal note is no longer in the folder",
+	notesStoppedOwnNote:      "stopped: looptender's own note can no longer be written safely, so it is left as it is",
+}
+
+var notesOwnReasonWords = map[notesource.Refusal]string{
+	notesource.RefusedAttachment: "the goal note has an attached item",
+	notesource.RefusedList:       "the goal note has a list or a checklist",
+	notesource.RefusedLink:       "the goal note has a link",
+	notesource.RefusedTable:      "the goal note has a table",
+	notesource.RefusedLocked:     "the goal note was locked",
+	notesource.RefusedShared:     "the goal note was shared",
+	notesource.RefusedFormatting: "the goal note has formatting a program cannot write back safely",
+}
+
+func notesLinesSentence(rec *notesLinesRecord) string {
+	if rec == nil {
+		return "no lines are written for it"
+	}
+	where := "in your note"
+	if rec.OwnNoteID != "" {
+		where = "in a note of looptender's own"
+		if why, ok := notesOwnReasonWords[rec.OwnReason]; ok {
+			where += ", because " + why
+		}
+	}
+	switch {
+	case rec.Stopped != "":
+		words, ok := notesStoppedWords[rec.Stopped]
+		if !ok {
+			words = "stopped"
+		}
+		return fmt.Sprintf("%d written %s; %s", rec.Writes, where, words)
+	case rec.Writes >= notesource.MaxWrites:
+		return fmt.Sprintf("%d written %s; stopped: that is the most looptender writes for one loop", rec.Writes, where)
+	case rec.Writes == 0:
+		return "none written yet"
+	}
+	return fmt.Sprintf("%d written %s", rec.Writes, where)
+}
+
+func notesLinesStatus(w io.Writer, now time.Time) {
+	dir, err := goalOffersDir()
+	if err != nil {
+		return
+	}
+	h, err := acquireGoalOffers(dir, now)
+	if err != nil {
+		fmt.Fprintln(w, "  Lines in notes: the record of offered goals is in use; run this again.")
+		return
+	}
+	defer h.Release()
+	for _, e := range h.rec.Entries {
+		if e.Source != notesource.Source || e.State != goalinbox.Started || e.StateDir == "" {
+			continue
+		}
+		fmt.Fprintf(w, "  Lines for loop %s: %s.\n", e.Loop, notesLinesSentence(loadNotesLines(e.StateDir)))
+	}
 }
