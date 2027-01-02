@@ -430,6 +430,10 @@ func setupLoopReviewed(e env, args []string, input io.Reader, lookPath func(stri
 	}
 	defer releasePredecessor()
 	o.predecessorLocked = o.succeeds != "" && !o.dryRun
+	if problem := goalFileReadProblem(o, cfg, runtime.GOOS); problem != "" {
+		e.errf("init: %s; no setup written", problem)
+		return exitUsage
+	}
 	for _, w := range sharedLoopWarnings(cfg, others) {
 		e.errf("warning: %s", w)
 	}

@@ -118,19 +118,27 @@ type initGoalReport struct {
 	Record              *control.GoalSummary `json:"record,omitempty"`
 }
 
+var (
+	errTaskUnsupported = errors.New("task file import is unsupported on this platform")
+	errTaskTooLarge    = errors.New("task input exceeds 1 MiB")
+	errTaskUnreadable  = errors.New("task input must be a readable regular file")
+	errTaskNotUTF8     = errors.New("task input must be valid UTF-8")
+	errTaskEmpty       = errors.New("task must not be empty")
+)
+
 func readSetupTask(path string) ([]byte, error) {
 	b, err := textfile.ReadRegular(path, initTaskLimit)
 	switch {
 	case errors.Is(err, textfile.ErrUnsupported):
-		return nil, errors.New("task file import is unsupported on this platform")
+		return nil, errTaskUnsupported
 	case errors.Is(err, textfile.ErrTooLarge):
-		return nil, errors.New("task input exceeds 1 MiB")
+		return nil, errTaskTooLarge
 	case err != nil:
-		return nil, errors.New("task input must be a readable regular file")
+		return nil, errTaskUnreadable
 	case !utf8.Valid(b):
-		return nil, errors.New("task input must be valid UTF-8")
+		return nil, errTaskNotUTF8
 	case strings.TrimSpace(string(b)) == "":
-		return nil, errors.New("task must not be empty")
+		return nil, errTaskEmpty
 	default:
 		return b, nil
 	}

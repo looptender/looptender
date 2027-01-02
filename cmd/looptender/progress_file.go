@@ -1,28 +1,72 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 const (
-	progressFileName     = "progress.md"
-	progressFileMaxBytes = 256 << 10
-	progressChecksKept   = 40
-	progressChecksHead   = "Checks, newest first"
-	progressLineTime     = "2006-01-02 15:04"
+	progressFileName       = "progress.md"
+	progressRecordName     = "progress-file.json"
+	progressRecordMaxBytes = 256 << 10
+	progressChecksKept     = 40
+	progressGoalLineRunes  = 300
+	progressLineTime       = "2006-01-02 15:04"
 )
 
 func progressFilePath(cfgPath string) string {
 	return filepath.Join(filepath.Dir(cfgPath), progressFileName)
+}
+
+type progressCheck struct {
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
+}
+
+type progressRecord struct {
+	Version   int             `json:"version"`
+	Loop      string          `json:"loop"`
+	Path      string          `json:"path"`
+	GoalFile  string          `json:"goalFile"`
+	CreatedAt time.Time       `json:"createdAt"`
+	Checks    []progressCheck `json:"checks,omitempty"`
+}
+
+func progressRecordPath(stateDir string) string {
+	return filepath.Join(stateDir, progressRecordName)
+}
+
+func loadProgressRecord(stateDir string) *progressRecord {
+	b, err := snapshot.ReadRegular(progressRecordPath(stateDir), progressRecordMaxBytes)
+	if err != nil {
+		return nil
+	}
+	var r progressRecord
+	if json.Unmarshal(b, &r) != nil || r.Version != 1 || r.Loop == "" || r.Path == "" {
+		return nil
+	}
+	return &r
+}
+
+func saveProgressRecord(stateDir string, r progressRecord) error {
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	return snapshot.WriteFileAtomic(progressRecordPath(stateDir), append(b, '\n'), 0o600, false)
 }
 
 type progressFacts struct {
@@ -31,116 +75,133 @@ type progressFacts struct {
 	GoalFile    string
 	ConfigPath  string
 	Control     string
-	State       string
-	Did         string
 	GitChangeAt time.Time
 	LimitResets time.Time
+	Interval    time.Duration
 	Now         time.Time
-	Earlier     []string
+	Checks      []progressCheck
 }
 
-func progressFileNow(f progressFacts) string {
+var progressStateWords = map[string]string{
+	string(decide.Active):   "The agent is working.",
+	string(decide.Idle):     "The agent's turn has ended.",
+	string(decide.Error):    "The agent's last turn ended with an error.",
+	string(decide.Stopping): "The agent is stopping.",
+	string(decide.Pending):  "The agent's turn is starting.",
+}
+
+var progressDidWords = map[string]string{
+	string(decide.None):       "Nothing was sent.",
+	string(decide.Wake):       "Looptender woke the agent.",
+	string(decide.Nudge):      "Looptender nudged the agent, because Git showed no change for a while.",
+	string(decide.Reprompt):   "Looptender prompted the agent again after an error.",
+	string(decide.AwaitUser):  "Looptender held the loop for you.",
+	string(decide.Stop):       "Looptender asked the agent to stop.",
+	string(decide.Handoff):    "Looptender moved the loop to another route.",
+	string(decide.SwitchBack): "Looptender moved the loop back to a more preferred route.",
+}
+
+const progressNeedsALook = "This check needs a look: run looptender status."
+
+func progressCheckText(res supervise.Result, tickErr error) string {
+	st, ok := progressStateWords[res.State]
+	if !ok {
+		st = "The agent's state is not known."
+	}
+	did, ok := progressDidWords[res.Action]
+	if tickErr != nil || !ok {
+		did = progressNeedsALook
+	}
+	return st + " " + did
+}
+
+func progressChecksWith(earlier []progressCheck, text string, now time.Time) []progressCheck {
+	if len(earlier) > 0 && earlier[0].Text == text {
+		return earlier
+	}
+	checks := append([]progressCheck{{At: now, Text: text}}, earlier...)
+	if len(checks) > progressChecksKept {
+		checks = checks[:progressChecksKept]
+	}
+	return checks
+}
+
+func progressStaleAfter(interval time.Duration) time.Duration {
+	after := 3 * interval
+	if after < 10*time.Minute {
+		after = 10 * time.Minute
+	}
+	return after.Round(time.Minute)
+}
+
+func progressGoalLine(path string) string {
+	line := []rune(oneLine(filepath.Clean(path)))
+	if len(line) > progressGoalLineRunes {
+		line = append(line[:progressGoalLineRunes], '…')
+	}
+	return string(line)
+}
+
+func progressStatus(f progressFacts) (status string, checksExpected bool) {
+	status1 := "looptender status -c " + shellQuote(f.ConfigPath)
 	resume := "looptender resume -c " + shellQuote(f.ConfigPath)
 	switch f.Control {
 	case "completed":
-		return "Done. The agent marked the goal complete, so no more wakes come. To give it more work, change the goal file, then run: " + resume
+		return "DONE. The agent marked the goal complete, so it is not woken again. Looptender has not checked the work: look at the project. To give the agent more work, change the goal file, then run: " + resume, false
 	case "awaiting user":
-		return "Waiting for you. The loop is held for a person, so no more wakes come. Read the agent's last message, then run: " + resume
+		return "WAITING FOR YOU. The loop is held for a person, so the agent is not woken. To see why, run: " + status1 + " Then, to go on, run: " + resume, true
 	case "paused":
-		return "Paused. No wake comes until you run: " + resume
+		return "PAUSED. The agent is not woken until you run: " + resume, true
 	case "stop requested":
-		return "Stopping. The agent was asked to stop. To start again, run: " + resume
+		return "STOPPING. The agent was asked to stop. To start again, run: " + resume, true
 	case "disabled":
-		return "Not started. No wake comes until the loop is started."
+		return "NOT STARTED. The agent is not woken until the loop is started.", true
 	case "superseded":
-		return "Another loop has taken over this work."
+		return "TAKEN OVER. Another loop has taken over this work.", false
 	}
-	now := "Running. The agent's state at the last check: " + f.State + "."
+	status = "RUNNING."
 	if f.LimitResets.After(f.Now) {
-		now += " A usage limit was reported; it resets at " + clock(f.LimitResets, f.Now) + ", and the loop waits until then."
+		status += " A usage limit was reported; it resets at " + clock(f.LimitResets, f.Now) + ", and the loop waits until then."
 	}
-	return now
-}
-
-func progressChecks(f progressFacts) []string {
-	line := f.Now.Local().Format(progressLineTime) + "  " + oneLine(f.State+": "+f.Did)
-	if len(f.Earlier) > 0 && progressLineText(f.Earlier[0]) == progressLineText(line) {
-		return f.Earlier
-	}
-	lines := append([]string{line}, f.Earlier...)
-	if len(lines) > progressChecksKept {
-		lines = lines[:progressChecksKept]
-	}
-	return lines
-}
-
-func progressLineText(line string) string {
-	if len(line) <= len(progressLineTime) {
-		return ""
-	}
-	return strings.TrimSpace(line[len(progressLineTime):])
-}
-
-func progressLineValid(line string) bool {
-	if len(line) <= len(progressLineTime)+2 {
-		return false
-	}
-	_, err := time.ParseInLocation(progressLineTime, line[:len(progressLineTime)], time.Local)
-	return err == nil
-}
-
-func progressEarlier(text string) []string {
-	_, rest, found := strings.Cut(text, "\n"+progressChecksHead)
-	if !found {
-		return nil
-	}
-	var out []string
-	for _, line := range strings.Split(rest, "\n") {
-		if line = strings.TrimRight(line, "\r"); progressLineValid(line) {
-			out = append(out, line)
-		}
-	}
-	return out
+	return status, true
 }
 
 func progressText(f progressFacts) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Progress of %s\n\n", f.Loop)
-	b.WriteString("Looptender rewrites this file when a check finds something new. It is made only from Looptender's own records: the agent's state, what a check did, changes Git shows, holds and usage limits. Nothing the agent wrote is copied here, and the goal file is never written.\n\n")
-	if f.GoalFile != "" {
-		fmt.Fprintf(&b, "Goal file: %s\n", f.GoalFile)
+	status, expected := progressStatus(f)
+	fmt.Fprintf(&b, "Status: %s\n", status)
+	if len(f.Checks) > 0 {
+		fmt.Fprintf(&b, "At the last check: %s\n", f.Checks[0].Text)
 	}
-	if f.Project != "" {
-		fmt.Fprintf(&b, "Project: %s\n", f.Project)
+	fmt.Fprintf(&b, "Last checked: %s\n", f.Now.Local().Format(progressLineTime))
+	if expected {
+		fmt.Fprintf(&b, "A check comes every %s. If the time above is more than %d minutes ago, Looptender is not running; start it again with: looptender start -c %s\n", f.Interval, int(progressStaleAfter(f.Interval)/time.Minute), shellQuote(f.ConfigPath))
+	} else {
+		b.WriteString("No more checks are needed, so this file may stop changing.\n")
 	}
-	fmt.Fprintf(&b, "\nNow: %s\n", progressFileNow(f))
 	if f.GitChangeAt.IsZero() {
 		b.WriteString("Last change seen in Git: none yet\n")
 	} else {
 		fmt.Fprintf(&b, "Last change seen in Git: %s\n", f.GitChangeAt.Local().Format(progressLineTime))
 	}
-	fmt.Fprintf(&b, "\nIf this file looks old, this says whether checks still run: looptender status -c %s\n", shellQuote(f.ConfigPath))
-	fmt.Fprintf(&b, "\n%s (a line is added when a check saw or did something different from the check before; at most %d are kept)\n", progressChecksHead, progressChecksKept)
-	for _, line := range progressChecks(f) {
-		b.WriteString(line + "\n")
+	b.WriteString("\n")
+	if f.GoalFile != "" {
+		fmt.Fprintf(&b, "Goal file: %s\n", progressGoalLine(f.GoalFile))
+	}
+	if f.Project != "" {
+		fmt.Fprintf(&b, "Project: %s\n", progressGoalLine(f.Project))
+	}
+	b.WriteString("\nLooptender rewrites this file at each check, from its own records only: the agent's state, what the check did, changes Git shows, holds and usage limits. Nothing the agent wrote is copied here, and the goal file is never written.\n")
+	fmt.Fprintf(&b, "\nChecks, newest first (a line is added when a check saw or did something different from the check before; at most %d are kept)\n", progressChecksKept)
+	for _, c := range f.Checks {
+		fmt.Fprintf(&b, "%s  %s\n", c.At.Local().Format(progressLineTime), c.Text)
 	}
 	return b.String()
 }
 
-func progressGoalFile(stateDir, loop string) string {
-	g, err := control.LoadGoal(stateDir)
-	if err != nil || g == nil || g.OwningLoop != loop || len(g.Revisions) == 0 {
-		return ""
-	}
-	refs := g.Revisions[len(g.Revisions)-1].Spec.ObjectiveRefs
-	if len(refs) != 1 {
-		return ""
-	}
-	return refs[0]
-}
-
-func progressFactsOf(cfg *config.Config, res supervise.Result, tickErr error, now time.Time) progressFacts {
-	f := progressFacts{Loop: cfg.Loop.Name, ConfigPath: cfg.Path(), Control: res.Control, State: checkState(res), Did: checkDone(res, tickErr), Now: now}
+func progressFactsOf(cfg *config.Config, rec *progressRecord, res supervise.Result, now time.Time) progressFacts {
+	f := progressFacts{Loop: cfg.Loop.Name, ConfigPath: cfg.Path(), Control: res.Control, GoalFile: rec.GoalFile, Interval: cfg.Loop.Daemon.Interval.Duration, Now: now, Checks: rec.Checks}
 	if ctl, err := control.Load(cfg.Loop.StateDir); err == nil {
 		f.Control = ctl.Summary()
 	}
@@ -153,37 +214,87 @@ func progressFactsOf(cfg *config.Config, res supervise.Result, tickErr error, no
 	if repos := cfg.Loop.Progress.Repositories; len(repos) > 0 {
 		f.Project = repos[0]
 	}
-	f.GoalFile = progressGoalFile(cfg.Loop.StateDir, cfg.Loop.Name)
 	return f
 }
 
-func refreshProgressFile(cfg *config.Config, res supervise.Result, tickErr error, now time.Time) {
-	if cfg.Path() == "" {
-		return
-	}
-	path := progressFilePath(cfg.Path())
-	info, err := snapshot.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return
-	}
-	old, err := snapshot.ReadRegular(path, progressFileMaxBytes)
-	if err != nil {
-		return
-	}
-	f := progressFactsOf(cfg, res, tickErr, now)
-	f.Earlier = progressEarlier(string(old))
-	if text := progressText(f); text != string(old) {
-		_ = snapshot.WriteRegular(path, []byte(text), 0o600)
+func insideRepository(dir string) bool {
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
 	}
 }
 
-func createProgressFile(cfgPath string, f progressFacts) (string, error) {
-	path := progressFilePath(cfgPath)
-	if info, err := snapshot.Lstat(path); err == nil {
-		if !info.Mode().IsRegular() {
-			return path, fmt.Errorf("%s exists and is not a regular file", path)
-		}
-		return path, nil
+var errProgressNotOurs = errors.New("the progress file is not one looptender made for this loop in its own folder")
+
+func progressFileProblem(cfg *config.Config, rec *progressRecord) error {
+	if cfg.Path() == "" || rec == nil || rec.Loop != cfg.Loop.Name || filepath.Base(rec.Path) != progressFileName || !sameFolder(filepath.Dir(rec.Path), filepath.Dir(cfg.Path())) {
+		return errProgressNotOurs
 	}
-	return path, snapshot.WriteRegular(path, []byte(progressText(f)), 0o600)
+	dir := filepath.Dir(rec.Path)
+	own, err := userdir.Config("loops", cfg.Loop.Name)
+	if err != nil || !sameFolder(dir, own) {
+		return errProgressNotOurs
+	}
+	if insideRepository(dir) {
+		return errors.New("looptender's own folder is inside a Git repository, where it writes no progress file")
+	}
+	info, err := os.Lstat(rec.Path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular() || !singleLink(info):
+		return errors.New("the progress file is a link or has another name, so it is left alone")
+	}
+	return nil
+}
+
+func refreshProgressFile(cfg *config.Config, res supervise.Result, tickErr error, now time.Time) {
+	rec := loadProgressRecord(cfg.Loop.StateDir)
+	if progressFileProblem(cfg, rec) != nil {
+		return
+	}
+	checks := progressChecksWith(rec.Checks, progressCheckText(res, tickErr), now)
+	if len(checks) != len(rec.Checks) || (len(checks) > 0 && checks[0] != rec.Checks[0]) {
+		rec.Checks = checks
+		if saveProgressRecord(cfg.Loop.StateDir, *rec) != nil {
+			return
+		}
+	}
+	_ = snapshot.WriteFileAtomic(rec.Path, []byte(progressText(progressFactsOf(cfg, rec, res, now))), 0o600, false)
+}
+
+func createProgressFile(cfg *config.Config, goal string, now time.Time) (string, error) {
+	path := progressFilePath(cfg.Path())
+	rec := progressRecord{Version: 1, Loop: cfg.Loop.Name, Path: path, GoalFile: goal, CreatedAt: now}
+	if err := progressFileProblem(cfg, &rec); err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return "", errors.New("a file named " + progressFileName + " is already there, and looptender did not make it")
+	}
+	if err := saveProgressRecord(cfg.Loop.StateDir, rec); err != nil {
+		return "", err
+	}
+	f := progressFactsOf(cfg, &rec, supervise.Result{Control: "disabled"}, now)
+	if err := snapshot.WriteFileAtomic(path, []byte(progressText(f)), 0o600, false); err != nil {
+		_ = snapshot.Remove(progressRecordPath(cfg.Loop.StateDir))
+		return "", err
+	}
+	return path, nil
+}
+
+func progressFileOf(cfg *config.Config) (string, *progressRecord) {
+	rec := loadProgressRecord(cfg.Loop.StateDir)
+	if progressFileProblem(cfg, rec) != nil {
+		return "", rec
+	}
+	return rec.Path, rec
 }

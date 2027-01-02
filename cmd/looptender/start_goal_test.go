@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -45,11 +46,12 @@ func newGoalFixture(t *testing.T, name string) goalFixture {
 		t.Fatal(err)
 	}
 	f.dir, f.cfgPath = dir, filepath.Join(dir, config.FileName)
-	oldTerminal, oldPerson, oldDetached, oldFirst := initInputIsTerminal, coordinatorProfileByPerson, startDetached, startFirstSessionByPerson
+	oldTerminal, oldPerson, oldDetached, oldFirst, oldOutput := initInputIsTerminal, coordinatorProfileByPerson, startDetached, startFirstSessionByPerson, startGoalOutputIsTerminal
 	t.Cleanup(func() {
-		initInputIsTerminal, coordinatorProfileByPerson, startDetached, startFirstSessionByPerson = oldTerminal, oldPerson, oldDetached, oldFirst
+		initInputIsTerminal, coordinatorProfileByPerson, startDetached, startFirstSessionByPerson, startGoalOutputIsTerminal = oldTerminal, oldPerson, oldDetached, oldFirst, oldOutput
 	})
 	initInputIsTerminal = func(io.Reader) bool { return true }
+	startGoalOutputIsTerminal = func(io.Writer) bool { return true }
 	coordinatorProfileByPerson = func() bool { return true }
 	startFirstSessionByPerson = func() bool { return true }
 	starts := f.starts
@@ -95,10 +97,16 @@ func TestStartGoalReviewsThenSetsUpAndStarts(t *testing.T) {
 			if *f.starts != 1 {
 				t.Fatalf("supervisor starts: %d", *f.starts)
 			}
-			for _, want := range []string{"Review: start loop " + f.name, f.goal, "Project\n  " + f.project, "Permissions", "Folders the agent may write", f.project + " (the agent's working folder)", "First message", "Limits", "never retried", "Progress\n  " + progressFilePath(f.cfgPath), "Type yes to start the agent"} {
+			for _, want := range []string{"Review: start loop " + f.name, f.goal, "Project\n  " + f.project, "PERMISSIONS THE AGENT GETS", "which can be days for a weekly limit", "Folders the agent may write", f.project + " (the agent's working folder)", "First message", "Limits", "never retried", "Progress\n  " + progressFilePath(f.cfgPath), "Type yes to start the agent"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("review lacks %q\n%s", want, out)
 				}
+			}
+			if strings.Index(out, "PERMISSIONS THE AGENT GETS") > strings.Index(out, "Goal file\n") {
+				t.Errorf("the permissions are not first in the review\n%s", out)
+			}
+			if strings.Contains(errOut, "single route") || strings.Contains(errOut, "init:") {
+				t.Errorf("setup's own wording reached the person: %s", errOut)
 			}
 			cfg, err := config.Load(f.cfgPath)
 			if err != nil {
@@ -120,7 +128,7 @@ func TestStartGoalReviewsThenSetsUpAndStarts(t *testing.T) {
 			if cfg.FallbackSet != nil || cfg.Loop.Limits.MaxSends != 0 {
 				t.Errorf("unexpected routes or limits: %+v", cfg.Loop.Limits)
 			}
-			if got := progressGoalFile(cfg.Loop.StateDir, cfg.Loop.Name); got != f.goal {
+			if got := loopGoalFile(cfg.Loop.StateDir, cfg.Loop.Name); got != f.goal {
 				t.Errorf("goal refers to %q, want the goal file", got)
 			}
 			if _, err := os.Lstat(filepath.Join(f.dir, "task.md")); !os.IsNotExist(err) {
@@ -131,7 +139,7 @@ func TestStartGoalReviewsThenSetsUpAndStarts(t *testing.T) {
 				t.Errorf("prompt: %v\n%s", err, text)
 			}
 			progress, err := os.ReadFile(progressFilePath(f.cfgPath))
-			if err != nil || !strings.Contains(string(progress), "Goal file: "+f.goal) || !strings.Contains(string(progress), "Not started") {
+			if err != nil || !strings.Contains(string(progress), "Goal file: "+f.goal) || !strings.Contains(string(progress), "Status: NOT STARTED") {
 				t.Errorf("progress file: %v\n%s", err, progress)
 			}
 			if b, _ := os.ReadFile(f.goal); string(b) != goalFixtureText {
@@ -150,7 +158,7 @@ func TestStartGoalShowsTheFirstMessageOnRequest(t *testing.T) {
 	if code != exitFailed {
 		t.Fatalf("code %d\n%s", code, out)
 	}
-	for _, want := range []string{"----- first message -----", "complete -c", initGoalFileTask, "as the objective and acceptance reference", "Cancelled: the answer was not yes"} {
+	for _, want := range []string{"----- first message -----", "complete -c", initGoalFileTask, "Current keepgoing goal context", "\"id\": \"" + startGoalIDPlaceholder + "\"", "that id is made when you answer yes", "Cancelled: the answer was not yes"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q", want)
 		}
@@ -175,7 +183,7 @@ func TestStartGoalIsAPersonsStepFromATerminal(t *testing.T) {
 		f := newGoalFixture(t, "example-goal-agent")
 		startFirstSessionByPerson = func() bool { return false }
 		code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n")
-		if code != exitFailed || !strings.Contains(errOut, "only a person may do") || strings.Contains(out, "Review: start loop") {
+		if code != exitFailed || !strings.Contains(errOut, "a person's step") || strings.Contains(out, "Review: start loop") {
 			t.Fatalf("%d %s %s", code, out, errOut)
 		}
 		f.wroteNothing(t)
@@ -184,7 +192,16 @@ func TestStartGoalIsAPersonsStepFromATerminal(t *testing.T) {
 		f := newGoalFixture(t, "example-goal-pipe")
 		initInputIsTerminal = func(io.Reader) bool { return false }
 		code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n")
-		if code != exitFailed || !strings.Contains(errOut, "needs a terminal") || strings.Contains(out, "Review: start loop") {
+		if code != exitFailed || !strings.Contains(errOut, "must run in a terminal window") || strings.Contains(out, "Review: start loop") {
+			t.Fatalf("%d %s %s", code, out, errOut)
+		}
+		f.wroteNothing(t)
+	})
+	t.Run("review not on the screen", func(t *testing.T) {
+		f := newGoalFixture(t, "example-goal-hidden")
+		startGoalOutputIsTerminal = func(w io.Writer) bool { return outputIsTerminal(w) }
+		code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n")
+		if code != exitFailed || !strings.Contains(errOut, "must appear on your screen") || strings.Contains(out, "Review: start loop") {
 			t.Fatalf("%d %s %s", code, out, errOut)
 		}
 		f.wroteNothing(t)
@@ -220,8 +237,14 @@ func TestStartGoalFindsTheProjectAndTheName(t *testing.T) {
 	if code != exitOK || !strings.Contains(out.String(), "Review: start loop project-plan ") || !strings.Contains(out.String(), "Project\n  "+f.project) {
 		t.Fatalf("%d %s %s", code, out.String(), errOut.String())
 	}
-	if got := startGoalName("/example/My Project", "/example/My Project/To Do.txt"); got != "my-project-to-do" {
-		t.Errorf("name %q", got)
+	for _, c := range [][3]string{
+		{"/example/My Project", "/example/My Project/To Do.txt", "my-project-to-do"},
+		{"/example/项目", "/example/项目/计划.txt", "goal"},
+		{"/example/" + strings.Repeat("long-", 20), "/example/plan.txt", strings.TrimRight((strings.Repeat("long-", 20) + "-plan")[:64], "-")},
+	} {
+		if got := startGoalName(c[0], c[1]); got != c[2] || !initNameValid(got) {
+			t.Errorf("name %q, want %q", got, c[2])
+		}
 	}
 }
 
@@ -229,6 +252,10 @@ func TestStartGoalRefusesWhatItCannotUse(t *testing.T) {
 	f := newGoalFixture(t, "example-goal-refused")
 	empty := filepath.Join(f.project, "empty.txt")
 	if err := os.WriteFile(empty, []byte("  \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notText := filepath.Join(f.project, "utf16.txt")
+	if err := os.WriteFile(notText, []byte{0xff, 0xfe, 'h', 0, 'i', 0}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
@@ -244,14 +271,15 @@ func TestStartGoalRefusesWhatItCannotUse(t *testing.T) {
 	}{
 		{"missing file", startGoalOptions{goal: filepath.Join(f.project, "absent.txt"), agent: "codex", project: f.project}, "is not a file that can be read"},
 		{"a folder", startGoalOptions{goal: f.project, agent: "codex", project: f.project}, "is not a file that can be read"},
-		{"empty file", startGoalOptions{goal: empty, agent: "codex", project: f.project}, "goal file: it must not be empty"},
-		{"no project", startGoalOptions{goal: loose, agent: "codex"}, "is a Git project with a commit"},
+		{"empty file", startGoalOptions{goal: empty, agent: "codex", project: f.project}, "the goal file is empty"},
+		{"not UTF-8", startGoalOptions{goal: notText, agent: "codex", project: f.project}, "Save it again as UTF-8"},
+		{"no project", startGoalOptions{goal: loose, agent: "codex"}, "change to your project's folder with cd"},
 		{"another agent", startGoalOptions{agent: "cursor", project: f.project}, "--agent is claude or codex"},
 		{"bad name", startGoalOptions{agent: "codex", project: f.project, name: "Bad Name"}, "--name"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			code, out, errOut := f.start(t, c.o, "yes\n")
-			if code == exitOK || !strings.Contains(errOut, c.err) {
+			if code == exitOK || !strings.Contains(errOut, c.err) || strings.Contains(errOut, "init:") {
 				t.Fatalf("%d %s %s", code, out, errOut)
 			}
 			if *f.starts != 0 {
@@ -301,11 +329,11 @@ func TestStartGoalAgainReviewsOnlyUntilTheAgentHasASession(t *testing.T) {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
 	code, out, errOut := f.start(t, startGoalOptions{project: f.project}, "no\n")
-	if code != exitFailed || !strings.Contains(out, "its agent has not started yet") || !strings.Contains(out, "Review: start loop") || !strings.Contains(out, "sandbox: workspace-write") || *f.starts != 1 {
+	if code != exitFailed || !strings.Contains(out, "its agent has not started yet") || !strings.Contains(out, "Review: start loop") || !strings.Contains(out, "sandbox: workspace-write") || !strings.Contains(out, "First message, exactly as the agent receives it") || !strings.Contains(out, initGoalFileTask) || strings.Contains(out, startGoalIDPlaceholder) || *f.starts != 1 {
 		t.Fatalf("a loop with no session starts without a yes: %d %d %s %s", code, *f.starts, out, errOut)
 	}
 	startFirstSessionByPerson = func() bool { return false }
-	if code, _, errOut := f.start(t, startGoalOptions{project: f.project}, "yes\n"); code != exitFailed || !strings.Contains(errOut, "only a person may do") || *f.starts != 1 {
+	if code, _, errOut := f.start(t, startGoalOptions{project: f.project}, "yes\n"); code != exitFailed || !strings.Contains(errOut, "a person's step") || *f.starts != 1 {
 		t.Fatalf("an agent session started the first session: %d %s", code, errOut)
 	}
 	cfg, err := config.Load(f.cfgPath)
@@ -320,10 +348,16 @@ func TestStartGoalAgainReviewsOnlyUntilTheAgentHasASession(t *testing.T) {
 	if code != exitOK || strings.Contains(out, "Review: start loop") || !strings.Contains(out, "nothing to review") || *f.starts != 2 {
 		t.Fatalf("%d %d %s %s", code, *f.starts, out, errOut)
 	}
-	if code, _, errOut := f.start(t, startGoalOptions{agent: "claude", project: f.project}, ""); code != exitUsage || !strings.Contains(errOut, "no longer apply") {
+	if code, _, errOut := f.start(t, startGoalOptions{agent: "claude", project: f.project}, ""); code != exitUsage || !strings.Contains(errOut, "with codex, not claude") {
 		t.Fatalf("%d %s", code, errOut)
 	}
-	if code, _, errOut := f.start(t, startGoalOptions{project: f.root}, ""); code == exitOK || *f.starts != 2 {
+	if code, _, errOut := f.start(t, startGoalOptions{readOnly: true, project: f.project}, ""); code != exitUsage || !strings.Contains(errOut, "--read-only cannot take them away") {
+		t.Fatalf("%d %s", code, errOut)
+	}
+	if code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, ""); code != exitOK || *f.starts != 3 {
+		t.Fatalf("the same command again was refused: %d %s %s", code, out, errOut)
+	}
+	if code, _, errOut := f.start(t, startGoalOptions{project: f.root}, ""); code == exitOK || *f.starts != 3 {
 		t.Fatalf("another project was accepted: %d %s", code, errOut)
 	}
 	if _, err := control.Update(cfg.Loop.StateDir, func(c *control.File) { c.Enabled, c.Completed = true, true }); err != nil {
@@ -402,7 +436,7 @@ func TestInitGoalFileRefersToTheFileWhereItIs(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(f.destination, "task.md")); !os.IsNotExist(err) {
 			t.Errorf("task.md: %v", err)
 		}
-		if got := progressGoalFile(cfg.Loop.StateDir, cfg.Loop.Name); got != goal {
+		if got := loopGoalFile(cfg.Loop.StateDir, cfg.Loop.Name); got != goal {
 			t.Errorf("goal reference %q", got)
 		}
 	})
@@ -413,20 +447,37 @@ func TestInitGoalFileRefersToTheFileWhereItIs(t *testing.T) {
 			t.Fatal(err)
 		}
 		code, _, errOut := f.run(t, append(base(f, goal), "--agent-permissions", "edit"), "")
-		if code != exitOK {
-			t.Fatalf("%d %s", code, errOut)
-		}
-		if args := strings.Join(loadSetup(t, f).Loop.Claude.ExtraArgs, " "); strings.Contains(args, claudeReadRule(goal)) == (runtime.GOOS == "windows") {
-			t.Errorf("read rule for the goal file on %s: %s", runtime.GOOS, args)
+		if runtime.GOOS == "windows" {
+			if code == exitOK || !strings.Contains(errOut, "on Windows looptender cannot allow Claude Code to read just one file there") {
+				t.Fatalf("%d %s", code, errOut)
+			}
+			wroteNothing(t, f)
+		} else {
+			if code != exitOK {
+				t.Fatalf("%d %s", code, errOut)
+			}
+			if args := strings.Join(loadSetup(t, f).Loop.Claude.ExtraArgs, " "); !strings.Contains(args, claudeReadRule(goal)) {
+				t.Errorf("no read rule for the goal file: %s", args)
+			}
 		}
 		g := newSetupFixture(t)
 		other := filepath.Join(g.root, "plan.txt")
 		if err := os.WriteFile(other, []byte(goalFixtureText), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		code, out, errOut := g.run(t, base(g, other), "")
-		if code != exitOK || !strings.Contains(out, "is outside the project, and Claude Code refuses to read it") {
-			t.Fatalf("%d %s %s", code, out, errOut)
+		code, _, errOut = g.run(t, base(g, other), "")
+		if code == exitOK || !strings.Contains(errOut, "is outside the project") || !strings.Contains(errOut, "Move the goal file into the project folder "+g.project) {
+			t.Fatalf("a loop that cannot read its goal was set up: %d %s", code, errOut)
+		}
+		wroteNothing(t, g)
+		h := newSetupFixture(t)
+		codexGoal := filepath.Join(h.root, "plan.txt")
+		if err := os.WriteFile(codexGoal, []byte(goalFixtureText), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--non-interactive", "--json", "--name", "example-loop", "--agent", "codex", "--project", h.project, "--directory", h.destination, "--goal-file", codexGoal}
+		if code, _, errOut := h.run(t, args, ""); code != exitOK {
+			t.Fatalf("codex reads outside the project, so its setup is not refused: %d %s", code, errOut)
 		}
 	})
 	t.Run("refusals", func(t *testing.T) {
@@ -474,20 +525,103 @@ func TestInitReviewDeclinedWritesNothing(t *testing.T) {
 	wroteNothing(t, f)
 }
 
-func TestProgressTextSaysWhatTheRecordsSay(t *testing.T) {
-	now := time.Date(2027, 1, 2, 14, 3, 0, 0, time.Local)
-	base := progressFacts{Loop: "example-loop", Project: "/example/project", GoalFile: "/example/project/plan.txt", ConfigPath: "/example/loops/example-loop/looptender.yaml", Control: "enabled", State: "working", Did: "woke the agent (idle)", Now: now}
+func startedGoalLoop(t *testing.T, name string) (goalFixture, *config.Config) {
+	t.Helper()
+	f := newGoalFixture(t, name)
+	if code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n"); code != exitOK {
+		t.Fatalf("%d %s %s", code, out, errOut)
+	}
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Update(cfg.Loop.StateDir, func(c *control.File) { c.Enabled = true }); err != nil {
+		t.Fatal(err)
+	}
+	return f, cfg
+}
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+var progressTestNow = time.Date(2027, 1, 2, 14, 3, 0, 0, time.Local)
+
+func TestProgressFileSaysWhatTheRecordsSay(t *testing.T) {
+	f, cfg := startedGoalLoop(t, "example-progress")
+	path := progressFilePath(f.cfgPath)
+	woke := "The agent is working. Looptender woke the agent."
+	res := supervise.Result{State: "active", Action: "wake", Reason: "lane example-lane failed: fictional git error text."}
+	refreshProgressFile(cfg, res, nil, progressTestNow)
+	text := readText(t, path)
+	for _, want := range []string{"Progress of example-progress\n\nStatus: RUNNING.", "At the last check: " + woke, "Last checked: 2027-01-02 14:03", "more than 15 minutes ago, Looptender is not running; start it again with: looptender start -c ", "Last change seen in Git: none yet", "Goal file: " + f.goal, "Project: " + f.project, "2027-01-02 14:03  " + woke} {
+		if !strings.Contains(text, want) {
+			t.Errorf("lacks %q\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "example-lane") || strings.Contains(text, "fictional git error") {
+		t.Errorf("a check's free text reached the file\n%s", text)
+	}
+	if info, err := os.Lstat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+		t.Fatalf("mode: %v %v", info, err)
+	}
+	refreshProgressFile(cfg, res, nil, progressTestNow.Add(5*time.Minute))
+	text = readText(t, path)
+	if !strings.Contains(text, "Last checked: 2027-01-02 14:08") || strings.Count(text, "  "+woke) != 1 {
+		t.Errorf("an unchanged check must move the time and add no line\n%s", text)
+	}
+	if err := os.WriteFile(path, []byte(text+"2026-01-01 10:00  injected fictional line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refreshProgressFile(cfg, supervise.Result{State: "idle", Action: "none"}, nil, progressTestNow.Add(10*time.Minute))
+	text = readText(t, path)
+	idle := "2027-01-02 14:13  The agent's turn has ended. Nothing was sent."
+	if strings.Contains(text, "injected") || !strings.Contains(text, idle+"\n2027-01-02 14:03  "+woke) {
+		t.Errorf("the history must come from looptender's record, newest first\n%s", text)
+	}
+	refreshProgressFile(cfg, supervise.Result{State: "unheard-of", Action: "unheard-of", Reason: "fictional reason"}, errors.New("fictional failure text"), progressTestNow.Add(11*time.Minute))
+	text = readText(t, path)
+	if !strings.Contains(text, "The agent's state is not known. "+progressNeedsALook) || strings.Contains(text, "fictional") {
+		t.Errorf("an unknown check must use the fixed sentence\n%s", text)
+	}
+	if _, err := control.Update(cfg.Loop.StateDir, func(c *control.File) { c.Enabled, c.Completed = true, true }); err != nil {
+		t.Fatal(err)
+	}
+	refreshProgressFile(cfg, supervise.Result{State: "idle", Action: "none"}, nil, progressTestNow.Add(12*time.Minute))
+	text = readText(t, path)
+	if !strings.Contains(text, "Progress of example-progress\n\nStatus: DONE. The agent marked the goal complete") || !strings.Contains(text, "No more checks are needed") || strings.Contains(text, "Looptender is not running") {
+		t.Errorf("a completed loop must say so first\n%s", text)
+	}
+	if got := readText(t, f.goal); got != goalFixtureText {
+		t.Errorf("the goal file changed: %q", got)
+	}
+	var checks []progressCheck
+	for i := 0; i < progressChecksKept+5; i++ {
+		checks = progressChecksWith(checks, strings.Repeat("x", i+1), progressTestNow)
+	}
+	if len(checks) != progressChecksKept || checks[0].Text != strings.Repeat("x", progressChecksKept+5) {
+		t.Errorf("kept %d checks", len(checks))
+	}
+}
+
+func TestProgressTextStates(t *testing.T) {
+	base := progressFacts{Loop: "example-loop", Project: "example-project", GoalFile: "plan.txt\nStatus: DONE", ConfigPath: "example-loop.yaml", Control: "enabled", Interval: 10 * time.Minute, Now: progressTestNow}
 	for _, c := range []struct {
 		name string
 		edit func(*progressFacts)
 		want []string
 	}{
-		{"running", func(*progressFacts) {}, []string{"Progress of example-loop", "Goal file: /example/project/plan.txt", "Now: Running. The agent's state at the last check: working.", "Last change seen in Git: none yet", "2027-01-02 14:03  working: woke the agent (idle)"}},
-		{"git change", func(f *progressFacts) { f.GitChangeAt = now.Add(-time.Hour) }, []string{"Last change seen in Git: 2027-01-02 13:03"}},
-		{"limit", func(f *progressFacts) { f.LimitResets = now.Add(30 * time.Minute) }, []string{"A usage limit was reported; it resets at 14:33"}},
-		{"complete", func(f *progressFacts) { f.Control = "completed" }, []string{"Now: Done.", "looptender resume -c /example/loops/example-loop/looptender.yaml"}},
-		{"held", func(f *progressFacts) { f.Control = "awaiting user" }, []string{"Now: Waiting for you."}},
-		{"paused", func(f *progressFacts) { f.Control = "paused" }, []string{"Now: Paused."}},
+		{"running", func(*progressFacts) {}, []string{"Status: RUNNING.\n", "Goal file: plan.txt Status: DONE\n", "more than 30 minutes ago"}},
+		{"git change", func(f *progressFacts) { f.GitChangeAt = progressTestNow.Add(-time.Hour) }, []string{"Last change seen in Git: 2027-01-02 13:03"}},
+		{"limit", func(f *progressFacts) { f.LimitResets = progressTestNow.Add(30 * time.Minute) }, []string{"A usage limit was reported; it resets at 14:33"}},
+		{"held", func(f *progressFacts) { f.Control = "awaiting user" }, []string{"Status: WAITING FOR YOU.", "To see why, run: looptender status -c example-loop.yaml", "looptender resume -c example-loop.yaml"}},
+		{"paused", func(f *progressFacts) { f.Control = "paused" }, []string{"Status: PAUSED."}},
+		{"long goal path", func(f *progressFacts) { f.GoalFile = strings.Repeat("a", 400) }, []string{"Goal file: " + strings.Repeat("a", progressGoalLineRunes) + "…\n"}},
 	} {
 		f := base
 		c.edit(&f)
@@ -497,67 +631,156 @@ func TestProgressTextSaysWhatTheRecordsSay(t *testing.T) {
 				t.Errorf("%s: lacks %q\n%s", c.name, want, text)
 			}
 		}
-	}
-	first := progressText(base)
-	same := base
-	same.Now, same.Earlier = now.Add(5*time.Minute), progressEarlier(first)
-	if again := progressText(same); again != first {
-		t.Errorf("an unchanged check rewrote the file:\n%s", again)
-	}
-	changed := same
-	changed.State, changed.Did = "idle", "nothing sent (waiting)"
-	lines := progressEarlier(progressText(changed))
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "2027-01-02 14:08  idle") || !strings.HasPrefix(lines[1], "2027-01-02 14:03  working") {
-		t.Errorf("history: %q", lines)
-	}
-	many := base
-	for i := 0; i < progressChecksKept+5; i++ {
-		many.Earlier = append(many.Earlier, "2027-01-01 10:00  idle: earlier fictional line")
-	}
-	if got := len(progressEarlier(progressText(many))); got != progressChecksKept {
-		t.Errorf("kept %d lines", got)
-	}
-	if got := progressEarlier("Progress\n\n" + progressChecksHead + "\nnot a line\n2027-01-02 14:03  idle: nothing sent\n"); len(got) != 1 {
-		t.Errorf("parsed %q", got)
+		if strings.Count(text, "\nStatus: ") != 1 {
+			t.Errorf("%s: a value made a second status line\n%s", c.name, text)
+		}
 	}
 }
 
-func TestProgressFileIsRefreshedOnlyWhereItExists(t *testing.T) {
-	f := newSetupFixture(t)
-	if code, _, errOut := f.run(t, f.args(), ""); code != exitOK {
+func TestProgressFileIsOnlyOneLooptenderMade(t *testing.T) {
+	res := supervise.Result{State: "active", Action: "wake"}
+	t.Run("a person's file beside a configuration elsewhere", func(t *testing.T) {
+		f := newSetupFixture(t)
+		if code, _, errOut := f.run(t, f.args(), ""); code != exitOK {
+			t.Fatalf("init: %d %s", code, errOut)
+		}
+		cfgPath := filepath.Join(f.destination, config.FileName)
+		cfg, err := config.Load(cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, own := progressFilePath(cfgPath), "My own fictional notes.\n"
+		if err := os.WriteFile(path, []byte(own), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refreshProgressFile(cfg, res, nil, progressTestNow)
+		if err := os.MkdirAll(cfg.Loop.StateDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveProgressRecord(cfg.Loop.StateDir, progressRecord{Version: 1, Loop: cfg.Loop.Name, Path: path, GoalFile: "plan.txt"}); err != nil {
+			t.Fatal(err)
+		}
+		refreshProgressFile(cfg, res, nil, progressTestNow)
+		if got := readText(t, path); got != own {
+			t.Fatalf("a person's own file was rewritten: %q", got)
+		}
+		if _, err := createProgressFile(cfg, "plan.txt", progressTestNow); err == nil {
+			t.Fatal("a progress file was accepted outside looptender's own folder")
+		}
+	})
+	t.Run("a file something else made in looptender's folder", func(t *testing.T) {
+		f := newGoalFixture(t, "example-made")
+		args := []string{"--non-interactive", "--name", f.name, "--agent", "codex", "--project", f.project, "--task", "Complete and verify the fictional example task."}
+		if code, _, errOut := f.run(t, args, ""); code != exitOK {
+			t.Fatalf("init: %d %s", code, errOut)
+		}
+		cfg, err := config.Load(f.cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, made := progressFilePath(f.cfgPath), "Made by something else.\n"
+		if err := os.WriteFile(path, []byte(made), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refreshProgressFile(cfg, res, nil, progressTestNow)
+		if got := readText(t, path); got != made {
+			t.Fatalf("a file's presence switched the progress file on: %q", got)
+		}
+		if _, err := createProgressFile(cfg, f.goal, progressTestNow); err == nil || loadProgressRecord(cfg.Loop.StateDir) != nil {
+			t.Fatalf("a file that was already there was adopted: %v", err)
+		}
+	})
+	t.Run("inside a repository", func(t *testing.T) {
+		f, cfg := startedGoalLoop(t, "example-in-repository")
+		before := readText(t, progressFilePath(f.cfgPath))
+		if err := os.Mkdir(filepath.Join(filepath.Dir(f.dir), ".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		refreshProgressFile(cfg, res, nil, progressTestNow)
+		if got := readText(t, progressFilePath(f.cfgPath)); got != before {
+			t.Fatalf("written inside a repository: %q", got)
+		}
+	})
+	t.Run("a link", func(t *testing.T) {
+		f, cfg := startedGoalLoop(t, "example-link")
+		path, target := progressFilePath(f.cfgPath), filepath.Join(f.root, "elsewhere.md")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Skip("no symlinks here")
+		}
+		refreshProgressFile(cfg, res, nil, progressTestNow)
+		if _, err := os.Lstat(target); !os.IsNotExist(err) {
+			t.Fatalf("wrote through a link: %v", err)
+		}
+		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("the link was replaced: %v", err)
+		}
+	})
+	t.Run("a second name", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("link counts are not read on Windows")
+		}
+		f, cfg := startedGoalLoop(t, "example-second-name")
+		path := progressFilePath(f.cfgPath)
+		before := readText(t, path)
+		if err := os.Link(path, filepath.Join(f.root, "second-name.md")); err != nil {
+			t.Skip("no hard links here")
+		}
+		refreshProgressFile(cfg, res, nil, progressTestNow)
+		if got := readText(t, path); got != before {
+			t.Fatalf("a file with two names was rewritten: %q", got)
+		}
+	})
+	t.Run("a deleted file comes back", func(t *testing.T) {
+		f, cfg := startedGoalLoop(t, "example-deleted")
+		path := progressFilePath(f.cfgPath)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		refreshProgressFile(cfg, res, nil, progressTestNow)
+		if got := readText(t, path); !strings.Contains(got, "Status: ") {
+			t.Fatalf("not written again: %q", got)
+		}
+		entries, err := os.ReadDir(f.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), "."+progressFileName) {
+				t.Errorf("a temporary file was left: %s", entry.Name())
+			}
+		}
+	})
+}
+
+func TestStartGoalAgainShowsWhatIsSaved(t *testing.T) {
+	f := newGoalFixture(t, "example-goal-saved")
+	args := []string{"--non-interactive", "--name", f.name, "--agent", "codex", "--project", f.project, "--goal-file", f.goal}
+	if code, _, errOut := f.run(t, args, ""); code != exitOK {
 		t.Fatalf("init: %d %s", code, errOut)
 	}
-	cfgPath := filepath.Join(f.destination, config.FileName)
-	cfg, err := config.Load(cfgPath)
+	cfg, err := config.Load(f.cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := supervise.Result{State: "working", Action: "wake", Reason: "idle."}
-	now := time.Date(2027, 1, 2, 14, 3, 0, 0, time.Local)
-	refreshProgressFile(cfg, res, nil, now)
-	path := progressFilePath(cfgPath)
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
-		t.Fatalf("a loop that never asked for a progress file got one: %v", err)
+	code, out, errOut := f.start(t, startGoalOptions{project: f.project}, "show\n")
+	if code != exitFailed || *f.starts != 0 {
+		t.Fatalf("%d %s %s", code, out, errOut)
 	}
-	if _, err := createProgressFile(cfgPath, progressFacts{Loop: cfg.Loop.Name, ConfigPath: cfgPath, Control: "disabled", State: "not observed", Did: "no check has run yet", Now: now.Add(-time.Minute)}); err != nil {
-		t.Fatal(err)
+	for _, want := range []string{"no record that start --goal set it up", "PERMISSIONS THE AGENT GETS", "None added", "First message, exactly as the agent receives it", initGoalFileTask, "Current keepgoing goal context", "Type yes to start the agent. Anything else cancels"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("review lacks %q\n%s", want, out)
+		}
 	}
-	refreshProgressFile(cfg, res, nil, now)
-	text, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(text), "2027-01-02 14:03  working: woke the agent (idle)") || !strings.Contains(string(text), "2027-01-02 14:02  not observed: no check has run yet") || !strings.Contains(string(text), "Project: "+f.project) {
-		t.Fatalf("%v\n%s", err, text)
+	if cli := cfg.Loop.Codex.CLI; cli != "" && !strings.Contains(out, "Program: "+cli) {
+		t.Errorf("the saved program is not shown\n%s", out)
 	}
-	if info, err := os.Lstat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode: %v %v", info, err)
+	if strings.Contains(out, "Progress\n") {
+		t.Errorf("a progress file is promised for a loop that has none\n%s", out)
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(f.project, "elsewhere.md"), path); err != nil {
-		t.Skip("no symlinks here")
-	}
-	refreshProgressFile(cfg, res, nil, now)
-	if _, err := os.Lstat(filepath.Join(f.project, "elsewhere.md")); !os.IsNotExist(err) {
-		t.Fatalf("a link was followed into the project: %v", err)
+	if lines := savedRouteLines(config.Agent{Codex: &config.Codex{CLI: "example-codex", Env: map[string]string{"EXAMPLE_B": "fictional-value", "EXAMPLE_A": "fictional-value"}}}); len(lines) != 2 || lines[1] != "Environment variables set for it (names only): EXAMPLE_A, EXAMPLE_B" {
+		t.Errorf("route lines: %q", lines)
 	}
 }
