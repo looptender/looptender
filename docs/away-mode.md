@@ -304,8 +304,10 @@ The agent's own text on the phone is not built yet.
 
 A message from you does not end away mode: you may be on your phone. Agents are
 told to check the state when you write, answer you, ask once whether you are
-back, and end it only on your word. They can forget to check
-([what is guaranteed](design/away-mode.md#13-the-away-state-on-every-message-proposed)).
+back, and end it only on your word. They can forget to check,
+unless you add the [Claude Code hook](operations.md#when-the-person-is-away)
+that tells them at each message
+([what is guaranteed](design/away-mode.md#13-the-away-state-on-every-message)).
 
 ## Decisions taken for you
 

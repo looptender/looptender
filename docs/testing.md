@@ -3657,6 +3657,13 @@ test, the permission cases included, in its own process at the same time.
 Each added version passed
 the four cost and failure tests. No provider was contacted.
 
+`TestDeviceTheAwayHooksTextReachesTheModel` puts the entries
+`looptender away hook print claude-code` prints into the scratch account's
+settings, with a stand-in for `looptender`. It checks that the text of both is in
+the model's request on a first and a resumed turn, that after `/compact` only the
+new text is, and that the entries give the command no input. 2027-01-01, macOS
+arm64: passed with Claude Code 2.1.354. It does not cover a thread BB drives.
+
 `looptender metered check-version` runs the same cases, except the failure
 statuses, the refusal, a cap the first request alone crosses and the
 [permission cases](#what-the-real-claude-code-lets-an-agent-do): both use

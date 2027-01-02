@@ -1729,13 +1729,32 @@ person` and the state on, a fixed sentence follows: answer them now as present
 for this message, ask once in this absence whether they are back, and end the
 state only on their word, with `looptender back`. A message alone never ends an
 absence. After a summary or a resume with no message from a person, leave
-`--from` out. Nothing makes an agent run it
-([what is and is not guaranteed](design/away-mode.md#13-the-away-state-on-every-message-proposed)).
+`--from` out. Without the hook below, nothing makes an agent run it
+([what is and is not guaranteed](design/away-mode.md#13-the-away-state-on-every-message)).
 
 Looptender sends no extra wake and no "ended" line when an absence ends. A
 decision recorded with `looptender cortex decision add --away` after the
 absence ended is still recorded, and the command prints one line saying when it
 ended and that the person is back ([details](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
+
+**Claude Code can be given the line at each message.** From v0.7.0, this prints
+two hook entries, `UserPromptSubmit` and `SessionStart`:
+
+```sh
+looptender away hook print claude-code
+```
+
+Merge them into the `hooks` section of the settings in the account folder the
+loop's Claude Code uses (for BB, the one BB gives its threads), or into the
+project's `.claude/settings.local.json`. One copy serves every loop. Looptender
+never writes settings. In a loop's own BB thread, or a session Looptender
+started, each message then carries the line, `state=none` or `state=unknown`, and
+so does a start, a resume or a summary. The fixed sentence follows only when it
+is clear that a person wrote. Any other session gets nothing. The command reads
+no prompt, writes nothing, always exits 0 and ends within 4 seconds, and asks BB
+who started the turn only while you are away. `doctor` says whether both entries
+are present. To remove the hook, delete them.
+[What is and is not guaranteed](design/away-mode.md#132-how-it-gets-there).
 
 The line goes to every adapter with the same text, because it is part of the
 composed wake. It causes no wake or send, changes no spacing and no hold, and

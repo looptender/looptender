@@ -351,6 +351,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			doctorAccountBilling(&r, id, a)
 			doctorHeadlessPermission(&r, id, a, id != state.Primary && cfg.Loop.FollowsStandard())
 			doctorAllowList(&r, id, a, cfg.Loop)
+			doctorAwayHook(&r, id, a)
 			doctorTaskAccess(&r, id, a, cfg.Loop)
 			doctorRequestFolder(&r, id, a, cfg.Loop.StateDir)
 			doctorCodexCompletion(&r, id, a, cfg.Loop.StateDir)
