@@ -304,7 +304,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | `graph.json` | 1 to 3 | S | Unreadable: a warning, exit 0 |
 | `deliveries.json` | 1 to 2 | S | Follows the state format |
 | `runs.jsonl` | none | N | Append only |
-| `progress-file.json` | 1 | V | Looptender's record of the progress file it made for a loop started from a goal file, and of the one beside the goal (`beside`: path, device, inode, mark, empty, problem). Unreadable or another version: no progress file is written. Not in a release yet; a build without `beside` drops it when it saves a check, and the file beside the goal is then not written again |
+| `progress-file.json` | 1 | V | Looptender's record of the progress file it made for a loop started from a goal file, and of the one beside the goal (`beside`: path, device, inode, mark, empty, problem). Unreadable or another version: no progress file is written. Not in a release yet; a build without `beside` drops it when it saves a check, and the file beside the goal is then not written again. |
 | `activity-rollup.json`, `usage-ledger.json`, `probe-history.json`, `unrecognized-shapes.json`, `wake-cache.json` | 1 | S | |
 | `lane-models.json`, `lane-titles.json`, `thread-title.json`, `display-name.json`, `display-name-previous.json`, `loop-role.json`, `agreement-sent.json`, `check-executable.json` | 1 | S | |
 | `build-adoption.json`, `supervisor-start-refused.json`, `person-open.json`, `usage-collection.json`, PR backlog cache | 1 | V | |
@@ -357,6 +357,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | | `service-router.json` | 1 | V |
 | **Lane record key** | `records-key/device.json` | 1 | S |
 | **Goals a source offers** | `goal-offers/goal-offers.json`. Unreleased. Another version, or a field this build does not know: refused and left as it is, and no goal is offered or reviewed | 1 | S |
+| **The goal folder** | `goal-files/goal-files.json`: the folder a person turned on, its projects, ready phrase and whether it appends to goal files, and per file what Looptender last saw, whether it started, the length and digest of the content at the start, and the block it appended. Unreleased. Another version, or a field this build does not know: refused and left as it is, nothing is scanned and the source counts as off. The marker file in the goal folder, `.looptender-inbox.json`, has its own version 1 and is read strictly; one this build cannot read refuses the scan | 1 | S |
 
 ### Studio and the panel
 

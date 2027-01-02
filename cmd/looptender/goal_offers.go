@@ -425,7 +425,7 @@ func (h *goalOffersHold) openReview(paused bool, digest func(goalOfferEntry) (st
 	}
 	for i := range h.rec.Entries {
 		e := &h.rec.Entries[i]
-		if e.State != goalinbox.Offered {
+		if e.State != goalinbox.Offered || goalOfferWaits(*e) != "" {
 			continue
 		}
 		d, err := digest(*e)
