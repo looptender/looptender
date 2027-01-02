@@ -127,7 +127,9 @@ The command is there from v0.6.0, and on Windows from v0.7.0, where
 - **Watching a chat:** one Claude Code chat was watched inside the same VS Code
   on macOS the same day ([what was seen](design/vscode.md#seen-in-vs-code-on-2027-01-01)).
 - **Waking an open chat:** two wakes were answered in the open chat on the same
-  day, with `sessionpipe wait` running there. One sent earlier, without it, was
+  day, with `sessionpipe wait` running there: one in the
+  [wake trial](testing.md#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01) and one in the
+  [lanes trial](testing.md#lanes-from-a-vs-code-chat-2027-01-01). One sent earlier, without it, was
   answered by a copy; Looptender now sends nothing then
   ([what was seen](sessionpipe.md#a-wake-in-an-open-chat)).
 - **Lanes from a chat:** one Claude Code chat started two lanes and reported their

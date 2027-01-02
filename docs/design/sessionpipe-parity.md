@@ -15,9 +15,9 @@ Looptender does "today", it means before these stages were built.
 | 1. Say where a wake lands, and notice a copy | On main. A Claude Code session is woken only [while it listens](../sessionpipe.md#a-claude-code-chat-has-to-be-listening) | [#1631](https://github.com/looptender/looptender/pull/1631), [how it works](../sessionpipe.md#a-wake-answered-by-a-copy) |
 | 2. Observed children | On main, opt-in | [#1630](https://github.com/looptender/looptender/pull/1630), [how it works](../sessionpipe.md#observed-children) |
 | 3. Looptender lanes for an observed Claude Code coordinator, with lane routes and `lanes wait` | On main. Tested with stand-in agents, and a [real chat in VS Code](../testing.md#lanes-from-a-vs-code-chat-2027-01-01) started two lanes on 2027-01-01 | [#1632](https://github.com/looptender/looptender/pull/1632), [how it works](../native-lanes.md#lanes-for-an-observed-coordinator) |
-| 4. The finished-lane wake for a `wake_only` loop | Not built. Its condition, a wake delivered to a real session, was [met once](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 5](#decided-2026-12-30) |
+| 4. The finished-lane wake for a `wake_only` loop | Not built. Its condition, a wake delivered to a real session, was [first met](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 5](#decided-2026-12-30) |
 | 5. Limits | The tier-1 half is on main, opt-in. No request for tier 0 is recorded as posted upstream; a post needs the owner's approval | [#1634](https://github.com/looptender/looptender/pull/1634), [how it works](../sessionpipe.md#limits-from-a-tier-1-file-opt-in) |
-| 6. A nudge during a turn | Not built. Its condition, a wake delivered to a real session, was [met once](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 8](#decided-2026-12-30) |
+| 6. A nudge during a turn | Not built. Its condition, a wake delivered to a real session, was [first met](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 8](#decided-2026-12-30) |
 | 7. Fallback from an observed session to a headless route | Decided 2027-01-01 as a lane the person starts from a ready command; built with its page, not yet on main. The loop itself is not moved | [Carrying on at a limit](observed-session-carry-on.md) |
 
 Turning on wakes from `init`, with a review, was accepted on 2027-01-01
@@ -63,7 +63,7 @@ a session nothing until it
 
 ### A wake answered in the chat itself
 
-The first of [two wakes in the chat](../sessionpipe.md#a-wake-in-an-open-chat) was seen on 2027-01-01, on macOS with VS Code 1.151.1, the Claude Code
+The first of [two wakes in the chat](../sessionpipe.md#a-wake-in-an-open-chat), the [wake trial](../testing.md#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01), was seen on 2027-01-01, on macOS with VS Code 1.151.1, the Claude Code
 extension 2.1.358 and Sessionpipe 0.22.1. With `sessionpipe wait` running in
 the background of an open chat, Looptender's idle wake was answered in that
 same chat, in 13.5 seconds, with no copy. The words typed in the chat were:
@@ -73,6 +73,10 @@ same chat, in 13.5 seconds, with no copy. The words typed in the chat were:
 Claude started it again by itself afterwards. Without it, a copy answers and
 the chat shows nothing; Looptender now sends no wake in that case. Other harnesses, a longer run and whether Claude always
 starts it again were not checked.
+
+The second wake in the chat came the same day, in the
+[lanes trial](../testing.md#lanes-from-a-vs-code-chat-2027-01-01), and was
+answered in 7.8 seconds.
 
 Labels used for evidence:
 

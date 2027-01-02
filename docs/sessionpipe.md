@@ -1336,9 +1336,10 @@ read either: a link taken from a file another program writes is not launched.
     transcript for sessionpipe to find it by.
 - **A Claude Code chat that does not listen is not woken.** Looptender
   [looks first](#a-claude-code-chat-has-to-be-listening). With
-  `sessionpipe wait` running in the background of an open chat, one wake was
-  [answered in the chat itself](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself)
-  on 2027-01-01. Without it sessionpipe 0.22.1 answered from a copy and the
+  `sessionpipe wait` running in the background of an open chat, two wakes were
+  answered in the chat itself on 2027-01-01, one in the
+  [wake trial](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself)
+  and one in the [lanes trial](testing.md#lanes-from-a-vs-code-chat-2027-01-01). Without it sessionpipe 0.22.1 answered from a copy and the
   chat showed nothing, seen the same day before looptender looked first
   ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)).
 - **Sessionpipe's service must run as the person.** In the

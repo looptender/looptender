@@ -2693,6 +2693,8 @@ other agent, Linux and Windows. A wake to a parked waiter is
 
 **Result.** Looptender's idle wake was answered in the chat that was open in
 VS Code, once, because `sessionpipe wait` was running in it. No copy was made.
+This is the wake trial. A second wake was answered in a chat the same day, in
+the [lanes trial](#lanes-from-a-vs-code-chat-2027-01-01).
 
 **What ran.** One throwaway chat in the Claude Code extension on macOS arm64,
 Claude Code 2.1.358, Claude Opus 5.6, in a small fictional Git repository:
