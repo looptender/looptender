@@ -52,6 +52,7 @@ var (
 	errMenuLoginNotPerson = errors.New("turning on Start at login, or answering its question, is a person's step: it is accepted only from an ordinary terminal outside BB, a menu a person opened, or a person's own Studio session")
 	errMenuLoginUnusable  = errors.New("the saved Start at login setting cannot be read by this build, so it was left as it is")
 	errMenuLoginFrom      = errors.New("--from is init, menu, studio or terminal, and system only with off and with the menu's own reports")
+	errMenuLoginNoApp     = errors.New(menuLoginNoApp)
 	errMenuLoginReport    = errors.New("--error is service-management or other, a colon and the system's error number, and is given only with register-failed")
 
 	menuLoginErrorPattern = regexp.MustCompile(`^(service-management|other):-?[0-9]{1,9}$`)
@@ -129,10 +130,49 @@ func readMenuLoginState(dir string) *menuLoginState {
 		st.Register, st.RegisterErr = rec.Register, rec.RegisterErr
 	}
 	if problem != "" {
-		var off menuLoginOffRequest
-		st.OffRequested = notifyRead(dir, menuLoginOffFile, &off) && off.Version == menuLoginVersion
+		st.OffRequested = menuLoginOffVersion(dir) == menuLoginVersion
 	}
 	return st
+}
+
+func menuLoginOffVersion(dir string) int {
+	var off menuLoginOffRequest
+	if !notifyRead(dir, menuLoginOffFile, &off) {
+		return 0
+	}
+	return off.Version
+}
+
+func menuLoginOffSettle(dir string, rec *menuLoginRecord, at time.Time) bool {
+	if menuLoginOffVersion(dir) != menuLoginVersion {
+		return false
+	}
+	if rec.StartAtLogin {
+		rec.Version, rec.UpdatedAt = menuLoginVersion, at
+		rec.StartAtLogin, rec.ChangedFrom, rec.Register, rec.RegisterErr = false, menuLoginFromSystem, "", ""
+		if notifyWrite(dir, menuLoginFile, *rec) != nil {
+			return false
+		}
+	}
+	_ = os.Remove(filepath.Join(dir, menuLoginOffFile))
+	return true
+}
+
+func settleMenuLoginOff(dir string, now time.Time) {
+	if dir == "" || !menuLoginOffered() {
+		return
+	}
+	if _, err := os.Lstat(filepath.Join(dir, menuLoginOffFile)); err != nil {
+		return
+	}
+	l, err := menuLockAcquire(dir, menuLoginLock)
+	if err != nil {
+		return
+	}
+	defer l.Release()
+	if rec, problem := readMenuLoginRecord(dir); problem == "" {
+		menuLoginOffSettle(dir, &rec, now.UTC())
+	}
 }
 
 func menuLoginFromKnown(from string, c menuLoginChange) bool {
@@ -188,6 +228,9 @@ func setMenuLogin(dir string, c menuLoginChange, person bool, now time.Time) (me
 	if !person && c.report == "" && (c.answer || c.on == nil || *c.on) {
 		return *readMenuLoginState(dir), errMenuLoginNotPerson
 	}
+	if c.on != nil && *c.on && installedMenuApp() == "" {
+		return *readMenuLoginState(dir), errMenuLoginNoApp
+	}
 	if dir == "" {
 		return menuLoginState{}, errors.New("no panel directory")
 	}
@@ -202,11 +245,15 @@ func setMenuLogin(dir string, c menuLoginChange, person bool, now time.Time) (me
 		if c.on == nil || *c.on || c.answer {
 			return *readMenuLoginState(dir), errMenuLoginUnusable
 		}
+		if menuLoginOffVersion(dir) > menuLoginVersion {
+			return *readMenuLoginState(dir), nil
+		}
 		if err := notifyWrite(dir, menuLoginOffFile, menuLoginOffRequest{Version: menuLoginVersion, At: at, From: c.from}); err != nil {
 			return *readMenuLoginState(dir), err
 		}
 		return *readMenuLoginState(dir), nil
 	}
+	menuLoginOffSettle(dir, &rec, at)
 	if c.report != "" && !rec.StartAtLogin {
 		return *readMenuLoginState(dir), nil
 	}
@@ -232,7 +279,9 @@ func setMenuLogin(dir string, c menuLoginChange, person bool, now time.Time) (me
 	if err := notifyWrite(dir, menuLoginFile, rec); err != nil {
 		return menuLoginState{}, err
 	}
-	_ = os.Remove(filepath.Join(dir, menuLoginOffFile))
+	if menuLoginOffVersion(dir) <= menuLoginVersion {
+		_ = os.Remove(filepath.Join(dir, menuLoginOffFile))
+	}
 	return *readMenuLoginState(dir), nil
 }
 
@@ -300,6 +349,7 @@ func menuCommand(e env, args []string) int {
 	on, off := true, false
 	switch args[1] {
 	case "status":
+		settleMenuLoginOff(dir, time.Now())
 		st := readMenuLoginState(dir)
 		if *asJSON {
 			_ = json.NewEncoder(e.stdout).Encode(st)
@@ -312,10 +362,6 @@ func menuCommand(e env, args []string) int {
 		fmt.Fprintln(e.stdout, menuLoginSentence(*st))
 		return exitOK
 	case "on":
-		if installedMenuApp() == "" {
-			e.errf("%s", menuLoginNoApp)
-			return exitFailed
-		}
 		change = menuLoginChange{on: &on, from: *from}
 	case menuLoginReportRegistered, menuLoginReportFailed, menuLoginReportUnconfirmed:
 		change = menuLoginChange{report: args[1], reportError: *reportError, from: *from}
@@ -333,6 +379,9 @@ func menuCommand(e env, args []string) int {
 	}
 	st, err := setMenuLogin(dir, change, menuLoginByPerson(), time.Now())
 	switch {
+	case errors.Is(err, errMenuLoginNoApp):
+		e.errf("%s", menuLoginNoApp)
+		return exitFailed
 	case errors.Is(err, errMenuLoginFrom), errors.Is(err, errMenuLoginReport):
 		e.errf("menu login: %v", err)
 		return exitUsage
