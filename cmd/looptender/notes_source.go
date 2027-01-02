@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,6 +29,7 @@ const (
 	notesSourceMax     = 1 << 20
 	notesFolderDefault = "Looptender"
 	notesFolderNameMax = 60
+	notesOwnPrefix     = "Looptender: "
 
 	notesUsage        = "usage: looptender notes enable --project DIR [--folder NAME] [--phrase TEXT] | read | status | off"
 	notesNotPerson    = "notes enable stopped, nothing changed. Turning on Apple Notes as a place for goals is a person's step. Run this command yourself in a terminal window, not from inside BB or from a session looptender supervises."
@@ -57,6 +59,7 @@ type notesSourceRecord struct {
 	Phrase     string                     `json:"phrase,omitempty"`
 	EnabledAt  time.Time                  `json:"enabledAt,omitzero"`
 	Marks      map[string]notesource.Mark `json:"marks,omitempty"`
+	Own        []string                   `json:"own,omitempty"`
 }
 
 func withNotesSource(create bool, do func(rec *notesSourceRecord) (bool, error)) error {
@@ -233,7 +236,8 @@ func notesEnable(e env, args []string, in io.Reader) int {
 	fmt.Fprintf(e.stdout, "  Project  %s\n", dir)
 	fmt.Fprintf(e.stdout, "  Ready    a note is offered when its last non-empty line is %q, or once after ten minutes without a change\n\n", phrase)
 	fmt.Fprintln(e.stdout, "What looptender asks the Notes app about, and nothing else in Notes: the notes directly inside that folder; each note's id, when it last changed, how many attachments it has, and whether the folder or the note is shared or locked.")
-	fmt.Fprintln(e.stdout, "It reads a note's text when the note is new or changed and is neither shared nor locked, and once more when you confirm a start. It opens no attachment, does not watch a shared folder, and changes nothing in your notes.")
+	fmt.Fprintln(e.stdout, "It reads a note's text when the note is new or changed and is neither shared nor locked, and once more when you confirm a start. It opens no attachment and does not watch a shared folder.")
+	fmt.Fprintln(e.stdout, "For a loop you start from a note, looptender adds its own plain lines at the end of that note when the loop's state changes. It never removes or changes your text. If the note has an attachment, a list, a checklist, a link or a table, or is locked or shared, it leaves the note alone and keeps its lines in one note of its own in the same folder.")
 	fmt.Fprintln(e.stdout, "Nothing starts from a note by itself: looptender goals review shows each goal to you first, and you decide.")
 	fmt.Fprintln(e.stdout, "macOS may ask whether this program may control Notes. That question is yours to answer.")
 	fmt.Fprint(e.stdout, "\nType yes to turn this on: ")
@@ -257,7 +261,7 @@ func notesEnable(e env, args []string, in io.Reader) int {
 		}
 		rec.On, rec.Device, rec.Project, rec.Phrase, rec.EnabledAt = true, device, dir, phrase, notesNow()
 		if made {
-			rec.FolderID, rec.FolderName, rec.Marks = folderID, folderName, nil
+			rec.FolderID, rec.FolderName, rec.Marks, rec.Own = folderID, folderName, nil, nil
 		}
 		return true, nil
 	})
@@ -307,11 +311,24 @@ func notesStatus(e env) int {
 	}
 	fmt.Fprintf(e.stdout, "Apple Notes is a place for goals on %s.\n  Folder   %s\n  Project  %s\n  Ready    last line %q, or once after ten minutes without a change\n  Notes seen at the last read: %d\n",
 		rec.Device, rec.FolderName, rec.Project, rec.Phrase, len(rec.Marks))
+	notesLinesStatus(e.stdout, notesNow())
 	return exitOK
 }
 
 type notesReadCount struct {
-	listed, offered, waiting, unchanged, notOffered, closed, unread int
+	listed, offered, waiting, unchanged, notOffered, closed, unread, own int
+}
+
+func notesWithoutOwn(notes []notesource.Listed, own []string) ([]notesource.Listed, int) {
+	kept, left := make([]notesource.Listed, 0, len(notes)), 0
+	for _, n := range notes {
+		if slices.Contains(own, n.ID) {
+			left++
+			continue
+		}
+		kept = append(kept, n)
+	}
+	return kept, left
 }
 
 func notesOffer(rec notesSourceRecord, note notesource.Listed, text string, now time.Time) (goalinbox.Admission, error) {
@@ -357,8 +374,10 @@ func notesRead(e env) int {
 		return exitOK
 	}
 	now := notesNow()
+	c := notesReadCount{}
+	listing.Notes, c.own = notesWithoutOwn(listing.Notes, rec.Own)
+	c.listed = len(listing.Notes)
 	marks := notesource.Keep(rec.Marks, listing)
-	c := notesReadCount{listed: len(listing.Notes)}
 	for _, step := range notesource.Plan(rec.Marks, listing, now, goalinbox.QuietWait) {
 		switch step.Action {
 		case notesource.SkipShared, notesource.SkipLocked:
@@ -379,6 +398,12 @@ func notesRead(e env) int {
 		}
 		if err != nil {
 			c.unread++
+			continue
+		}
+		if strings.HasPrefix(text, notesOwnPrefix) {
+			marks[step.Note.ID] = notesource.After(step.Note, now, goalinbox.QuietWait, false)
+			c.own++
+			c.listed--
 			continue
 		}
 		a, err := notesOffer(rec, step.Note, text, now)
@@ -411,6 +436,9 @@ func notesRead(e env) int {
 	}
 	fmt.Fprintf(e.stdout, "Notes in the folder: %d. Offered for a review: %d. Still being written: %d. Unchanged since the last read: %d. Read and not offered: %d. Shared or locked, not read: %d.\n",
 		c.listed, c.offered, c.waiting, c.unchanged, c.notOffered, c.closed)
+	if c.own > 0 {
+		fmt.Fprintf(e.stdout, "Looptender's own notes there, never read as goals: %d.\n", c.own)
+	}
 	if c.unread > 0 {
 		fmt.Fprintf(e.stdout, "Not read or not recorded this time: %d. They are tried again at the next read.\n", c.unread)
 	}
@@ -483,5 +511,3 @@ func (notesGoalSource) facts(e goalOfferEntry, now time.Time) goalSourceFacts {
 	}
 	return f
 }
-
-func (notesGoalSource) ended(goalOfferEntry) {}

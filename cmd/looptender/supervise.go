@@ -315,6 +315,7 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		if unsaved := refreshProgressFile(cfg, res, err, time.Now()); unsaved != nil && progressUnsavedOnce(cfg.Loop.StateDir) {
 			e.errf("looptender's record of this loop's progress files could not be saved (%v); a progress file may be out of date, and status may not say why. This is said once", unsaved)
 		}
+		refreshNotesLines(e.ctx, cfg.Loop.StateDir, time.Now())
 	}
 	if err != nil {
 		e.errf("tick: %v", err)
