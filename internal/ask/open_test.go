@@ -8,7 +8,7 @@ import (
 )
 
 func TestValidatePointerAcceptsOnlyTheListedPagesAndSections(t *testing.T) {
-	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot))
+	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("pause example-api and resume example-docs", "the reserve on Example A and on Example B")
 	accepted := []struct {
 		name, raw string
 		want      Pointer
@@ -62,7 +62,7 @@ func TestValidatePointerAcceptsOnlyTheListedPagesAndSections(t *testing.T) {
 }
 
 func TestAnAnswerCarriesAPointerOnlyWithoutAPreparedChange(t *testing.T) {
-	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot))
+	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("pause example-api and resume example-docs", "the reserve on Example A and on Example B")
 	alone := CheckAnswerWithCatalog(`{"parts":[{"t":"example"}],"open":{"page":"routes","loop":"l000000000001"}}`, nil, cat)
 	if alone.Open == nil || alone.Open.Loop != "l000000000001" || alone.Prepare != nil {
 		t.Fatalf("a pointer alone: %+v", alone)
@@ -89,7 +89,7 @@ func TestReadOnlyStudioKeepsAPointerAndDropsAProposal(t *testing.T) {
 		f := newFixture(t, []Route{haiku}, stubTurn{result: answered(tc.text)})
 		f.svc.reader = controllableReader{}
 		f.svc.WithoutProposals()
-		ex := f.ask(t, "a fictional question", "", "")
+		ex := f.ask(t, "where is example docs", "", "")
 		if ex.Outcome != Answered || (ex.Answer.Open != nil) != tc.open || (ex.Answer.Prepare != nil) != tc.ready {
 			t.Errorf("%s: %+v", tc.text, ex.Answer)
 		}
@@ -100,7 +100,7 @@ func TestRecordPreparedKeepsTheOutcomeOfAPreparedChange(t *testing.T) {
 	const prepared = `{"parts":[{"t":"example"}],"prepare":{"kind":"loop","action":"pause","key":"k1"}}`
 	f := newFixture(t, []Route{haiku}, stubTurn{result: answered(prepared)}, stubTurn{result: answered(`{"parts":[{"t":"example"}]}`)})
 	f.svc.reader = controllableReader{}
-	conv, first, err := f.svc.Ask("pause the example loop", "", "")
+	conv, first, err := f.svc.Ask("pause example docs", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,5 +158,38 @@ func TestRecordPreparedKeepsTheOutcomeOfAPreparedChange(t *testing.T) {
 	}
 	if got := stored(); got == nil || got.Outcome != PreparedConfirmed || !got.At.Equal(confirmedAt) {
 		t.Fatalf("confirmed: %+v", got)
+	}
+}
+
+func TestAPreparedOutcomeOnlyMovesForward(t *testing.T) {
+	words := []string{PreparedCancelled, PreparedRefused, PreparedChanged, PreparedUncertain, PreparedConfirmed}
+	for _, stored := range words {
+		for _, next := range words {
+			want := stored != PreparedConfirmed && (stored != PreparedUncertain || next == PreparedConfirmed)
+			if got := preparedMayFollow(stored, next); got != want {
+				t.Errorf("%s then %s: replaced %v, want %v", stored, next, got, want)
+			}
+		}
+	}
+	const prepared = `{"parts":[{"t":"example"}],"prepare":{"kind":"loop","action":"pause","key":"k1"}}`
+	f := newFixture(t, []Route{haiku}, stubTurn{result: answered(prepared)})
+	f.svc.reader = controllableReader{}
+	conv, first, err := f.svc.Ask("pause example docs", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Wait(conv)
+	for _, step := range []struct{ say, want string }{
+		{PreparedUncertain, PreparedUncertain},
+		{PreparedCancelled, PreparedUncertain},
+		{PreparedRefused, PreparedUncertain},
+		{PreparedChanged, PreparedUncertain},
+		{PreparedConfirmed, PreparedConfirmed},
+		{PreparedUncertain, PreparedConfirmed},
+	} {
+		ex, err := f.svc.RecordPrepared(conv, first, step.say)
+		if err != nil || ex.Prepared == nil || ex.Prepared.Outcome != step.want {
+			t.Fatalf("after %s the word is %+v (%v), want %s", step.say, ex.Prepared, err, step.want)
+		}
 	}
 }

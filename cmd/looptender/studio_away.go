@@ -392,7 +392,11 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 	if err != nil {
 		return studioAwayRefused("refused", "A review could not be prepared. Nothing was changed.")
 	}
-	c.keep(value, panelForm{session: session, key: studioAwayKey, action: req.Action, digest: digest, expires: expires})
+	form := panelForm{session: session, key: studioAwayKey, action: req.Action, digest: digest, expires: expires}
+	if req.Action == "end" && cur != nil {
+		form.id = cur.ID
+	}
+	c.keep(value, form)
 	p.Form = value
 	return panelChangeReply{Preview: &p}
 }
@@ -411,6 +415,9 @@ func (c *panelChanges) confirmStudioAway(session string, req studioAwayRequest, 
 	}
 	now := awayNow().UTC()
 	if req.Action == "end" {
+		if cur, err := away.Current(dir, now); err == nil && cur != nil && cur.Active() && cur.ID != f.id {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "Away mode was started again since this review, so this is not the away state you reviewed. Nothing was changed. Review it again.", Retry: true}}
+		}
 		endedBy := away.EndAgent
 		if c.isPersonStudioSession(session) && enrollByPerson() && overrideByPerson() == nil {
 			endedBy = away.EndPerson

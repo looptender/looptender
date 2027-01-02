@@ -82,7 +82,7 @@ func ValidatePointer(raw json.RawMessage, catalog Catalog) *Pointer {
 			return nil
 		}
 		loop, ok := catalog.Loops[in.Loop]
-		if !ok || loop.Archived {
+		if !ok || loop.Archived || !catalog.namesLoop(loop.Key) {
 			return nil
 		}
 		out.Loop = loop.Key
