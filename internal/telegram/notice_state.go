@@ -317,8 +317,11 @@ func NewNoticeClient(dir string, pairedChat int64, cfg ClientConfig) (*Client, e
 			if info, err := snapshot.LstatRecord(filepath.Join(dir, TokenFile)); err == nil {
 				f.Saved.dropBefore(info.ModTime())
 			}
-			dropped := f.Saved != before
-			return f.Saved.apply(v, at) || dropped
+			changed := f.Saved != before
+			if v.reach == verdictClear && f.Environment.Reach != nil {
+				f.Environment.Reach, changed = nil, true
+			}
+			return f.Saved.apply(v, at) || changed
 		})
 	}
 	return c, nil

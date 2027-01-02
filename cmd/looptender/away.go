@@ -902,8 +902,21 @@ func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project)
 	return projects, nil
 }
 
+func awayReadableLoops(loops []awayLoopRef) []away.ReadableLoop {
+	var out []away.ReadableLoop
+	for _, l := range loops {
+		if l.cfg != nil && !l.unsure && l.key != "" {
+			out = append(out, away.ReadableLoop{ID: l.entry.ID, Name: l.entry.Loop, ProjectKey: l.key})
+		}
+	}
+	return out
+}
+
 func awayReports(r away.Record, l awayLoopRef) bool {
-	return r.InScope(l.key, l.entry.Loop) || l.unsure && r.ScopesProject()
+	if l.unsure {
+		return r.ReportsUncertain(l.entry.ID, l.entry.Loop)
+	}
+	return r.InScope(l.key, l.entry.Loop)
 }
 
 func awayInScope(r away.Record, loops []awayLoopRef) []awayLoopRef {

@@ -83,6 +83,17 @@ func TestStudioHostNoticeFormattingAndSnapshot(t *testing.T) {
 	}
 }
 
+func TestTheLoadSentenceGivesMemoryOnceInPlainWords(t *testing.T) {
+	l := hostcheck.Load{Level: hostcheck.LoadHigh, Load1: 20, Cores: 8, PerCore: 2.5, MemoryFreePercent: 76}
+	if got := hostLoadSentence(l); got != "load 20.0 on 8 cores (2.5 per core), memory 76% free" {
+		t.Errorf("sentence = %q", got)
+	}
+	l.MemoryFreePercent = -1
+	if got := hostLoadSentence(l); got != "load 20.0 on 8 cores (2.5 per core)" {
+		t.Errorf("sentence without memory = %q", got)
+	}
+}
+
 func TestStudioSettingsGetAndSecretRedaction(t *testing.T) {
 	w, d := newStudioWorld(t, "")
 	d.panelDir = t.TempDir()

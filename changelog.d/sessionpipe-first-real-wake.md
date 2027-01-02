@@ -1,0 +1,1 @@
+- The Sessionpipe guide records a wake answered by a copy and an idle wake answered in the open Claude Code chat with `sessionpipe wait` running. Looptender now checks for a listener and holds further wakes when a copy answers.

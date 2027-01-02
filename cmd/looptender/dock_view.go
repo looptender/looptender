@@ -200,20 +200,21 @@ type dockLoop struct {
 	ObservedNote      string                 `json:"observedNote,omitempty"`
 	PermissionHistory string                 `json:"permissionHistory,omitempty"`
 	SessionpipeWake   *sessionpipeWakeStatus `json:"sessionpipeWake,omitempty"`
-	Archived          *archiveView           `json:"archived,omitempty"`
-	ArchiveLapsed     *archiveView           `json:"archiveLapsed,omitempty"`
-	Inactive          bool                   `json:"inactive,omitempty"`
-	Naming            *loopNaming            `json:"naming,omitempty"`
-	Wait              *waitView              `json:"wait,omitempty"`
-	Lineage           *listLineage           `json:"lineage,omitempty"`
-	LanesFailed       string                 `json:"lanesFailed,omitempty"`
-	LanesRunning      int                    `json:"lanesRunning,omitempty"`
-	Cortex            *dockCortexView        `json:"cortex,omitempty"`
-	Timing            *dockTimingView        `json:"timing,omitempty"`
-	BillingLeftOut    []skippedRoute         `json:"billingLeftOut,omitempty"`
-	FirstRouteBilling *firstRouteBilling     `json:"firstRouteBilling,omitempty"`
-	RouteBilling      []routeBasis           `json:"routeBilling,omitempty"`
-	Metered           *meteredStatus         `json:"metered,omitempty"`
+	carryOn           *carryOnStep
+	Archived          *archiveView       `json:"archived,omitempty"`
+	ArchiveLapsed     *archiveView       `json:"archiveLapsed,omitempty"`
+	Inactive          bool               `json:"inactive,omitempty"`
+	Naming            *loopNaming        `json:"naming,omitempty"`
+	Wait              *waitView          `json:"wait,omitempty"`
+	Lineage           *listLineage       `json:"lineage,omitempty"`
+	LanesFailed       string             `json:"lanesFailed,omitempty"`
+	LanesRunning      int                `json:"lanesRunning,omitempty"`
+	Cortex            *dockCortexView    `json:"cortex,omitempty"`
+	Timing            *dockTimingView    `json:"timing,omitempty"`
+	BillingLeftOut    []skippedRoute     `json:"billingLeftOut,omitempty"`
+	FirstRouteBilling *firstRouteBilling `json:"firstRouteBilling,omitempty"`
+	RouteBilling      []routeBasis       `json:"routeBilling,omitempty"`
+	Metered           *meteredStatus     `json:"metered,omitempty"`
 	repositories      []string
 	nativeLanes       int
 	nativeUnsure      bool
@@ -1373,6 +1374,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if s := st.TargetSession; s != nil && permissionHistoryText(s.PermissionHistory) != "" {
 			l.PermissionHistory = s.PermissionHistory
 		}
+		l.carryOn = st.CarryOn
 		if st.SessionpipeWake != nil {
 			l.SessionpipeWake = st.SessionpipeWake
 		}

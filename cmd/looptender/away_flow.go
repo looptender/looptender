@@ -62,7 +62,7 @@ func awayPlanStartBy(check string, cur *away.Record, level string, extras []stri
 		return awayStartPlan{}, err
 	}
 	level = away.StartLevel(cur, level, now)
-	start := away.Start{Level: level, Extras: away.StartExtras(cur, level, extras, now), Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: check}, ID: id, Digest: digest}
+	start := away.Start{Level: level, Extras: away.StartExtras(cur, level, extras, now), Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: check}, ID: id, Digest: digest, Loops: awayReadableLoops(loops)}
 	trying := start
 	if level == away.Extended {
 		trying.By.Check = away.CheckPresence

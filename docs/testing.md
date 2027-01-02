@@ -2601,6 +2601,65 @@ is not in the workflow. This is not sessionpipe conformance certification.
 
 **Not verified.** A wake actually delivered to a session: the lab's isolation kept sessionpipe's service from the real login. Also not verified: a `busy` refusal, a real receiver or the board, a phone, Linux, Windows, and an interactive session. The two throwaway transcripts Claude Code wrote are under `projects/` in BB's login directory.
 
+## Sessionpipe: first wake to a real agent (2027-01-01)
+
+**Result.** Looptender's own idle wake reached a real Claude Code agent, once. A
+copy of the session answered it, not the session in the open window.
+
+**What ran.** One throwaway session on macOS arm64, in an empty folder:
+- looptender built from main `ac36b3d4b`, with its own `HOME`, one loop,
+  `send: wake_only` and `max_sends: 1`.
+- sessionpipe 0.22.1, run in the foreground with `sessionpipe control run` and
+  its own `SESSIONPIPE_CONFIG`, `_STATE`, `_SOCKET` and `_DATA`, but the person's
+  `HOME` and existing Claude login. No service was installed.
+- An interactive `claude` window on Claude Opus 5.6. The window ran Claude Code
+  2.1.354. Claude Code updated itself during the run, so the copy ran 2.1.358.
+- Two model turns: one to give the session a transcript, and the wake.
+
+**Refused first, with nothing delivered.**
+
+| Case | Recorded | `status` |
+| --- | --- | --- |
+| Asking off | `refused`, `ask_off` | `last wake refused: ask_off, next attempt after … or the session's next turn; nothing is sent until then`; `last send attempt: never` |
+| Folder not allowed | `refused`, `folder` | the same, with `folder` |
+
+Neither counted against `max_sends`. A check three seconds after the first
+refusal sent nothing. The session had no new turn.
+
+**The wake.** With the folder allowed, a supervisor started with
+`start --foreground` sent it at its first check.
+
+| When | What looptender said |
+| --- | --- |
+| Before | `enabled; nothing was sent: sessionpipe refused the wake (folder)` |
+| During, about 7 seconds | `enabled; idle`, and `wake: a wake has been running since …: the agent has not finished answering it, so the next wake waits` |
+| After | the record's outcome `answered`, and `enabled; idle` |
+| Next check | held for a person: `loop send limit reached` |
+
+- **How it was delivered:** a headless run in a copy (sessionpipe's `fork`).
+  Its service logged "ran in a copy, because the session was open in Claude Code
+  on this computer", and "delivered via fork" after 6.6 seconds. It ran the copy
+  with `--permission-mode dontAsk`.
+- **Where it landed:** the copy's events arrived under another session id:
+  `session.started` with source `fork`, one turn, `session.ended`. The original
+  had no event, its transcript gained no turn and its window did not change.
+- **The answer was never read.** The ask command's standard output was
+  `/dev/null` while it ran. The answer was a word that was not in the prompt; it
+  was in the copy's transcript and in none of looptender's files.
+
+**What this shows is missing.** The loop cannot tell that a copy answered. It
+reads the original, which never moved, so only `max_sends` stopped a further
+wake here.
+
+**A trap for the next run.** With asking off and no receiver, `sessionpipe control
+run` exits at once and the refusal is `no_daemon`. To see `ask_off`, turn asking
+off while it runs. That was done by editing the run's own `control.json`:
+`sessionpipe ask off` can also remove the background service.
+
+**Not verified.** A wake answered in the session itself (a parked waiter, a
+running turn's Stop, or a resume of a session nothing holds), a second wake to
+the same session, a wake to Codex or any other agent, Linux and Windows.
+
 ## Explicit assignment lifecycle fixtures (v0.4.0)
 
 Provider-free command fixtures exercise an initial idle-child inventory, missing handoffs,

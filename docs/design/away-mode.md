@@ -206,6 +206,7 @@ they hand over while they are gone. It is the counterpart of a
 | `by` | `{kind: person, device}`, and how the person was checked: `session` or `presence`. |
 | `endedAt`, `endedBy` | `person`, `end_time`, `ceiling`, `stop`, `agent_lowered` or `unreadable`. |
 | `generation` | Rises on every change, so a stale cooperative writer is refused. |
+| `loops` | For a project scope: the loops whose project could be read at the start, each by registration id with whether the scope covered it. It decides only whether a loop whose configuration later changed or cannot be read is reported ([which loops were covered](../away-mode.md#which-loops-were-covered-at-the-start)). |
 
 It lives at `away/state.json` in Looptender's state folder, private and
 written under a lock, as `claims/session.json` is. A history file,

@@ -190,6 +190,7 @@ type studioLoop struct {
 	MigrationReview   *dockMigrationReview   `json:"migrationReview,omitempty"`
 	PermissionHistory string                 `json:"permissionHistory,omitempty"`
 	SessionpipeWake   *studioSessionpipeWake `json:"sessionpipeWake,omitempty"`
+	CarryOn           *studioCarryOn         `json:"carryOn,omitempty"`
 }
 
 type studioBurn struct {
@@ -607,7 +608,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			Repository: studioLoopRepositoryOf(l, r.Identifiers),
 			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil, SelfResumed: studioSelfResumeOf(l.SelfResumed, r.Identifiers), RouteBilling: l.RouteBilling, Metered: l.Metered,
 			Lineage: studioLineageOf(l.Lineage), ContinuedIn: studioContinuedInOf(l.Archived), MigrationReview: studioMigrationReviewOf(l.MigrationReview),
-			PermissionHistory: l.PermissionHistory, SessionpipeWake: studioSessionpipeWakeOf(l.SessionpipeWake)}
+			PermissionHistory: l.PermissionHistory, SessionpipeWake: studioSessionpipeWakeOf(l.SessionpipeWake), CarryOn: studioCarryOnOf(l.carryOn, r.Identifiers)}
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason + l.LimitWait.untold()
 		}

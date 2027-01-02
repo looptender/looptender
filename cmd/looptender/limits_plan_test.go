@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender-studio/test/contract"
+
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/capability"
 	"github.com/looptender/looptender/internal/config"
@@ -545,6 +547,13 @@ func limitsMatchesSchema(t *testing.T, p limitsPlan) {
 	b, _ := json.Marshal(p)
 	if err := json.Unmarshal(b, &value); err != nil {
 		t.Fatal(err)
+	}
+	studio, err := contract.LoadLimitsPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := studio.Validate("limitsPlan", b); err != nil {
+		t.Errorf("pinned Studio limits plan: %v", err)
 	}
 	for _, problem := range limitsSchemaProblems(schema, schema, value, "$") {
 		t.Error(problem)

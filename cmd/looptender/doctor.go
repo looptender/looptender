@@ -514,6 +514,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 			noteTickCadence(&d, nil, sch, r.CheckedAt)
 			r.NextCheck = d.NextCheck
+			doctorCarryOn(&r, cfg, ctl, st, r.CheckedAt, *stale)
 		}
 	}
 	if _, err := state.LoadLedger(cfg.Loop.StateDir); err != nil {
