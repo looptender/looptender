@@ -305,6 +305,10 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 }
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
+	if c.controlsOnly && strings.HasPrefix(rest, studioSettingsPrefix) {
+		c.serveStudioSettings(w, r, rest, session)
+		return
+	}
 	if c.controlsOnly {
 		for _, p := range []string{panelRoutesPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopOpenPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix, studioMemoryImportsPrefix, studioLimitsPrefix} {
 			if strings.HasPrefix(rest, p) {
