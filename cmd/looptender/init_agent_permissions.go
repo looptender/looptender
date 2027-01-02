@@ -78,6 +78,7 @@ func planInitAgentPermissions(o initOptions, cfg *config.Config, program, goos s
 				p.readsTask, p.readsWhy = o.goalFile, "the goal file is outside the project"
 				p.AllowedTools = append(p.AllowedTools, claudeReadRule(p.readsTask))
 			}
+		case o.goalText != "":
 		case o.withGoal && !o.taskInline:
 			p.readsTask, p.readsWhy = filepath.Join(o.directory, "task.md"), "the task is too long to repeat in every turn"
 			p.AllowedTools = append(p.AllowedTools, claudeReadRule(p.readsTask))
@@ -282,7 +283,7 @@ func goalFileReadProblem(o initOptions, cfg *config.Config, goos string) string 
 }
 
 func initTaskNotice(o initOptions, a config.Agent) string {
-	if o.goalFile != "" {
+	if o.goalFile != "" || o.goalText != "" {
 		return ""
 	}
 	if a.Claude == nil || !o.withGoal || o.taskInline || o.permissions != nil {

@@ -1201,21 +1201,18 @@ func (c *panelChanges) confirmStudioCoordinator(session, value string) studioCoo
 	if err != nil {
 		return studioCoordinatorRefusal(errors.New("The record of coordinator launches cannot be found."))
 	}
-	held, err := acquireCoordinatorLaunch(dir)
-	if err != nil {
-		if errors.Is(err, errCoordinatorLaunchBusy) {
-			return studioCoordinatorRefusal(errors.New(studioCoordinatorBusyText))
-		}
+	slot, today, err := openCoordinatorLaunchSlot(dir, c.now())
+	switch {
+	case errors.Is(err, errCoordinatorLaunchBusy):
+		return studioCoordinatorRefusal(errors.New(studioCoordinatorBusyText))
+	case errors.Is(err, errCoordinatorLaunchUnread):
+		return studioCoordinatorRefusal(errors.New("The record of coordinator launches cannot be read, so no launch is counted or started."))
+	case errors.Is(err, errCoordinatorLaunchCap):
+		return studioCoordinatorRefusal(fmt.Errorf("%d coordinators were launched in the last 24 hours, the most a day.", today))
+	case err != nil:
 		return studioCoordinatorRefusal(fmt.Errorf("The coordinator launch lock cannot be taken: %v.", err))
 	}
-	defer held.Release()
-	today, err := held.today(c.now())
-	if err != nil {
-		return studioCoordinatorRefusal(errors.New("The record of coordinator launches cannot be read, so no launch is counted or started."))
-	}
-	if today >= coordinatorLaunchesPerDay {
-		return studioCoordinatorRefusal(fmt.Errorf("%d coordinators were launched in the last 24 hours, the most a day.", today))
-	}
+	defer slot.Release()
 	ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)
 	plan, err := c.planStudioCoordinator(ctx, review.req, review.random4, review.deadline)
 	cancel()
@@ -1226,11 +1223,11 @@ func (c *panelChanges) confirmStudioCoordinator(session, value string) studioCoo
 		ID: plan.Loop + "-" + strconv.FormatInt(c.now().UnixNano(), 36), At: c.now().UTC(), Loop: plan.Loop, Project: plan.Repo, Route: plan.Route.ID, Account: plan.Account.ID,
 		ConfirmedBy: "person", Via: "studio", Session: studioWorkSessionRef(session), Digest: plan.Digest, Steps: []coordinatorLaunchStep{}, Outcome: coordinatorLaunchStarted,
 	}
-	if err := held.save(entry); err != nil {
+	if err := slot.begin(entry); err != nil {
 		return studioCoordinatorRefusal(fmt.Errorf("The launch could not be recorded, so nothing was started: %v.", err))
 	}
 	result := c.runStudioCoordinatorLaunch(plan, &entry)
-	if err := held.save(entry); err != nil && result.Outcome == "done" {
+	if err := slot.record(entry); err != nil && result.Outcome == "done" {
 		result.Text += " The launch record could not be updated: " + err.Error() + "."
 	}
 	if c.reader != nil {

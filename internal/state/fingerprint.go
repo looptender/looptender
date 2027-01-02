@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/gitexec"
+	"github.com/looptender/looptender/internal/snapshot"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -57,6 +59,62 @@ type ReadPlan struct {
 	StartAt  string
 	Lists    map[string]RecordedList
 	Except   func(path string) bool
+	ExceptIn string
+}
+
+var identityStat = snapshot.Stat
+
+type exceptScope struct {
+	except  func(string) bool
+	path    string
+	turn    chan struct{}
+	known   bool
+	parents []os.FileInfo
+}
+
+func newExceptScope(plan ReadPlan) *exceptScope {
+	if plan.Except == nil {
+		return nil
+	}
+	return &exceptScope{except: plan.Except, path: plan.ExceptIn, turn: make(chan struct{}, 1)}
+}
+
+func (s *exceptScope) holds(ctx context.Context, tree string) (bool, error) {
+	if s.path == "" {
+		return true, nil
+	}
+	select {
+	case s.turn <- struct{}{}:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	defer func() { <-s.turn }()
+	if !s.known {
+		var parents []os.FileInfo
+		for dir := filepath.Dir(s.path); ; dir = filepath.Dir(dir) {
+			info, err := identityWithin(ctx, dir)
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				return false, err
+			}
+			if err == nil {
+				parents = append(parents, info)
+			}
+			if dir == filepath.Dir(dir) {
+				break
+			}
+		}
+		s.parents, s.known = parents, true
+	}
+	top, err := identityWithin(ctx, tree)
+	if err != nil {
+		return false, err
+	}
+	for _, parent := range s.parents {
+		if os.SameFile(top, parent) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 type exceptKey struct{}
@@ -150,10 +208,8 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 	}
 	ctx, cancel := context.WithTimeout(ctx, FingerprintTimeout)
 	defer cancel()
-	if plan.Except != nil {
-		ctx = context.WithValue(ctx, exceptKey{}, plan.Except)
-	}
 	repos := distinctRepositories(repositories)
+	scope := newExceptScope(plan)
 	read := ProgressRead{Lists: map[string]RecordedList{}, Repos: len(repos)}
 	var unread []UnreadTree
 	var trees []listedTree
@@ -204,6 +260,7 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 				continue
 			}
 			tree.repository, tree.repositories, tree.key = i+1, len(repos), treeKey(tree.path)
+			tree.scope = scope
 			if plan.LeaveOut[tree.key] {
 				unread = append(unread, tree.unread(GitBackedOff))
 				continue
@@ -367,6 +424,15 @@ func readTree(ctx context.Context, tree listedTree) treeResult {
 	}
 	sctx, stop := untilPatternPipe(tctx, tree.path, ".gitattributes")
 	defer stop()
+	if tree.scope != nil {
+		holds, err := tree.scope.holds(tctx, tree.path)
+		if code, ok := stopped(err); ok {
+			return treeResult{code: code}
+		}
+		if holds {
+			sctx = context.WithValue(sctx, exceptKey{}, tree.scope.except)
+		}
+	}
 	digest, err := readTreeDigest(sctx, tree.path)
 	if err == nil {
 		return treeResult{digest: digest}
@@ -641,6 +707,7 @@ type listedTree struct {
 	prunable, bare, recorded bool
 	repository, repositories int
 	key                      string
+	scope                    *exceptScope
 }
 
 func (t listedTree) unread(code string) UnreadTree {
@@ -703,25 +770,51 @@ func StuckStats() int {
 }
 
 func statWithin(ctx context.Context, parent, path string) (os.FileInfo, error) {
-	if err := ctx.Err(); err != nil {
+	var got atomic.Pointer[os.FileInfo]
+	err := lookWithin(ctx, parent, path, func(path string) error {
+		info, err := osStat(path)
+		if err == nil {
+			got.Store(&info)
+		}
+		return err
+	})
+	if err != nil {
 		return nil, err
+	}
+	return *got.Load(), nil
+}
+
+func identityWithin(ctx context.Context, path string) (os.FileInfo, error) {
+	var got atomic.Pointer[os.FileInfo]
+	err := lookWithin(ctx, filepath.Dir(path), path, func(path string) error {
+		info, err := identityStat(path)
+		if err == nil {
+			got.Store(&info)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return *got.Load(), nil
+}
+
+func lookWithin(ctx context.Context, parent, path string, look func(string) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	stuck.Lock()
 	if stuck.abandoned[path] > 0 || stuck.inFlight[parent] >= maxStuckPerParent {
 		stuck.Unlock()
-		return nil, errStatStuck
+		return errStatStuck
 	}
 	stuck.inFlight[parent]++
 	stuck.Unlock()
-	type result struct {
-		info os.FileInfo
-		err  error
-	}
 	var mu sync.Mutex
 	abandoned := false
-	done := make(chan result, 1)
+	done := make(chan error, 1)
 	go func() {
-		info, err := osStat(path)
+		err := look(path)
 		mu.Lock()
 		defer mu.Unlock()
 		stuck.Lock()
@@ -734,24 +827,24 @@ func statWithin(ctx context.Context, parent, path string) (os.FileInfo, error) {
 			}
 		}
 		stuck.Unlock()
-		done <- result{info, err}
+		done <- err
 	}()
 	select {
-	case r := <-done:
-		return r.info, r.err
+	case err := <-done:
+		return err
 	case <-ctx.Done():
 		mu.Lock()
 		defer mu.Unlock()
 		select {
-		case r := <-done:
-			return r.info, r.err
+		case err := <-done:
+			return err
 		default:
 		}
 		abandoned = true
 		stuck.Lock()
 		stuck.abandoned[path]++
 		stuck.Unlock()
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 }
 

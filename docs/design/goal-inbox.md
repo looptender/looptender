@@ -1,6 +1,6 @@
 # A folder that picks up goals
 
-Status: **rules A, B and C accepted on 2027-01-02, as written; nothing here is built or released.** The three sentences under [sentences in AGENTS.md](#sentences-in-agentsmd) are now in `AGENTS.md`, with three existing sentences amended to agree with them. They permit what later pull requests build; they add no behaviour by themselves. The three passages the Notes design proposes (rules D, E and F, in draft pull request #1790) are separate proposals and are not decided. Findings marked **unverified** were not tried. This page refers to `looptender start --goal`, which is in pull request #1788 and not merged.
+Status: **rules A, B and C accepted on 2027-01-02, and reworded the same day; nothing here is built or released.** The wording now in `AGENTS.md` is in [starting a goal with less asking, and what comes back](goal-start-and-return.md), which changes four things on this page: a click on the menu app or a notification also confirms and the Telegram tap is something a person turns on; a person may turn on "start without asking" for a source; Looptender appends its lines to the goal's own file or note instead of never writing it; and a goal may name a project in its first line or get a new folder. Where the two pages differ, that page and `AGENTS.md` win. The sentences quoted below are the first wording. The three sentences under [sentences in AGENTS.md](#sentences-in-agentsmd) are now in `AGENTS.md`, with three existing sentences amended to agree with them. They permit what later pull requests build; they add no behaviour by themselves. The three passages the Notes design proposes (rules D, E and F, in draft pull request #1790) are separate proposals and are not decided. Findings marked **unverified** were not tried. This page refers to `looptender start --goal`, which is in pull request #1788 and not merged.
 
 The aim: write a goal anywhere, and Looptender picks it up and builds it. This page designs one mechanism for that, the **goal inbox**, with two parts:
 
@@ -143,11 +143,25 @@ Goal text is always shown as plain text, never as markup, links or buttons. **Th
 | --- | --- | --- | --- |
 | Telegram (paired chat) | A message from the poller | A **Start** button | A **Show all** button sends the rest as plain messages |
 | Studio (the person's own local session) | An entry under Needs you | The review's own Confirm | Shown in full |
-| Terminal | `looptender goals review` prints it | Typing `yes` | `show`, as in `start --goal` |
+| Terminal | `looptender goals review` prints it | Typing `yes` | Printed in the review |
 
 Every surface confirms the same offer with the same id, and the first valid confirmation wins. The others then say it was already answered.
 
 **A review lasts 60 minutes** in Telegram and Studio, longer than Studio's usual time because the person may be away from the computer and confirming a stale review is refused anyway. A terminal review lasts while the command waits.
+
+### The terminal review, as built
+
+`looptender goals review` shows the next waiting goal in a terminal and starts its loop on a typed `yes`. No source is built yet, so today it always answers that no goal is waiting; it is checked with fixtures only.
+
+- It is refused from a BB thread or a supervised session, when its output is not a terminal, and when the terminal cannot throw away what was typed before the question (cooperative checks).
+- The review lists the permissions first, then where the goal came from, the project and the route, then the first message in full, exactly as the agent receives it, and the limits. The goal is the last part of that message and is shown there once: whole, or its first lines with `goal` to read all of it. Any answer but `yes` declines the goal.
+- Everything the review prints is plain text with nothing that controls a terminal. The goal was cleaned when it was offered. If the part Looptender adds (the working agreement, shared rules, memory and away lines) holds a character that draws nothing or controls a terminal, or a line end a terminal shows differently, no review is opened and the goal keeps waiting: the message sent is always the message shown, so it is not cleaned for display and sent as it was.
+- The review says the supervisor runs in the background after the command ends. That start follows a person's typed `yes` in their own terminal, as `looptender start` does.
+- On `yes` the loop is set up with the standard preset. The confirmed text is stored in the loop's state folder with its digest, [as every goal text is](../goals.md#the-goal-in-the-persons-own-words), and the first message the loop saved must match the one shown, word for word, or nothing starts. The preview is put together in a scratch folder, so it needs nothing in the state folder before the `yes`.
+- A start takes a place in the device's record of coordinator launches, the one Studio uses, with the same lock and the same format: one launch at a time and six in 24 hours, counted across Studio, `start --goal` and this command. The command checks before it shows a review, and a refusal there leaves the goal waiting and uses none of its reviews. It checks again after the `yes`, before anything is written; a refusal then returns the goal to waiting, and that review is counted. The launch lock is not held while a person reads, so a review never blocks a launch from Studio.
+- A start that ends without a clear result is recorded as unknown in both records, counts against the six, holds the loop for a person and is never retried. `start --goal` holds its loop the same way. If the hold itself cannot be written, the command says that the agent may be running and how to stop it, and the launch record says the loop could not be held.
+- Studio reads a terminal start left started or unknown as that loop's latest launch, and says it was started from a terminal.
+- Studio's own launch review does not take an offered goal yet. It builds its loop without `goal_text_file`, so a goal is confirmed there only once that review can show the same first message.
 
 ### Caps
 
