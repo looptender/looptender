@@ -81,6 +81,7 @@ type initOptions struct {
 	goalGiven, limitsGiven                               bool
 	prompter                                             initPrompter
 	noIdleSpacing                                        bool
+	wakeWhenIdle                                         bool
 	networkURL                                           string
 	noNetworkCheck                                       bool
 	laneProgress                                         bool
@@ -102,6 +103,8 @@ type initOptions struct {
 	agentPermissions string
 	permissions      *initAgentPermissions
 	taskInline       bool
+	goalFile         string
+	review           initReview
 
 	configLoop     map[string]any
 	configSpacing  bool
@@ -125,8 +128,17 @@ func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (str
 	return setupLoopWithCreation(e, args, input, lookPath, nil)
 }
 func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(string) (string, error), configure func(*initCreation)) int {
+	return setupLoopReviewed(e, args, input, lookPath, configure, nil)
+}
+
+type initReview func(o initOptions, cfg *config.Config, files map[string][]byte) error
+
+var errInitReviewDeclined = errors.New("the review was not confirmed")
+
+func setupLoopReviewed(e env, args []string, input io.Reader, lookPath func(string) (string, error), configure func(*initCreation), review initReview) int {
 	var o initOptions
 	o.configureCreation = configure
+	o.review = review
 	var asJSON bool
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -153,10 +165,11 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.agreementDoneWhen, "done-when", "", "with --agreement-preset: how we will know the goal is met, at most 200 bytes")
 	fs.BoolVar(&o.withGoal, "with-goal", false, "record a goal referencing the private task snapshot and share its current revision in future prompts")
 	fs.StringVar(&o.taskFile, "task-file", "", "import task text once; - reads up to 1 MiB from stdin with --non-interactive")
+	fs.StringVar(&o.goalFile, "goal-file", "", "with --non-interactive: record a goal that refers to this text file where it is, instead of importing a copy; the agent is told to read it at the start of every turn, so a saved edit reaches its next turn")
 	fs.DurationVar(&o.noProgressTimeout, "no-progress-timeout", 0, "hold after this time without verified Git changes; zero disables")
 	fs.Int64Var(&o.maxSends, "max-sends", 0, "total automatic send attempts while this limit is enabled; zero disables")
 	fs.StringVar(&o.deadline, "deadline", "", "RFC3339 cutoff for future supervision; does not cancel running turns")
-	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken); detects installed CLIs")
+	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken unless --wake-when-idle); detects installed CLIs")
 	fs.StringVar(&o.grokTransport, "grok-transport", "", "cursor (Grok Build): print runs one agent -p command per turn; acp runs grok agent stdio, which can report a rate limit, hold for permission requests and use fallbacks and --account-dir (experimental: tried once with a real login, on macOS). Default: print when the agent command is on PATH, otherwise acp")
 	fs.StringVar(&o.acpCommand, "acp-command", "", "acp: explicit locally installed ACP agent executable name or path (never downloaded or auto-installed)")
 	fs.Func("acp-arg", "acp: argument passed to --acp-command; repeatable", func(s string) error {
@@ -166,8 +179,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.acpRegistry, "acp-registry", "", "acp: local agent.json or registry.json manifest file path (used with --acp-agent; never fetched over the network)")
 	fs.StringVar(&o.acpAgent, "acp-agent", "", "acp: agent ID to select from --acp-registry")
 	var spSession, spEventsFile string
-	fs.StringVar(&spSession, "session", "", "sessionpipe: the session to observe, as <harness>:<id>")
+	fs.StringVar(&spSession, "session", "", "sessionpipe: the session to observe, as <harness>:<id> (default: the chat's own session, when run in the shell of a Claude Code or Codex chat)")
 	fs.StringVar(&spEventsFile, "events-file", "", "sessionpipe: the tier-0 events file sessionpipe writes (default: inside the new setup directory)")
+	fs.BoolVar(&o.wakeWhenIdle, wakeWhenIdleFlag, false, "sessionpipe: also wake the session when it is idle, with the text of --task or --task-file and at most --max-sends times; shows what it will send and writes only after you type yes (a person's choice, refused from an agent session)")
 	fs.StringVar(&o.thread, "thread", "", "existing BB thread ID; required for bb")
 	fs.StringVar(&o.provider, "provider", "", "existing BB thread provider label; required for bb")
 	fs.StringVar(&o.account, "account-dir", "", "existing Claude Code or Codex account configuration directory, or with --grok-transport acp a Grok Build home")
@@ -248,12 +262,24 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	o.terminal = !o.nonInteractive && initInputIsTerminal(input)
 	o.short = o.terminal && !o.advanced && o.succeeds == ""
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if o.wakeWhenIdle && o.agent == config.SessionpipeAdapter {
+		if err := wakeSetupInsideAChatProblem(spSession); err != nil {
+			e.errf("init: %v", err)
+			return exitUsage
+		}
+	}
+	if o.wakeWhenIdle {
+		if err := wakeWhenIdleProblem(o, asJSON, visited); err != nil {
+			e.errf("init: %v; nothing was written", err)
+			return exitUsage
+		}
+	}
 	if (asJSON || o.taskFile == "-") && !o.nonInteractive {
 		e.errf("init: --json and stdin task input require --non-interactive")
 		return exitUsage
 	}
-	visited := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	o.goalGiven = visited["with-goal"]
 	if provider := strings.TrimSpace(o.provider); initLooksLikeThread(provider) {
 		e.errf("init: --provider: %v; give the thread with --thread; no setup written", initThreadAsProvider(provider))
@@ -279,6 +305,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			e.errf("init: %v; nothing was created", errViaOverride)
 			return exitFailed
 		}
+	}
+	if err := initGoalFileAdmission(&o, visited); err != nil {
+		e.errf("init: %v; nothing was written", err)
+		return exitUsage
 	}
 	if err := initMemoryAdmission(&o, visited, runtime.GOOS); err != nil {
 		e.errf("init: %v", err)
@@ -414,6 +444,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	defer releasePredecessor()
 	o.predecessorLocked = o.succeeds != "" && !o.dryRun
+	if problem := goalFileReadProblem(o, cfg, runtime.GOOS); problem != "" {
+		e.errf("init: %s; no setup written", problem)
+		return exitUsage
+	}
 	for _, w := range sharedLoopWarnings(cfg, others) {
 		e.errf("warning: %s", w)
 	}
@@ -442,6 +476,18 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			return exitFailed
 		}
 		if !o.dryRun {
+			if o.review != nil {
+				if err := o.review(o, cfg, files); err != nil {
+					if !errors.Is(err, errInitReviewDeclined) {
+						e.errf("init: %v; nothing was written", err)
+					}
+					return exitFailed
+				}
+				if err := e.ctx.Err(); err != nil {
+					e.errf("init: %v", err)
+					return exitFailed
+				}
+			}
 			if goal, err = writeSelectedInit(o, files, setupGoalSpec(o)); err != nil {
 				e.errf("init: %v", err)
 				return exitFailed
@@ -639,8 +685,8 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		return errors.New("choose --task or --task-file, not both")
 	}
 	if o.nonInteractive {
-		if o.name == "" || o.agent == "" || (o.task == "" && o.taskFile == "") {
-			return errors.New("--non-interactive requires --name, --agent, and --task or --task-file")
+		if o.name == "" || o.agent == "" || (o.task == "" && o.taskFile == "" && o.goalFile == "") {
+			return errors.New("--non-interactive requires --name, --agent, and --task, --task-file or --goal-file")
 		}
 		return nil
 	}
@@ -973,7 +1019,11 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		}
 		o.task = string(b)
 	}
-	if initTaskProblem(o.task) != nil {
+	if o.goalFile != "" {
+		if o.goalFile, err = admitGoalFile(o.goalFile); err != nil {
+			return fail(err)
+		}
+	} else if initTaskProblem(o.task) != nil {
 		return fail(fmt.Errorf("%w; no setup written", errInitTaskEmpty))
 	}
 	if err := initNameProblem(o.name); err != nil {
@@ -1223,8 +1273,10 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	files["prompt.md"] = []byte(initPrompt(o.task, filepath.Join(o.directory, config.FileName)))
 	if o.withGoal {
-		files["task.md"] = []byte(o.task)
-		o.taskInline = initTaskInline(*o, cfg, runtime.GOOS)
+		if o.goalFile == "" {
+			files["task.md"] = []byte(o.task)
+			o.taskInline = initTaskInline(*o, cfg, runtime.GOOS)
+		}
 		files["prompt.md"] = []byte(initGoalPrompt(*o))
 	}
 	if err := prompt.ValidatePolicyOutput(files["prompt.md"]); err != nil {
