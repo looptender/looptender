@@ -209,13 +209,14 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		if !ok {
 			return exitFailed
 		}
-		refused := false
-		if slot != nil {
-			e.ctx = withStartNothingRan(e.ctx, &refused)
-		}
+		refused, outer := false, e.ctx
+		e.ctx = withStartNothingRan(e.ctx, &refused)
 		code := startViaService(e, executable, abs, cfg, allowShare)
-		if code != exitOK && admitted {
-			removeFirstSession(cfg.Loop.StateDir)
+		if code != exitOK && refused {
+			startNothingRan(outer)
+			if admitted {
+				removeFirstSession(cfg.Loop.StateDir)
+			}
 		}
 		switch {
 		case code == exitOK:

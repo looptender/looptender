@@ -41,6 +41,10 @@ const (
 	firstSendNotStarted     = "the first message to the agent was not started"
 )
 
+func firstSessionUnreadHold(cfgPath string) string {
+	return "The record of this loop's first agent session cannot be read, so no first session is started. From your own terminal outside BB, run: looptender resume -c " + shellQuote(cfgPath)
+}
+
 func firstSessionHold(cfgPath string) string {
 	return "This loop's agent has no session yet, and starting one is a person's step. From your own terminal outside BB, run: looptender resume -c " + shellQuote(cfgPath)
 }
@@ -85,13 +89,6 @@ func saveFirstSession(stateDir string, rec firstSessionRecord) error {
 
 func removeFirstSession(stateDir string) {
 	_ = snapshot.Remove(firstSessionPath(stateDir))
-}
-
-func admitFirstSession(cfg *config.Config, by string, counted bool) error {
-	if first, err := startOpensFirstSession(cfg); !first && err == nil {
-		return nil
-	}
-	return saveFirstSession(cfg.Loop.StateDir, firstSessionRecord{AdmittedAt: coordinatorLaunchNow().UTC(), By: by, Admitted: true, Counted: counted})
 }
 
 type firstSessionCaller int
@@ -175,6 +172,7 @@ func (g *firstSessionGate) before(target string) error {
 	dir := g.cfg.Loop.StateDir
 	rec, err := readFirstSession(dir)
 	if err != nil {
+		g.hold = firstSessionUnreadHold(g.cfg.Path())
 		return adapter.ErrNotStarted{Reason: firstSessionUnread}
 	}
 	if rec != nil && rec.Admitted && rec.Sent {
@@ -190,10 +188,10 @@ func (g *firstSessionGate) before(target string) error {
 			if rec == nil && saveFirstSession(dir, firstSessionRecord{AdmittedAt: now, By: firstSessionByNobody}) != nil {
 				return adapter.ErrNotStarted{Reason: firstSessionUnsaved}
 			}
+			g.hold = firstSessionHold(g.cfg.Path())
 			if g.caller == firstSessionAgent {
 				return adapter.ErrNotStarted{Reason: firstSessionAgentReason}
 			}
-			g.hold = firstSessionHold(g.cfg.Path())
 			return adapter.ErrNotStarted{Reason: firstSessionHoldReason}
 		}
 		rec = &firstSessionRecord{AdmittedAt: now, By: firstSessionByCheck, Admitted: true}
@@ -230,19 +228,56 @@ func (g *firstSessionGate) after(target string, err error) {
 	g.sending = false
 	slot := g.slot
 	g.slot = nil
+	dir := g.cfg.Loop.StateDir
 	var refused adapter.ErrNotStarted
+	var unsupported adapter.ErrUnsupported
 	switch {
 	case err == nil:
 		_ = slot.end(coordinatorLaunchDone, "")
-	case errors.As(err, &refused):
+	case errors.As(err, &refused), errors.As(err, &unsupported):
 		_ = slot.end(coordinatorLaunchFailed, firstSendNotStarted)
-		if rec, rerr := readFirstSession(g.cfg.Loop.StateDir); rerr == nil && rec != nil {
+		if rec, rerr := readFirstSession(dir); rerr == nil && rec != nil {
 			rec.Sent, rec.SentAt = false, time.Time{}
-			_ = saveFirstSession(g.cfg.Loop.StateDir, *rec)
+			_ = saveFirstSession(dir, *rec)
 		}
 	default:
 		g.hold = firstSessionUnknownHold
-		_ = slot.end(coordinatorLaunchUncertain, firstSendNotConfirmed)
+		if slot != nil {
+			_ = slot.end(coordinatorLaunchUncertain, firstSendNotConfirmed)
+		} else {
+			markLaunchUncertain(g.cfg.Loop.Name)
+		}
+		if rec, rerr := readFirstSession(dir); rerr == nil && rec != nil {
+			rec.Admitted, rec.Counted = false, false
+			_ = saveFirstSession(dir, *rec)
+		}
+	}
+}
+
+func markLaunchUncertain(loop string) {
+	dir, err := coordinatorLaunchesDir()
+	if err != nil {
+		return
+	}
+	held, err := acquireCoordinatorLaunch(dir)
+	if err != nil {
+		return
+	}
+	defer held.Release()
+	rec, err := held.read()
+	if err != nil {
+		return
+	}
+	for i := len(rec.Entries) - 1; i >= 0; i-- {
+		if rec.Entries[i].Loop != loop {
+			continue
+		}
+		if rec.Entries[i].Outcome == coordinatorLaunchDone {
+			entry := rec.Entries[i]
+			entry.Outcome, entry.Detail = coordinatorLaunchUncertain, firstSendNotConfirmed
+			_ = held.save(entry)
+		}
+		return
 	}
 }
 
@@ -286,24 +321,23 @@ func admitFirstSessionByPerson(cfg *config.Config, by string) {
 	if covered, _ := startSessionKind(cfg); !covered || firstSessionCallerNow() != firstSessionPerson {
 		return
 	}
+	if first, err := startOpensFirstSession(cfg); !first && err == nil {
+		return
+	}
 	rec, err := readFirstSession(cfg.Loop.StateDir)
-	if err != nil || (rec != nil && rec.Admitted) {
+	if err == nil && rec != nil && rec.Admitted {
 		return
 	}
-	if rec == nil && firstSendAlreadyMade(cfg.Loop.StateDir) {
+	if err == nil && rec == nil && firstSendAlreadyMade(cfg.Loop.StateDir) {
 		return
 	}
-	_ = admitFirstSession(cfg, by, false)
+	_ = saveFirstSession(cfg.Loop.StateDir, firstSessionRecord{AdmittedAt: coordinatorLaunchNow().UTC(), By: by, Admitted: true})
 }
 
-func heldForFirstSession(cfg *config.Config) bool {
-	ctl, err := control.Load(cfg.Loop.StateDir)
-	return err == nil && ctl.AwaitingUser && ctl.Note == firstSessionHold(cfg.Path())
-}
-
-func firstSessionAfterReset(cfg *config.Config, target string) {
-	if covered, _ := startSessionKind(cfg); !covered || target != state.Primary || firstSessionCallerNow() != firstSessionPerson {
+func firstSessionAfterReset(cfg *config.Config, target string, had bool) {
+	if covered, _ := startSessionKind(cfg); !covered || target != state.Primary || !had {
 		return
 	}
-	_ = saveFirstSession(cfg.Loop.StateDir, firstSessionRecord{AdmittedAt: coordinatorLaunchNow().UTC(), By: firstSessionByReset, Admitted: true})
+	now := coordinatorLaunchNow().UTC()
+	_ = saveFirstSession(cfg.Loop.StateDir, firstSessionRecord{AdmittedAt: now, By: firstSessionByReset, Admitted: true, Counted: true, Sent: true, SentAt: now})
 }

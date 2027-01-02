@@ -910,9 +910,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if *f.asLimit != "" {
 			e.ctx = context.WithValue(e.ctx, asLimitKey{}, *f.asLimit)
 		}
-		heldForFirstSession := cmd == "resume" && heldForFirstSession(cfg)
 		code := saved(controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop))
-		if code == exitOK && heldForFirstSession {
+		if code == exitOK && cmd == "resume" {
 			admitFirstSessionByPerson(cfg, firstSessionByResume)
 		}
 		return code

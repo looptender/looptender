@@ -494,7 +494,7 @@ func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, leas
 		if !a.verify(c) {
 			return errAdoptChanged
 		}
-		return a.exec(c, argv, os.Environ(), keep)
+		return a.exec(c, argv, environBeforeSelfMark(os.Environ()), keep)
 	})
 	if errors.Is(err, errAdoptChanged) {
 		a.note(adoptRecord{Outcome: adoptRefused, Mode: a.mode, From: from, To: to, Reason: adoptChangedReason})
@@ -635,6 +635,7 @@ func (p adoptPayload) run(e env) int {
 		}
 	}
 	defer daemonLock.Release()
+	defer adoptedSupervisor(p.StateDir)()
 	a := newBuildAdopter(p.Config, p.StateDir, p.Mode, p.ExpectedStateDir, daemonLock)
 	a.jsonChecks = p.JSONChecks
 	if adoptConfigArg() {

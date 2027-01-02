@@ -178,7 +178,7 @@ func TestFirstSessionGateByCheckAndCaller(t *testing.T) {
 					t.Fatalf("a second check: first message received %v, %d launch entries", f.got(), f.launches(t))
 				}
 				ctl := f.controls(t)
-				if held := caller == "nobody at a terminal"; ctl.AwaitingUser != held || (held && ctl.Note != firstSessionHold(f.cfg.Path())) {
+				if !ctl.AwaitingUser || ctl.Note != firstSessionHold(f.cfg.Path()) {
 					t.Fatalf("held %v, note %q", ctl.AwaitingUser, ctl.Note)
 				}
 			})
@@ -200,14 +200,10 @@ func TestAPersonsResumeAdmitsALoopHeldForItsFirstSession(t *testing.T) {
 			t.Fatalf("a thread's resume admitted the loop: %+v %s", rec, errOut)
 		}
 		f.check("tick")
-		if f.got() {
-			t.Fatal("a check after a thread's resume sent the first message")
-		}
-		if _, err := control.Update(f.cfg.Loop.StateDir, func(c *control.File) { c.AwaitingUser, c.Note = true, firstSessionHold(f.cfg.Path()) }); err != nil {
-			t.Fatal(err)
+		if ctl := f.controls(t); f.got() || !ctl.AwaitingUser || ctl.Note != firstSessionHold(f.cfg.Path()) {
+			t.Fatalf("after a thread's resume: received %v, held %v, note %q", f.got(), ctl.AwaitingUser, ctl.Note)
 		}
 	}
-	t.Setenv("BB_THREAD_ID", "")
 	os.Unsetenv("BB_THREAD_ID")
 	f.as(t, "a person")
 	if code, errOut := f.command(0, "resume"); code != exitOK {
@@ -354,86 +350,189 @@ func TestTheFirstSessionGateLeavesOtherRoutesAndLoopsAlone(t *testing.T) {
 	}
 }
 
-func TestASessionResetByAPersonMakesTheNextSendAFirstSession(t *testing.T) {
-	f := newFirstSessionFixture(t, "example-gate-reset")
-	dir := f.cfg.Loop.StateDir
-	sent := firstSessionRecord{AdmittedAt: time.Now().UTC(), By: firstSessionByStart, Admitted: true, Counted: true, Sent: true, SentAt: time.Now().UTC()}
-	if err := saveFirstSession(dir, sent); err != nil {
-		t.Fatal(err)
-	}
-	f.as(t, "a BB thread")
-	firstSessionAfterReset(f.cfg, state.Primary)
-	if rec, _ := readFirstSession(dir); rec == nil || rec.By != firstSessionByStart || !rec.Sent {
-		t.Fatalf("a thread's reset changed the record: %+v", rec)
-	}
-	os.Unsetenv("BB_THREAD_ID")
-	f.as(t, "a person")
-	firstSessionAfterReset(f.cfg, "example-fallback")
-	if rec, _ := readFirstSession(dir); rec == nil || rec.By != firstSessionByStart {
-		t.Fatalf("a reset of another route changed the record: %+v", rec)
-	}
-	firstSessionAfterReset(f.cfg, state.Primary)
-	if rec, _ := readFirstSession(dir); rec == nil || rec.By != firstSessionByReset || rec.Sent || rec.Counted {
-		t.Fatalf("record after a person's reset: %+v", rec)
-	}
-	g := &firstSessionGate{cfg: f.cfg, caller: firstSessionUnattended}
-	if err := g.before(state.Primary); err != nil || g.slot == nil {
-		t.Fatalf("the next send: %v, place taken %v", err, g.slot != nil)
-	}
-	g.after(state.Primary, nil)
-	if n := f.launches(t); n != 2 {
-		t.Errorf("%d launch entries, want 2", n)
+func TestASessionResetOfALoopThatHadASessionTakesNoPlace(t *testing.T) {
+	for _, caller := range []string{"a person", "a BB thread", "nobody at a terminal"} {
+		t.Run(caller, func(t *testing.T) {
+			f := newFirstSessionFixture(t, "example-gate-reset").setUpOnly(t)
+			dir := f.cfg.Loop.StateDir
+			f.as(t, caller)
+			firstSessionAfterReset(f.cfg, "example-fallback", true)
+			firstSessionAfterReset(f.cfg, state.Primary, false)
+			if rec, err := readFirstSession(dir); err != nil || rec != nil {
+				t.Fatalf("a reset of another route, or of a loop that had no session, wrote a record: %+v %v", rec, err)
+			}
+			firstSessionAfterReset(f.cfg, state.Primary, true)
+			if rec, err := readFirstSession(dir); err != nil || rec == nil || rec.By != firstSessionByReset || !rec.Admitted || !rec.Counted || !rec.Sent {
+				t.Fatalf("record after the reset: %+v %v", rec, err)
+			}
+			fillTerminalLaunchDay(t)
+			for _, kind := range []firstSessionCaller{firstSessionUnattended, firstSessionAgent, firstSessionPerson} {
+				g := &firstSessionGate{cfg: f.cfg, caller: kind}
+				if err := g.before(state.Primary); err != nil || g.slot != nil || g.hold != "" {
+					t.Fatalf("the next send by caller %d: %v, place %v, hold %q", kind, err, g.slot != nil, g.hold)
+				}
+			}
+			if n := f.launches(t); n != coordinatorLaunchesPerDay {
+				t.Errorf("%d launch entries", n)
+			}
+		})
 	}
 }
 
 func TestAFirstSendWithoutAClearResultHoldsTheLoop(t *testing.T) {
-	f := newFirstSessionFixture(t, "example-gate-unknown").setUpOnly(t)
-	dir := f.cfg.Loop.StateDir
-	g := &firstSessionGate{cfg: f.cfg, caller: firstSessionPerson}
-	if err := g.before(state.Primary); err != nil {
-		t.Fatal(err)
+	quiet := func() env { return env{context.Background(), &bytes.Buffer{}, &bytes.Buffer{}} }
+	for name, notStarted := range map[string]error{
+		"the agent's program says it did not start": adapter.ErrNotStarted{Reason: "a fictional refusal"},
+		"the route cannot take a message":           adapter.ErrUnsupported{Op: "send"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFirstSessionFixture(t, "example-gate-not-started").setUpOnly(t)
+			g := &firstSessionGate{cfg: f.cfg, caller: firstSessionPerson}
+			if err := g.before(state.Primary); err != nil {
+				t.Fatal(err)
+			}
+			g.after(state.Primary, notStarted)
+			g.settle(quiet())
+			_, entries := terminalLaunchRecord(t)
+			if len(entries) != 2 || entries[1].Outcome != coordinatorLaunchFailed {
+				t.Fatalf("launch record: %+v", entries)
+			}
+			if rec, _ := readFirstSession(f.cfg.Loop.StateDir); rec == nil || rec.Sent || !rec.Counted || !rec.Admitted {
+				t.Fatalf("record: %+v", rec)
+			}
+			if f.controls(t).AwaitingUser {
+				t.Fatal("the loop is held")
+			}
+			if err := g.before(state.Primary); err != nil || g.slot != nil {
+				t.Fatalf("the second try: %v, second place %v", err, g.slot != nil)
+			}
+		})
 	}
-	g.after(state.Primary, adapter.ErrNotStarted{Reason: "a fictional refusal"})
-	g.settle(env{context.Background(), &bytes.Buffer{}, &bytes.Buffer{}})
-	_, entries := terminalLaunchRecord(t)
-	if len(entries) != 2 || entries[1].Outcome != coordinatorLaunchFailed {
-		t.Fatalf("launch record: %+v", entries)
-	}
-	if rec, _ := readFirstSession(dir); rec == nil || rec.Sent || !rec.Counted {
-		t.Fatalf("record after a send that was not started: %+v", rec)
-	}
-	if f.controls(t).AwaitingUser {
-		t.Fatal("a send that was not started held the loop")
-	}
-	if err := g.before(state.Primary); err != nil || g.slot != nil {
-		t.Fatalf("the second try: %v, second place %v", err, g.slot != nil)
-	}
-	var errOut bytes.Buffer
-	g.after(state.Primary, errors.New("a fictional failure"))
-	g.settle(env{context.Background(), &bytes.Buffer{}, &errOut})
-	if ctl := f.controls(t); !ctl.AwaitingUser || ctl.Note != firstSessionUnknownHold || !strings.Contains(errOut.String(), "held for a person") {
-		t.Fatalf("held %v, note %q, said %q", ctl.AwaitingUser, ctl.Note, errOut.String())
-	}
-	if rec, _ := readFirstSession(dir); rec == nil || !rec.Sent {
-		t.Fatalf("record after an unknown outcome: %+v", rec)
-	}
-	if err := g.before(state.Primary); err != nil || g.slot != nil || f.launches(t) != 2 {
-		t.Fatalf("after the hold: %v, %d launch entries", err, f.launches(t))
-	}
+	t.Run("an unknown outcome", func(t *testing.T) {
+		f := newFirstSessionFixture(t, "example-gate-unknown").setUpOnly(t)
+		dir := f.cfg.Loop.StateDir
+		g := &firstSessionGate{cfg: f.cfg, caller: firstSessionPerson}
+		if err := g.before(state.Primary); err != nil {
+			t.Fatal(err)
+		}
+		var errOut bytes.Buffer
+		g.after(state.Primary, errors.New("a fictional failure"))
+		g.settle(env{context.Background(), &bytes.Buffer{}, &errOut})
+		launches, entries := terminalLaunchRecord(t)
+		if len(entries) != 2 || entries[1].Outcome != coordinatorLaunchUncertain || entries[1].Detail != firstSendNotConfirmed {
+			t.Fatalf("launch record: %+v", entries)
+		}
+		if err := coordinatorLaunchProbe(launches); err != nil {
+			t.Errorf("the launch lock is still held: %v", err)
+		}
+		if ctl := f.controls(t); !ctl.AwaitingUser || ctl.Note != firstSessionUnknownHold || !strings.Contains(errOut.String(), "held for a person") {
+			t.Fatalf("held %v, note %q, said %q", ctl.AwaitingUser, ctl.Note, errOut.String())
+		}
+		if rec, _ := readFirstSession(dir); rec == nil || rec.Admitted {
+			t.Fatalf("record after an unknown outcome: %+v", rec)
+		}
+		for _, caller := range []string{"a BB thread", "nobody at a terminal"} {
+			t.Run("a resume by "+caller, func(t *testing.T) {
+				f.as(t, caller)
+				if _, err := control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Note = true, firstSessionUnknownHold }); err != nil {
+					t.Fatal(err)
+				}
+				if code, said := f.command(0, "resume"); code == exitOK {
+					if rec, _ := readFirstSession(dir); rec == nil || rec.Admitted {
+						t.Fatalf("the resume admitted the loop: %+v %s", rec, said)
+					}
+				}
+				again := &firstSessionGate{cfg: f.cfg, caller: checkCallerKind()}
+				if err := again.before(state.Primary); err == nil || again.hold != firstSessionHold(f.cfg.Path()) || f.launches(t) != 2 {
+					t.Fatalf("a check after the resume: %v, hold %q, %d launch entries", err, again.hold, f.launches(t))
+				}
+			})
+		}
+		f.as(t, "a person")
+		if _, err := control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Note = true, firstSessionUnknownHold }); err != nil {
+			t.Fatal(err)
+		}
+		if code, said := f.command(0, "resume"); code != exitOK {
+			t.Fatalf("resume: %d %s", code, said)
+		}
+		if rec, _ := readFirstSession(dir); rec == nil || !rec.Admitted || rec.Counted || rec.By != firstSessionByResume {
+			t.Fatalf("record after a person's resume: %+v", rec)
+		}
+		service := &firstSessionGate{cfg: f.cfg, caller: firstSessionUnattended}
+		if err := service.before(state.Primary); err != nil || service.slot == nil {
+			t.Fatalf("the check after a person's resume: %v, place taken %v", err, service.slot != nil)
+		}
+		service.after(state.Primary, nil)
+		if n := f.launches(t); n != 3 {
+			t.Errorf("%d launch entries, want 3", n)
+		}
+	})
+	t.Run("an unknown outcome after a start that took the place", func(t *testing.T) {
+		f := newFirstSessionFixture(t, "example-gate-unknown-start")
+		g := &firstSessionGate{cfg: f.cfg, caller: firstSessionUnattended}
+		if err := g.before(state.Primary); err != nil || g.slot != nil {
+			t.Fatalf("%v, second place %v", err, g.slot != nil)
+		}
+		g.after(state.Primary, errors.New("a fictional failure"))
+		g.settle(quiet())
+		_, entries := terminalLaunchRecord(t)
+		if len(entries) != 1 || entries[0].Outcome != coordinatorLaunchUncertain || entries[0].Detail != firstSendNotConfirmed {
+			t.Fatalf("launch record: %+v", entries)
+		}
+		if ctl := f.controls(t); !ctl.AwaitingUser || ctl.Note != firstSessionUnknownHold {
+			t.Fatalf("held %v, note %q", ctl.AwaitingUser, ctl.Note)
+		}
+	})
+}
 
-	other := newFirstSessionFixture(t, "example-gate-unknown-counted").setUpOnly(t)
-	counted := &firstSessionGate{cfg: other.cfg, caller: firstSessionPerson}
-	if err := counted.before(state.Primary); err != nil {
-		t.Fatal(err)
+func TestAStartWithoutAClearResultKeepsItsPlaceForTheFirstMessage(t *testing.T) {
+	f := newFirstSessionFixture(t, "example-gate-unclear-start").setUpOnly(t)
+	starts := f.starts
+	startDetached = func(env, string, string, bool) int { *starts++; return exitFailed }
+	if code, out, errOut := f.plainStart(t); code == exitOK || !strings.Contains(errOut, "without a clear result") {
+		t.Fatalf("%d\n%s\n%s", code, errOut, out)
 	}
-	counted.after(state.Primary, errors.New("a fictional failure"))
-	counted.settle(env{context.Background(), &bytes.Buffer{}, &bytes.Buffer{}})
-	launches, entries := terminalLaunchRecord(t)
-	if len(entries) != 2 || entries[1].Outcome != coordinatorLaunchUncertain || entries[1].Detail != firstSendNotConfirmed {
-		t.Fatalf("launch record: %+v", entries)
+	rec, err := readFirstSession(f.cfg.Loop.StateDir)
+	if err != nil || rec == nil || !rec.Admitted || !rec.Counted || rec.Sent || rec.By != firstSessionByStart {
+		t.Fatalf("record after the unclear start: %+v %v", rec, err)
 	}
-	if err := coordinatorLaunchProbe(launches); err != nil {
-		t.Errorf("the launch lock is still held: %v", err)
+	if ctl := f.controls(t); !ctl.AwaitingUser || ctl.Note != terminalStartHold {
+		t.Fatalf("held %v, note %q", ctl.AwaitingUser, ctl.Note)
+	}
+	if code, said := f.command(0, "resume"); code != exitOK {
+		t.Fatalf("resume: %d %s", code, said)
+	}
+	f.as(t, "nobody at a terminal")
+	f.turnOn(t)
+	f.check("tick")
+	f.check("tick")
+	if !f.got() {
+		t.Fatal("the check after one resume did not send the first message")
+	}
+	if ctl := f.controls(t); ctl.AwaitingUser && ctl.Note == firstSessionHold(f.cfg.Path()) {
+		t.Fatal("the loop was held a second time")
+	}
+	if n := f.launches(t); n != 2 {
+		t.Errorf("%d launch entries for one set-up and one start, want 2", n)
+	}
+}
+
+func TestAFirstSessionDoesNotWaitForTheLaunchRecord(t *testing.T) {
+	f := newFirstSessionFixture(t, "example-gate-lock-order").setUpOnly(t)
+	holdTerminalLaunch(t)
+	done := make(chan error, 1)
+	go func() {
+		g := &firstSessionGate{cfg: f.cfg, caller: firstSessionPerson}
+		done <- g.before(state.Primary)
+	}()
+	select {
+	case err := <-done:
+		var refused adapter.ErrNotStarted
+		if !errors.As(err, &refused) || !strings.Contains(refused.Reason, terminalLaunchBusy) {
+			t.Fatalf("%v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the gate waited for the launch record while a check holds the loop")
 	}
 }
 
@@ -466,11 +565,22 @@ func TestARecordThatCannotBeReadStartsNoFirstSession(t *testing.T) {
 		}
 		g := &firstSessionGate{cfg: f.cfg, caller: firstSessionPerson}
 		var refused adapter.ErrNotStarted
-		if err := g.before(state.Primary); !errors.As(err, &refused) || refused.Reason != firstSessionUnread {
-			t.Errorf("%s: %v", name, err)
+		if err := g.before(state.Primary); !errors.As(err, &refused) || refused.Reason != firstSessionUnread || g.hold != firstSessionUnreadHold(f.cfg.Path()) {
+			t.Errorf("%s: %v, hold %q", name, err, g.hold)
 		}
 		if b, _ := os.ReadFile(firstSessionPath(f.cfg.Loop.StateDir)); string(b) != content {
-			t.Errorf("%s: the record was rewritten", name)
+			t.Errorf("%s: the check rewrote the record", name)
+		}
+		f.as(t, "a BB thread")
+		admitFirstSessionByPerson(f.cfg, firstSessionByResume)
+		if b, _ := os.ReadFile(firstSessionPath(f.cfg.Loop.StateDir)); string(b) != content {
+			t.Errorf("%s: a thread replaced the record", name)
+		}
+		os.Unsetenv("BB_THREAD_ID")
+		f.as(t, "a person")
+		admitFirstSessionByPerson(f.cfg, firstSessionByResume)
+		if rec, err := readFirstSession(f.cfg.Loop.StateDir); err != nil || rec == nil || !rec.Admitted || rec.By != firstSessionByResume {
+			t.Errorf("%s: a person's resume did not replace the record: %+v %v", name, rec, err)
 		}
 	}
 }
@@ -527,6 +637,154 @@ func TestAGoalStartThatIsRefusedIsRecordedFailedAndNotHeld(t *testing.T) {
 		}
 		if ctl, err := control.Load(cfg.Loop.StateDir); err != nil || ctl.AwaitingUser {
 			t.Fatalf("the loop is held: %+v %v", ctl, err)
+		}
+	})
+}
+
+func hasEnv(env []string, kv string) int {
+	n := 0
+	for _, have := range env {
+		if have == kv || (strings.HasSuffix(kv, "=") && strings.HasPrefix(have, kv)) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestASupervisorThatTookUpANewBuildIsNotReadAsAnAgentsSession(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "example-other-loop")
+	old := startFirstSessionByPerson
+	t.Cleanup(func() { startFirstSessionByPerson = old })
+	startFirstSessionByPerson = func() bool { return false }
+
+	t.Setenv(control.SupervisedLoopVar, "")
+	os.Unsetenv(control.SupervisedLoopVar)
+	unmark := markSupervised(dir)
+	if os.Getenv(control.SupervisedLoopVar) == "" {
+		t.Fatal("the supervisor did not mark itself")
+	}
+	handed := environBeforeSelfMark(os.Environ())
+	unmark()
+	if n := hasEnv(handed, control.SupervisedLoopVar+"="); n != 0 {
+		t.Fatalf("the new build is handed the supervisor's own mark (%d)", n)
+	}
+
+	t.Setenv(control.SupervisedLoopVar, other)
+	unmark = markSupervised(dir)
+	handed = environBeforeSelfMark(os.Environ())
+	unmark()
+	if hasEnv(handed, control.SupervisedLoopVar+"=") != 1 || hasEnv(handed, control.SupervisedLoopVar+"="+other) != 1 {
+		t.Fatalf("a supervisor started from a supervised session lost that session's mark: %v", handed)
+	}
+
+	t.Setenv(control.SupervisedLoopVar, dir)
+	left := adoptedSupervisor(dir)
+	if kind := checkCallerKind(); kind != firstSessionUnattended {
+		t.Errorf("a supervisor handed its own mark by an earlier build reads as caller %d", kind)
+	}
+	if os.Getenv(control.SupervisedLoopVar) != dir {
+		t.Error("the adopted supervisor is not marked")
+	}
+	left()
+
+	t.Setenv(control.SupervisedLoopVar, other)
+	left = adoptedSupervisor(dir)
+	if kind := checkCallerKind(); kind != firstSessionAgent {
+		t.Errorf("a supervisor started from another loop's session reads as caller %d", kind)
+	}
+	left()
+}
+
+func TestALoopKeepsRunningAcrossABuildAdoption(t *testing.T) {
+	adopted := func(t *testing.T, f firstSessionFixture) {
+		t.Helper()
+		startFirstSessionByPerson = func() bool { return false }
+		t.Setenv(control.SupervisedLoopVar, f.cfg.Loop.StateDir)
+		t.Cleanup(adoptedSupervisor(f.cfg.Loop.StateDir))
+		if kind := checkCallerKind(); kind == firstSessionAgent {
+			t.Fatalf("the adopted supervisor reads as an agent's session")
+		}
+	}
+	notHeld := func(t *testing.T, f firstSessionFixture, launches int) {
+		t.Helper()
+		if ctl := f.controls(t); ctl.AwaitingUser {
+			t.Fatalf("the loop is held: %q", ctl.Note)
+		}
+		if n := f.launches(t); n != launches {
+			t.Errorf("%d launch entries, want %d", n, launches)
+		}
+	}
+	primary := func(f firstSessionFixture) string {
+		return filepath.Join(f.cfg.Loop.StateDir, "targets", state.Primary)
+	}
+	t.Run("its agent has a session", func(t *testing.T) {
+		f := newFirstSessionFixture(t, "example-adopt-session").setUpOnly(t)
+		if err := runner.Dir(primary(f)).SaveSession("00000000-0000-4000-8000-000000000001"); err != nil {
+			t.Fatal(err)
+		}
+		f.turnOn(t)
+		adopted(t, f)
+		f.check("tick")
+		if !f.got() {
+			t.Error("the check sent nothing")
+		}
+		notHeld(t, f, 1)
+		if rec, err := readFirstSession(f.cfg.Loop.StateDir); err != nil || rec != nil {
+			t.Errorf("a record was written: %+v %v", rec, err)
+		}
+	})
+	t.Run("its first message was sent and no session is saved yet", func(t *testing.T) {
+		f := newFirstSessionFixture(t, "example-adopt-sent")
+		f.turnOn(t)
+		f.check("tick")
+		if !f.got() {
+			t.Fatal("no first message")
+		}
+		removeFirstSession(f.cfg.Loop.StateDir)
+		_ = os.Remove(filepath.Join(primary(f), "session"))
+		adopted(t, f)
+		f.check("tick")
+		f.check("tick")
+		notHeld(t, f, 1)
+	})
+	t.Run("its first turn is running", func(t *testing.T) {
+		f := newFirstSessionFixture(t, "example-adopt-running")
+		standIn, _ := f.lookPath("claude")
+		testexec.Script(t, standIn, "#!/bin/sh\ncat >/dev/null\nsleep 20\n")
+		f.turnOn(t)
+		f.check("tick")
+		t.Cleanup(func() { _ = runner.Dir(primary(f)).Stop() })
+		removeFirstSession(f.cfg.Loop.StateDir)
+		adopted(t, f)
+		f.check("tick")
+		f.check("tick")
+		notHeld(t, f, 1)
+	})
+	t.Run("it is on a fallback route", func(t *testing.T) {
+		f := newFirstSessionFixture(t, "example-adopt-fallback").setUpOnly(t)
+		adopted(t, f)
+		g := newFirstSessionGate(f.cfg)
+		if err := g.before("example-fallback"); err != nil || g.hold != "" {
+			t.Fatalf("a send to the fallback: %v, hold %q", err, g.hold)
+		}
+		if rec, err := readFirstSession(f.cfg.Loop.StateDir); err != nil || rec != nil {
+			t.Errorf("a record was written: %+v %v", rec, err)
+		}
+	})
+	t.Run("it was turned on and has sent nothing", func(t *testing.T) {
+		f := newFirstSessionFixture(t, "example-adopt-unsent").setUpOnly(t)
+		f.turnOn(t)
+		adopted(t, f)
+		f.check("tick")
+		if ctl := f.controls(t); f.got() || !ctl.AwaitingUser || ctl.Note != firstSessionHold(f.cfg.Path()) {
+			t.Fatalf("received %v, held %v, note %q", f.got(), ctl.AwaitingUser, ctl.Note)
+		}
+		if n := f.launches(t); n != 1 {
+			t.Errorf("%d launch entries", n)
 		}
 	})
 }
