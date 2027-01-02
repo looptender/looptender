@@ -49,6 +49,14 @@ func TestMain(m *testing.M) {
 	panelPeerAgent = func(net.Conn) bool { return false }
 	productionStartFirstSessionByPerson = startFirstSessionByPerson
 	startFirstSessionByPerson = func() bool { return true }
+	productionPlainStartLaunch = plainStartLaunch
+	plainStartLaunch = func() (*coordinatorLaunchSlot, string) {
+		slot, _, err := openCoordinatorLaunchSlot(guard.Folder("plain-start-"), time.Now())
+		if err != nil {
+			return nil, err.Error()
+		}
+		return slot, ""
+	}
 	studioRouteAddListModels = func(context.Context, string) ([]bbModel, error) { return nil, os.ErrNotExist }
 	productionInitBBPermission = initBBPermission
 	initBBPermission = func(context.Context, string, string) bbThreadPermission { return bbThreadPermission{} }

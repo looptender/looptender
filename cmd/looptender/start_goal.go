@@ -281,6 +281,7 @@ func startGoalLoop(e env, o startGoalOptions, name, project string, cfg *config.
 	fmt.Fprintf(e.stdout, "Loop %s is set up. Starting it.\n", name)
 	startGoalSaysProgress(e, progress, cfgPath)
 	plain := e
+	plain.ctx = withLaunchCounted(plain.ctx)
 	plain.stderr = &startGoalErrors{e.stderr, cfgPath}
 	if o.foreground {
 		plain.ctx = withStartAcknowledged(plain.ctx, func() { _ = slot.end(coordinatorLaunchDone, "") })

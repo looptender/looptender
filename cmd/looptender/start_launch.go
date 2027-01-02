@@ -149,10 +149,12 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	launchLock, err := acquireLaunchLock(e.ctx, stateDir)
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("start: another start of this loop is still launching; try again shortly")
+		startNothingRan(e.ctx)
 		return exitFailed, true
 	}
 	if err != nil {
 		e.errf("start: could not take the launch lock: %v", err)
+		startNothingRan(e.ctx)
 		return exitFailed, true
 	}
 	defer launchLock.Release()
@@ -170,6 +172,7 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	folders := agentWritableFolders(cfg)
 	if err := launchPathError(folders, executable, again...); err != nil {
 		e.errf("start refused, nothing changed: %v", err)
+		startNothingRan(e.ctx)
 		return exitFailed, true
 	}
 	folders.warnArguments(e, "start", cfg)
@@ -208,6 +211,7 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	}
 	if reply.Code != exitOK {
 		e.errf("%s", reply.Message)
+		startNothingRan(e.ctx)
 		return reply.Code, true
 	}
 	if reply.PID <= 0 || reply.Control == "" {

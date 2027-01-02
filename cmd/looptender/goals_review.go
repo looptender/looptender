@@ -543,6 +543,7 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 	}
 	fmt.Fprintf(e.stdout, "Loop %s is set up. Starting it.\n", name)
 	plain := e
+	plain.ctx = withLaunchCounted(plain.ctx)
 	plain.stderr = &startGoalErrors{e.stderr, cfg.Path()}
 	if code := startResolved(plain, cfg.Path(), true, false, nil); code != exitOK {
 		holdErr := holdUnclearTerminalStart(slot, cfg.Loop.StateDir)
