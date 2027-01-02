@@ -312,7 +312,7 @@ public enum MenuBuilder {
         MenuRow(kind: .status, title: text, detail: "", symbol: "", accessibilityLabel: text, accessibilityHelp: "", toolTip: "", command: nil)
     }
 
-    static func noticeRows(_ view: NoticeView, now: Date) -> [MenuRow] {
+    static func noticeRows(_ view: NoticeView, now: Date, limited: Bool = MenuLimit.active) -> [MenuRow] {
         var rows: [MenuRow] = []
         if !view.recent.isEmpty {
             let items = view.recent.prefix(NoticeTracker.maxRecent).map { r in status(r.text + " · " + age(now.timeIntervalSince(r.at)).replacingOccurrences(of: "Read ", with: "")) }
@@ -320,6 +320,7 @@ public enum MenuBuilder {
         }
         let toggles = NoticeKinds.all.map { entry -> MenuRow in
             let on = view.on[entry.kind] ?? false
+            if limited { return status(entry.label + " · " + (on ? "on" : "off")) }
             return action(entry.label, .toggleNoticeKind(entry.kind), symbol: on ? "checkmark.circle" : "circle",
                           help: "Turns the notification for this on or off. It is still listed under Recent.", detail: on ? "on" : "off")
         }

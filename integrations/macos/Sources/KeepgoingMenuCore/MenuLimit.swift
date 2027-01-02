@@ -11,7 +11,7 @@ public enum MenuLimit {
     public static var active = false
 
     public static func limited(arguments: [String], environment: [String: String]) -> Bool {
-        arguments.contains(word) || environment[marker] != nil || agentMarkers.contains { environment[$0]?.isEmpty == false }
+        arguments.contains(word) || environment[marker] != nil || agentMarkers.contains { environment[$0] != nil }
     }
 
     public static func mark(_ environment: [String: String], limited: Bool) -> [String: String] {

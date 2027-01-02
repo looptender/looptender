@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"go/ast"
 	"go/parser"
@@ -85,16 +86,25 @@ func TestMenuOriginMarkerCountsAtEachSharedPersonCheck(t *testing.T) {
 func TestMenuOriginClosedCommandList(t *testing.T) {
 	allowed := [][]string{
 		{"panel"}, {"panel", "list", "--json"}, {"panel", "status", "--json"}, {"panel", "stop"}, {"panel", "--allow-changes", "--studio"},
-		{"panel", "notify", "heartbeat", "--notifying=true", "--pid=4242"}, {"panel", "notify", "set", "--kind", "limit", "--off"},
-		{"studio"}, {"__panel-server", "--panel-directory", "/private/example"}, {"registry", "list", "--json"}, {"accounts", "usage-worker", "--owner-stdin"},
+		{"panel", "--loop", "l000000000001", "--work"}, {"panel", "--account", "0123456789abcdef0123456789abcdef"},
+		{"panel", "notify", "heartbeat", "--notifying=true", "--pid=4242"},
+		{"__panel-server", "--panel-directory", "/private/example"}, {"registry", "list", "--json"}, {"accounts", "usage-worker", "--owner-stdin"},
 		{"client", "status", "--id", "example", "--json"}, {"client", "review", "pause", "--loop", "l000000000001", "--json"},
+		{"client", "review", "stop", "--all", "--json"}, {"client", "apply", "pause", "--loop", "l000000000001", "--expect", "abc", "--json"},
 		{"client", "apply", "stop", "--all", "--expect", "l000000000001=abc", "--json"},
-		{"menu", "status"}, {"menu", "login", "off", "--from", "menu"}, {"menu", "login", "on", "--from", "menu"},
+		{"menu", "status"}, {"menu", "login", "status"}, {"menu", "login", "off", "--from", "menu"}, {"menu", "login", "off", "--from", "system"},
+		{"menu", "login", "registered", "--from", "system"}, {"menu", "login", "register-unconfirmed", "--from", "system"},
+		{"menu", "login", "register-failed", "--from", "system", "--error", "other:1"},
 	}
 	refused := [][]string{
 		{}, {"start"}, {"resume"}, {"reply", "hello"}, {"away", "start"}, {"init"}, {"menu", "open"}, {"menu"}, {"accounts", "connect"}, {"accounts"},
-		{"registry", "remove"}, {"client", "resume", "example"}, {"client", "hold"}, {"client"},
+		{"registry", "remove"}, {"client", "resume", "example"}, {"client", "hold"}, {"client"}, {"client", "review"}, {"client", "apply"},
 		{"client", "apply", "resume", "--loop", "l000000000001", "--expect", "abc", "--json"}, {"client", "review", "resume", "--loop", "l000000000001", "--json"},
+		{"client", "apply", "archive", "--loop", "l000000000001", "--expect", "abc", "--json"}, {"client", "review", "archive", "--loop", "l000000000001", "--json"},
+		{"client", "apply", "unarchive", "--loop", "l000000000001", "--expect", "abc", "--json"}, {"client", "review", "unarchive", "--loop", "l000000000001", "--json"},
+		{"client", "apply", "--loop", "l000000000001", "pause"}, {"studio"}, {"studio", "--allow-changes"},
+		{"panel", "notify", "set", "--kind", "limit", "--off"}, {"panel", "notify", "set", "--kind", "limit", "--on"}, {"panel", "notify"}, {"panel", "takeover"},
+		{"menu", "login"}, {"menu", "login", "on", "--from", "menu"}, {"menu", "login", "not-now", "--from", "menu"}, {"menu", "login", "on"},
 		{"lanes", "spawn"}, {"schedule", "enable"}, {"router", "service", "install"}, {"service", "install"}, {"cortex", "pack", "apply"}, {"no-such-command"},
 	}
 	for _, args := range allowed {
@@ -114,13 +124,46 @@ func TestMenuOriginClosedCommandList(t *testing.T) {
 			t.Errorf("%v under the marker: exit %d, %q", args, code, stderr.String())
 		}
 	}
+	for action := range panelActions {
+		allowed := action == "pause" || action == "stop"
+		if panelPersonOnlyActions[action] && allowed {
+			t.Fatalf("%s is a person's action and a limited menu may not take it", action)
+		}
+		for _, command := range []string{"review", "apply"} {
+			args := []string{"client", command, action, "--loop", "l000000000001"}
+			if menuOriginAllows(args) != allowed {
+				t.Errorf("%v under the marker: allowed %v, want %v", args, !allowed, allowed)
+			}
+			if allowed {
+				continue
+			}
+			var out, stderr strings.Builder
+			if code := clientCommand(env{context.Background(), &out, &stderr}, args[1:]); code != exitFailed || strings.TrimSpace(stderr.String()) != menuOriginRefusal {
+				t.Errorf("the client command itself, %v under the marker: exit %d, %q", args, code, stderr.String())
+			}
+		}
+		if menuOriginClientAction(action) != allowed {
+			t.Errorf("menuOriginClientAction(%q) = %v", action, !allowed)
+		}
+	}
 	menuLoginWorld(t, "darwin", true)
 	menuLoginByPerson = enrollByPerson
 	menuLoginInstall(t, true)
-	var stderr strings.Builder
 	dir := t.TempDir()
-	if code := run(context.Background(), []string{"menu", "login", "on", "--from", "menu", "--panel-directory", dir}, io.Discard, &stderr); code == exitOK || readMenuLoginState(dir).StartAtLogin {
-		t.Fatalf("Start at login was turned on under the marker: exit %d, %q", code, stderr.String())
+	for _, verb := range []string{"on", "not-now"} {
+		var out bytes.Buffer
+		if code := menuCommand(env{context.Background(), &out, &out}, []string{"login", verb, "--from", "menu", "--panel-directory", dir}); code == exitOK {
+			t.Fatalf("the person check let menu login %s through under the marker: %q", verb, out.String())
+		}
+		if st := readMenuLoginState(dir); st.StartAtLogin || st.Asked {
+			t.Fatalf("menu login %s changed the setting under the marker: %+v", verb, st)
+		}
+	}
+	os.Unsetenv(menuOriginVar)
+	for action := range panelActions {
+		if !menuOriginClientAction(action) {
+			t.Errorf("without the marker the client path must not refuse %s here", action)
+		}
 	}
 }
 
@@ -192,7 +235,7 @@ func TestMenuOriginDecidesEveryTopLevelCommand(t *testing.T) {
 			t.Errorf("a limited menu must not run %q", name)
 		}
 	}
-	want := []string{"__panel-server", "accounts", "client", "menu", "panel", "registry", "studio"}
+	want := []string{"__panel-server", "accounts", "client", "menu", "panel", "registry"}
 	got := make([]string, 0, len(menuOriginAllowed))
 	for name := range menuOriginAllowed {
 		got = append(got, name)

@@ -125,12 +125,27 @@ Before quitting, the menu checks the installed program: it must exist and be run
 
 ## A limited menu
 
-A menu is limited when it was started from an agent's session (its own process carries `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`) or when it was started with the one fixed word `--opened-for-agent`. Both kinds behave the same.
+A menu is limited when it was started from an agent's session (its own process carries `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`, and a variable that is present counts even when it is empty, as it does for `looptender`) or when it was started with the one fixed word `--opened-for-agent`. Both kinds behave the same.
 
 - **What it says.** Under Open Studio: "Opened at an agent's request · limited", then "Quit and open Looptender yourself for full controls".
 - **What it does.** It shows loops, lanes, accounts, usage and the build line, posts notices, pauses and stops with the usual review, and opens Studio to look and to use loop controls.
-- **What it does not do.** It offers no **Resume…**, does not ask the Start at login question and cannot turn Start at login on (it can turn it off). Studio opened from it never gets full management, and every Studio session it opens is refused the person-only actions, with the reason "this Studio session was opened from a menu an agent asked for; confirm it's you in the menu, or quit the menu and open it yourself".
-- **How that is kept.** A limited menu puts `LOOPTENDER_MENU_ORIGIN=agent-request` on every `looptender` command it runs. With that marker, `looptender` runs only the commands a limited menu needs (`panel`, `client status`, `client review` and `client apply` except resume, `registry list`, `accounts usage-worker`, `menu status` and `menu login`) and refuses every other command with one fixed line. The commands it does run treat the marker as they treat a BB thread or supervisor marker: the session is not a person's. A panel started under the marker passes it on to the panel's background process and is never given `--allow-changes`.
+- **What it does not do.** It offers no **Resume…**, shows which notifications are on without changing them, does not ask the Start at login question and cannot turn Start at login on (it can turn it off). Studio opened from it never gets full management, and every Studio session it opens is refused the person-only actions, with the reason "this Studio session was opened from a menu an agent asked for; confirm it's you in the menu, or quit the menu and open it yourself".
+- **How that is kept.** A limited menu puts `LOOPTENDER_MENU_ORIGIN=agent-request` on every `looptender` command it runs. With that marker, `looptender` runs only the commands in the table below and refuses every other command, and every other form of these, with one fixed line. The commands it does run treat the marker as they treat a BB thread or supervisor marker: the session is not a person's. A panel started under the marker passes it on to the panel's background process and is never given `--allow-changes`.
+
+  | Command under the marker | What it is for |
+  | --- | --- |
+  | `panel list`, `panel status` | reading loops, the setting and the panel's state |
+  | `panel` with options only (`--loop`, `--work`, `--account`, `--studio`, …) | opening Studio; `--allow-changes` is dropped |
+  | `panel stop` | stops the panel's own background process and nothing of a loop; supervision is not affected |
+  | `panel notify heartbeat` | the menu's own heartbeat |
+  | `client status` | reading one loop |
+  | `client review pause`, `client review stop`, `client apply pause`, `client apply stop` | pause and stop, with their review; resume, archive and unarchive are refused here and again by the client command itself |
+  | `registry list` | reading the registered loops |
+  | `accounts usage-worker` | the usage reads the menu shows |
+  | `menu status` | whether the menu is running |
+  | `menu login status`, `menu login off`, `menu login registered`, `register-failed`, `register-unconfirmed` | reading Start at login, turning it off, and the menu's own reports; `on` and `not-now` are refused here and again by the person check |
+
+  `panel notify set` and every other settings change, `studio`, and all other commands are refused. The list is one table in the source (`menuOriginAllowed`), and a test fails when a command is added to `looptender` without a decision for it.
 - **Getting full controls.** Quit the menu and open Looptender yourself, from Finder, Spotlight or the Dock. That start carries no word and no marker. A terminal you open yourself, and Studio opened from it, are never limited by how the menu was started.
 - **Updates.** A limited menu that relaunches itself for an update passes its arguments and environment on, so it stays limited.
 

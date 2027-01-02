@@ -103,6 +103,10 @@ func clientReviewCommand(e env, args []string) int {
 		return exitUsage
 	}
 	action := args[1]
+	if !menuOriginClientAction(action) {
+		e.errf("%s", menuOriginRefusal)
+		return exitFailed
+	}
 	if err := fs.Parse(args[2:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return help()

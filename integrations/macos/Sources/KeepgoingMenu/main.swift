@@ -375,6 +375,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             flow?.relaunch(byRequest: true)
             return
         case .toggleNoticeKind(let kind):
+            guard !MenuLimit.active else { return }
             let turnOn = !NoticeSettings.isOn(kind, notify)
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 try? client.open(.notifySet(kind: kind, on: turnOn))

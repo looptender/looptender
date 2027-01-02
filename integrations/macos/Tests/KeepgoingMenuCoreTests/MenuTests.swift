@@ -529,7 +529,10 @@ final class MenuTests: XCTestCase {
 
     func testLaunchEnvironmentWarningSurfacesWithoutLeakingIdentifiers() {
         XCTAssertNil(MenuBuilder.launchEnvironmentWarning([:]))
-        XCTAssertNil(MenuBuilder.launchEnvironmentWarning(["BB_THREAD_ID": "", "LOOPTENDER_SUPERVISED_LOOP": ""]))
+        XCTAssertNil(MenuBuilder.launchEnvironmentWarning(["HOME": "/private/example"]))
+        for marker in ["BB_THREAD_ID", "LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP", "LOOPTENDER_MENU_ORIGIN"] {
+            XCTAssertEqual(MenuBuilder.launchEnvironmentWarning([marker: ""]), "Opened at an agent's request · limited", marker)
+        }
 
         let bbWarning = MenuBuilder.launchEnvironmentWarning(["BB_THREAD_ID": "thr_example_secret"])
         XCTAssertEqual(bbWarning, "Opened at an agent's request · limited")
@@ -579,10 +582,15 @@ final class MenuTests: XCTestCase {
             let warning = MenuBuilder.launchEnvironmentWarning(kind.environment, arguments: kind.arguments)
             XCTAssertEqual(warning, "Opened at an agent's request · limited", kind.name)
             XCTAssertNil(MenuCommand.openStudio.fullManagementOpening(launchWarning: warning), kind.name)
+            let toggles = MenuBuilder.noticeRows(NoticeView(recent: [], on: ["limit": true]), now: now, limited: limited).last?.submenu ?? []
+            XCTAssertFalse(toggles.isEmpty, kind.name)
+            XCTAssertTrue(toggles.allSatisfy { $0.command == nil && $0.kind == .status }, kind.name)
         }
-        let person = MenuLimit.limited(arguments: ["/example/LooptenderMenu"], environment: ["HOME": "/private/example", "BB_THREAD_ID": ""])
+        XCTAssertTrue(MenuLimit.limited(arguments: ["/example/LooptenderMenu"], environment: ["HOME": "/private/example", "BB_THREAD_ID": ""]))
+        let person = MenuLimit.limited(arguments: ["/example/LooptenderMenu"], environment: ["HOME": "/private/example"])
         XCTAssertFalse(person)
         XCTAssertEqual(LocalClient.environment(["HOME": "/private/example"], limited: person), ["HOME": "/private/example", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"])
         XCTAssertTrue(MenuBuilder.loopChoices(held, limited: person).contains { $0.title == "Resume…" })
+        XCTAssertTrue((MenuBuilder.noticeRows(NoticeView(recent: [], on: [:]), now: now, limited: person).last?.submenu ?? []).allSatisfy { $0.command != nil })
     }
 }

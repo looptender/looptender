@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"slices"
+	"strings"
 )
 
 const (
@@ -23,20 +24,33 @@ func menuOriginMarked() bool {
 
 func menuOriginAny([]string) bool { return true }
 
-func menuOriginFirst(allowed ...string) func([]string) bool {
-	return func(rest []string) bool { return len(rest) > 0 && slices.Contains(allowed, rest[0]) }
+func menuOriginWord(rest []string, at int, allowed ...string) bool {
+	return len(rest) > at && slices.Contains(allowed, rest[at])
 }
 
+var (
+	menuOriginClientActions = []string{"pause", "stop"}
+	menuOriginLoginVerbs    = []string{"status", "off", menuLoginReportRegistered, menuLoginReportFailed, menuLoginReportUnconfirmed}
+)
+
 var menuOriginAllowed = map[string]func(rest []string) bool{
-	"panel":          menuOriginAny,
-	"studio":         menuOriginAny,
-	"__panel-server": menuOriginAny,
-	"menu":           menuOriginFirst("status", "login"),
-	"registry":       menuOriginFirst("list"),
-	"accounts":       menuOriginFirst("usage-worker"),
-	"client": func(rest []string) bool {
-		return menuOriginFirst("status", "review", "apply")(rest) && !slices.Contains(rest[1:], "resume")
+	"panel": func(rest []string) bool {
+		return len(rest) == 0 || strings.HasPrefix(rest[0], "-") || menuOriginWord(rest, 0, "list", "status", "stop") ||
+			(menuOriginWord(rest, 0, "notify") && menuOriginWord(rest, 1, "heartbeat"))
 	},
+	"__panel-server": menuOriginAny,
+	"menu": func(rest []string) bool {
+		return menuOriginWord(rest, 0, "status") || (menuOriginWord(rest, 0, "login") && menuOriginWord(rest, 1, menuOriginLoginVerbs...))
+	},
+	"registry": func(rest []string) bool { return menuOriginWord(rest, 0, "list") },
+	"accounts": func(rest []string) bool { return menuOriginWord(rest, 0, "usage-worker") },
+	"client": func(rest []string) bool {
+		return menuOriginWord(rest, 0, "status") || (menuOriginWord(rest, 0, "review", "apply") && menuOriginWord(rest, 1, menuOriginClientActions...))
+	},
+}
+
+func menuOriginClientAction(action string) bool {
+	return !menuOriginMarked() || (slices.Contains(menuOriginClientActions, action) && !panelPersonOnlyActions[action])
 }
 
 var menuOriginRefused = []string{
@@ -45,7 +59,7 @@ var menuOriginRefused = []string{
 	"afk", "back", "away", "feedback-records", "transfer", "open", "lanes", "assignment", "goal", "prompt-policy", "config", "service", "schedule",
 	"router", "__router-run", "__router-front", "__service-daemon", "daemon-shutdown", "start", "__start-background", "model-step", "model-switch",
 	"route-account", "usage-rank", "usage-overhead", "usage-watch", "timing", "effort-ceiling", "metered", "timeline", "runs", "adapter", "dock",
-	"build", "telegram", "doctor", "init", "version", "--version", "pr-backlog", "delivery", "pr-ready", "outcome", "ci-wait", "admission",
+	"studio", "build", "telegram", "doctor", "init", "version", "--version", "pr-backlog", "delivery", "pr-ready", "outcome", "ci-wait", "admission",
 	"net-retry", "fallbacks", "report", "session", adoptCommandName, "resume", "await-user", "complete", "enable",
 	"disable", "archive", "unarchive", "display-name", "wait", "retarget", "session reset", "session clear-unconfirmed", "report flush",
 	"report resume", "validate", "tick", "daemon", "status", "context", "stop", "pause", "fallbacks check", "fallbacks list", "report test",
