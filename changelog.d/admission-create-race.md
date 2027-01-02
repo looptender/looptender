@@ -1,0 +1,1 @@
+- Grok Build sender admission no longer reports an unsafe or unavailable admission file when another sender creates it at the same moment; the second sender now opens it, trying at most three times, and reports it as busy if it is held.

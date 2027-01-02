@@ -241,7 +241,7 @@ func (r recorded) Report(ctx context.Context, e Event) error {
 	} else {
 		sendErr = r.webhook.report(ctx, e, observe)
 	}
-	if (r.cfg.Format == "sessionpipe" || r.cfg.Format == "ntfy" || r.cfg.Format == "slack" || r.cfg.Format == "discord" || r.cfg.Format == "pushover") && sendErr == nil && historyErr != nil {
+	if (r.cfg.Format == "sessionpipe" || r.cfg.Format == "telegram" || r.cfg.Format == "ntfy" || r.cfg.Format == "slack" || r.cfg.Format == "discord" || r.cfg.Format == "pushover") && sendErr == nil && historyErr != nil {
 		if r.cfg.Delivery == "pending" {
 			return errors.Join(historyErr, ErrNoRetry, ErrSessionpipeAccepted)
 		}

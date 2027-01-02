@@ -197,7 +197,7 @@ func Check(bundle, record []byte) (Checked, error) {
 	var b Bundle
 	dec := json.NewDecoder(bytes.NewReader(bundle))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&b) != nil || dec.More() || b.BundleVersion != BundleVersion || b.Envelope.PayloadType != PayloadType ||
+	if dec.Decode(&b) != nil || dec.Decode(new(any)) != io.EOF || b.BundleVersion != BundleVersion || b.Envelope.PayloadType != PayloadType ||
 		len(b.Envelope.Signatures) != 1 || len(b.VerificationMaterial.PublicKeys) != 1 {
 		return Checked{}, ErrBundleShape
 	}

@@ -523,7 +523,7 @@ Not checked with any real program: a signed-in turn, the replay after `session/l
 
 ## sessionpipe (observed, v0.3.0)
 
-An observed target: one agent session that [sessionpipe](sessionpipe.md#observed-sessions) reports, read from a tier-0 file sink. looptender never re-prompts or stops it, and sends it nothing unless `send` opts in to idle wakes.
+An observed target: one agent session that [sessionpipe](sessionpipe.md#observed-sessions) reports, read from a tier-0 file sink. By default looptender does not send to, wake, re-prompt or stop it; the `send` field below turns on the [wake options](sessionpipe.md#waking-an-observed-session-opt-in).
 
 | Field | Required | Meaning |
 | --- | --- | --- |

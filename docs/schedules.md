@@ -39,6 +39,10 @@ looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
   it), unaffected by time zones.
 - Fires are at least 15 minutes apart; a trigger that fires more often is
   refused.
+- A single value with a step runs to the end of the field: `0 9/2 * * *` means
+  9:00, 11:00 and so on to 23:00. `9/1` means every hour from 9:00 (up to
+  v0.6.0 it meant 9:00 only). A schedule saved with a step of one that way does
+  not run until you review it and enable it again; write `9` for 9:00 only.
 - `--missed coalesce` (default) runs once for slots missed while the computer
   slept or no executor ran; `--missed skip` runs only a slot less than 10
   minutes late. Missed slots are recorded either way.

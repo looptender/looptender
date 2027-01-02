@@ -1,0 +1,1 @@
+- The away progress bar now keeps items in merge date order when an item without a date sits among them; undated items go last.

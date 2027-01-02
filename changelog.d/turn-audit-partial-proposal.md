@@ -1,0 +1,1 @@
+- A turn audit proposal that could not be written completely is removed, so the next audit writes it again.

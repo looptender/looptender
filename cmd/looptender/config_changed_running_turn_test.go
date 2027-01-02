@@ -37,6 +37,15 @@ func (r *runningTurn) phase(t *testing.T) runner.Phase {
 	return st.Phase
 }
 
+func (r *runningTurn) ends(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); r.phase(t) == runner.Running; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the turn still runs")
+		}
+	}
+}
+
 func newRunningTurn(t *testing.T, target, agent string) *runningTurn {
 	t.Helper()
 	return newRunningTurnOf(t, target, agent, "#!/bin/sh\ncase \"$*\" in --version|\"login status\") exit 0 ;; esac\ncat >/dev/null\nsleep 60\n")
@@ -150,7 +159,7 @@ func TestAStopEndsTheRunningTurnOfAHeadlessLoopWhoseConfigurationChanged(t *test
 				if code != exitOK || !strings.Contains(text, saysEnded(how)) || strings.Contains(text, "does not end a running turn") {
 					t.Errorf("%d %s", code, text)
 				}
-				waitUntil(t, "the turn to end", func() bool { return r.phase(t) != runner.Running })
+				r.ends(t)
 				if ctl := holdsOf(t, r.dir); !ctl.Stop {
 					t.Errorf("not saved: %+v", ctl)
 				}

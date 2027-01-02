@@ -218,12 +218,7 @@ func sourceEvidence(sel Selection) ([]fileEvidence, error) {
 	if e != nil {
 		return nil, ErrUnavailable
 	}
-	resolve := func(p string) string {
-		if filepath.IsAbs(p) {
-			return filepath.Clean(p)
-		}
-		return filepath.Join(filepath.Dir(sel.ConfigPath), p)
-	}
+	resolve := func(p string) string { return config.ResolvePath(filepath.Dir(sel.ConfigPath), p) }
 	if resolve(cfg.Loop.StateDir) != sel.StatePath {
 		return nil, ErrUnavailable
 	}

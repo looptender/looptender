@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/diskspace"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -98,5 +99,19 @@ func TestInitDryRunSummaryPromisesNoCommands(t *testing.T) {
 	}
 	if !strings.Contains(out, "Dry run: nothing is written, so no doctor or start command is printed.") || strings.Contains(out, "run doctor, then start") {
 		t.Fatalf("dry run summary:\n%s", out)
+	}
+}
+
+func TestStatusSummaryNamesANearlyFullDiskOnlyAtTheCriticalLevel(t *testing.T) {
+	for level, want := range map[string]string{
+		diskspace.Critical: "summary:   enabled; active; disk nearly full\n",
+		diskspace.Low:      "summary:   enabled; active\n",
+		diskspace.OK:       "summary:   enabled; active\n",
+	} {
+		var b bytes.Buffer
+		printStatusSummary(&b, statusOut{ControlState: "enabled", Runtime: runtimeStatus{Reason: "active"}, DiskSpace: diskSpaceStatus{Level: level}}, state.File{})
+		if !strings.HasPrefix(b.String(), want) {
+			t.Errorf("%s: %s", level, b.String())
+		}
 	}
 }

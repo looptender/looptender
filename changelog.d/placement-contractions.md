@@ -1,0 +1,1 @@
+- Memory placement now reads `can't` and `shan't` as rule words, like `cannot` and `shall`, so it no longer proposes removing the index line of a reference or project note whose only rule wording is one of those.

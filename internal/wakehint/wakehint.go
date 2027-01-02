@@ -27,6 +27,7 @@ const (
 	MaxSeenEventIDs    = 64
 	MaxRecentDelays    = 32
 	RateWindow         = time.Hour
+	clockTolerance     = time.Minute
 	maxRecordBytes     = 256 * 1024
 )
 
@@ -778,7 +779,7 @@ func pruneTriggers(triggers []time.Time, now time.Time) []time.Time {
 	var kept []time.Time
 	for _, t := range triggers {
 		u := t.UTC()
-		if u.After(cutoff) {
+		if u.After(cutoff) && u.Sub(now) <= clockTolerance {
 			kept = append(kept, u)
 		}
 	}
@@ -797,7 +798,7 @@ func rateLimitRetryAfter(f File, pol Policy, now time.Time) time.Duration {
 	var retry time.Duration
 	if !f.LastTriggeredAt.IsZero() {
 		elapsed := now.Sub(f.LastTriggeredAt.UTC())
-		if elapsed < pol.MinInterval {
+		if elapsed < pol.MinInterval && elapsed >= -clockTolerance {
 			retry = pol.MinInterval - elapsed
 		}
 	}

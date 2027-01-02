@@ -1,0 +1,1 @@
+- The check of proposed memory notes also covers values assigned to names with a prefix, such as `DB_PASSWORD=`. Placeholders such as `EXAMPLE_TOKEN=<your token>` pass, and saved notes are not affected.

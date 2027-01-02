@@ -108,7 +108,7 @@ func TestShutdownLostReplyIsUnknown(t *testing.T) {
 	}
 	defer s.Close()
 	var accepted atomic.Bool
-	s.EnableShutdown(func(ShutdownRequest) error { accepted.Store(true); time.Sleep(250 * time.Millisecond); return nil })
+	s.EnableShutdown(func(ShutdownRequest) error { accepted.Store(true); time.Sleep(1200 * time.Millisecond); return nil })
 	snap, err := Query(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)

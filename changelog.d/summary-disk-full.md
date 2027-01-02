@@ -1,0 +1,1 @@
+- The `summary:` line of `looptender status` says "disk nearly full" when less than 100 MiB is free.

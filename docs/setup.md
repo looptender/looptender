@@ -329,7 +329,7 @@ A native lane never gets the coordinator's writable folders. The profile writes 
 
 - The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
 - `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
-- It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`) that looptender does not wake. With [`--wake-when-idle`](sessionpipe.md#turning-wakes-on-at-setup) it is written, and `--no-idle-spacing` is refused.
+- It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender does not wake by default ([wake options](sessionpipe.md#waking-an-observed-session-opt-in)). With [`--wake-when-idle`](sessionpipe.md#turning-wakes-on-at-setup) it is written, and `--no-idle-spacing` is refused.
 
 **The connectivity check in a new setup (after v0.6.0, not in a release yet).** By default `init` writes no [`network`](configuration.md#network) setting, so the loop asks the default address before a wake. Two options write one into the new configuration, for a machine or network that cannot reach the default, such as a virtual machine or a container with an allow list:
 

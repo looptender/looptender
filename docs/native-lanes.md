@@ -21,6 +21,26 @@ This page describes `main`, which runs headless Claude Code and Codex lanes. By 
 coordinator's provider: a loop whose primary route is Codex gets Codex lanes,
 and a Claude Code loop keeps Claude Code lanes.
 
+## Antigravity lane review
+
+A person can review and enable Antigravity lanes with the same caps below. The
+primary route selects the provider by default. For an Antigravity fallback,
+choose `--provider antigravity`. Only routes where a person explicitly set
+[`antigravity.mode: accept-edits`](antigravity.md#permission-mode) qualify.
+**Starts remain blocked** until one approved live turn proves that the lane
+can edit a file and write its handoff. Enabling lanes does not run that trial.
+
+The [stand-in tests](design/antigravity-lanes.md) cover these rules.
+
+- The lane uses its worktree and adds only its handoff folder with
+  `--add-dir`. It keeps the route's sandbox setting. File edits are allowed.
+  Commands still ask unless your own rules allow them.
+- A permission request or form question cancels the turn. The lane waits for
+  a person and is announced once. Looptender never supplies an answer.
+- Antigravity sessions on the device share one login and allowance. A spent
+  model family window defers the start with exit 75. A limit during a turn
+  holds the lane on its route. A refusal stays a refusal.
+
 ## Enable, with caps
 
 Spawning is off until a person enables it for the loop, from an ordinary
@@ -385,8 +405,8 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   settings. Before you enable lanes, list those in the repository's own
   settings with `git config --local --get-regexp '^filter[.]'` and remove any
   you do not need.
-- Grok Build, Antigravity and other ACP routes are refused as not supported
-  yet.
+- Antigravity starts await the [live trial](#antigravity-lane-review).
+  Grok Build and other ACP routes remain unsupported.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
   100 characters, in parts that start with a letter or digit. It is
   published in the lane's [record](#records), so name branches

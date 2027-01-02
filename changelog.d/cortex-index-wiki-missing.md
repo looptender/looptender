@@ -1,0 +1,1 @@
+- The Cortex index check now reports a `[[name.md]]` link whose file does not exist as a missing target.

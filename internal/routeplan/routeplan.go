@@ -750,7 +750,7 @@ func computeArmed(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, now t
 		}
 		if r.Reachable {
 			backupReachable++
-		} else if firstSkipReason == "" {
+		} else if firstSkipReason == "" || firstSkipReason == ReasonSkippedDisabled {
 			firstSkipReason = r.SkipReason
 		}
 		if backupSkipReason(r, hostIsChat, budget, now, true) == "" {

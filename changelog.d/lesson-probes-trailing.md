@@ -1,0 +1,1 @@
+- Lesson probe files with a stray `}` or `]` and any further text after the closing brace are now refused as `probes_invalid` instead of being read up to the brace.

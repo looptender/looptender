@@ -1,0 +1,1 @@
+- An observed session's ordinary idle wake that is held back because the saved limit record names a limit the check could not confirm now says so in `status` and `doctor`, and that the next check tries again. Before, the reason spoke of a reset. The setup, configuration and context import pages now say an observed session is not woken by default and link to the wake options.

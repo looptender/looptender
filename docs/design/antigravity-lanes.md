@@ -1,8 +1,8 @@
 # Antigravity lanes
 
-Slice 1 is built for coordinator routes and tested with stand-ins. Antigravity lanes remain unavailable.
+Coordinator routes and the lane path are built and tested with stand-ins. A person can review and enable lanes. Starts still await the live trial.
 
-Lanes on Antigravity are slice 2 of [lanes on every provider](lanes-every-provider.md#slices) and of [ACP lanes](acp-lanes.md#5-slices), and those pages hold the decisions. Today `lanes spawn` refuses the route as not supported ([native lanes](../native-lanes.md)). This note checks those decisions against the installed `agy 1.6.5` and records the remaining work.
+Lanes on Antigravity are slice 2 of [lanes on every provider](lanes-every-provider.md#slices) and of [ACP lanes](acp-lanes.md#5-slices), and those pages hold the decisions. Today `lanes spawn` refuses to start the route pending that trial ([native lanes](../native-lanes.md)). This note checks those decisions against the installed `agy 1.6.5` and records the remaining work.
 
 ## Already decided
 
@@ -28,17 +28,17 @@ From `agy acp --help` and sandboxed stand-in runs on macOS arm64, 2026-12-30: sc
 
 ## What that changes
 
-1. **The person chooses the mode.** The [route setting](../antigravity.md#permission-mode) applies to coordinators today. A future lane must have an explicit mode that lets it edit.
-2. **`accept-edits` covers edits, not commands.** By its description a lane in `accept-edits` still asks before a command, unless the person's own `agy` permission rules allow it. A lane that runs a test would then hold as waiting on a person. That is the decided behaviour, but it limits what an Antigravity lane can finish alone, and `lanes enable` should say so.
+1. **The person chooses the mode.** The [route setting](../antigravity.md#permission-mode) applies to coordinators today. A lane must have an explicit mode that lets it edit.
+2. **`accept-edits` covers edits, not commands.** By its description a lane in `accept-edits` still asks before a command, unless the person's own `agy` permission rules allow it. A lane that runs a test would then hold as waiting on a person. That is the decided behaviour, but it limits what an Antigravity lane can finish alone, and `lanes enable` says so.
 3. **The handoff folder has two ways in.** The decided `--add-dir` works at process start and the factory already builds it from `add_dir`. `additionalDirectories` on `session/new` also exists, but only for a new session. The flag is simpler and applies to resumed turns too.
 4. **Sharing one login looks possible, not proven.** Opening and resuming at once works. Two turns reaching the model at once, and what that does to the shared usage window, were not run.
 
 ## Slices
 
 1. Built for coordinators. Looptender checks the configured mode after each open, before sending a prompt.
-2. Lanes: accept an Antigravity route with `mode: accept-edits` in the lane route checks, build the lane's agent with the worktree as its working directory and the handoff folder in `add_dir`, start and settle through the ACP runner, and write the ACP session identity into the lane record.
-3. A permission request, or a question sent as an ACP form once that hold is built, settles the lane as `waiting` on a person. A spent usage reading refuses `lanes spawn` with exit 75; a limit during a turn holds the lane.
-4. `lanes enable` shows the mode, the added folder, that commands still ask, and that lanes spend the coordinator's Antigravity allowance.
+2. Built behind the start check. The lane uses the coordinator's ACP runner with its own worktree and handoff folder. Settlement saves the ACP session UUID in the existing lane record.
+3. Tested with stand-ins. Permission requests and form questions take precedence over a handoff. The lane settles as `waiting`. The notice and lane views read the blocker from the runner's permission record. A spent usage window defers the start with exit 75. A limit during the turn holds the lane.
+4. Built. The [enable review](../native-lanes.md#antigravity-lane-review) shows the mode, folders, command permissions and shared allowance.
 
 ## What stays unknown without a real turn
 
