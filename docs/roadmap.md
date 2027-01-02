@@ -1297,7 +1297,7 @@ Get to it
 
 - [ ] The menu bar item opens the panel, shows how many loops need a person, and lists each loop as a row that opens its page. (V1c)
 - [ ] A link from each supervised conversation's banner in an agent app to that loop's page. (V2c)
-- [ ] Optional start at login, as an explicit choice; never by itself. (V1d)
+- [ ] Optional start at login, as an explicit choice; never by itself. (V1d) The [design](design/menu-agent-launch.md) was accepted on 2027-01-02: a person's switch, off by default, with one setup question, and separately a menu an agent may ask for that carries no person authority. Nothing is built yet.
 
 See
 

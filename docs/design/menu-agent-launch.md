@@ -1,10 +1,13 @@
 # An agent can bring the menu up, and the menu can start at login (design)
 
-Status: **proposed, needs the owner's decision.** This page changes no code and
-no rule. It was written on 2027-01-02 against `main` at `fff563a13`. The
-[questions](#questions-for-the-owner) and the
-[proposed AGENTS.md text](#6-proposed-agentsmd-text) are written so they can be
-approved as they stand.
+Status: **accepted by the owner on 2027-01-02**, every
+[question](#questions-for-the-owner) as recommended except the timing in
+question 7: the [rule text](#6-proposed-agentsmd-text) is in AGENTS.md with this
+acceptance, ahead of the code. **Nothing on this page is built yet.** There is
+no `menu open` command, no limited menu, no Start at login switch and no setup
+question in any build. The page was written on 2027-01-02 against `main` at
+`fff563a13` and is kept as accepted; "proposed" and "recommended" below are the
+words it was accepted in.
 
 ## What this is about
 
@@ -374,11 +377,14 @@ all the time already is, in the services.
 3. **The agent's request**: the fixed word, the limited menu, the record,
    **Confirm it's you…**, the limits, and `init` in an agent's session.
 
-Each lands with the AGENTS.md sentence it needs, and not before.
+The AGENTS.md text for all three is in place from the acceptance of this page.
+It permits; it builds nothing, and each step is still its own reviewed pull
+request.
 
 ## 6. Proposed AGENTS.md text
 
-One sentence of the reach rule changes. Nothing else in AGENTS.md changes.
+Accepted as written, and in AGENTS.md since the acceptance of this page. One
+sentence of the reach rule changed. Nothing else in AGENTS.md changed.
 
 **Before:**
 
@@ -464,6 +470,12 @@ setup section.
 ## Questions for the owner
 
 Each has a recommendation; "as recommended" to all is a complete answer.
+
+**Answered on 2027-01-02.** Questions 1, 3 and 5 were answered yes, as
+recommended, each by name. Questions 2, 4, 6 and 8 follow their
+recommendations. Question 7: the text is accepted as written and went into
+AGENTS.md at once, with the acceptance, instead of in parts with each pull
+request.
 
 1. **May an agent's `init` open the menu without being asked first?**
    Recommended: yes, with **Let agents open the menu** on by default and a
