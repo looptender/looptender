@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/winbatch"
 )
@@ -52,5 +53,17 @@ func TestStatusAndDoctorSayWhyNoTurnCanBeStarted(t *testing.T) {
 	_, doctor, _ = f.run("doctor", "--json")
 	if !strings.Contains(doctor, winbatch.ErrUnsafe.Error()) || !strings.Contains(doctor, "Correct what the reason names") || strings.Contains(doctor, "start the daemon again") {
 		t.Fatalf("doctor does not say what to correct:\n%s", doctor)
+	}
+	st.StartRefused.Reason = sessionpipe.ReasonLimitUnconfirmed
+	if err := state.Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	_, status, _ = f.run("status")
+	if !strings.Contains(status, "turns:     none can be started, since 2026-11-09T12:00:00Z: "+sessionpipe.ReasonLimitUnconfirmed) {
+		t.Fatalf("status does not say the saved limit was not confirmed:\n%s", status)
+	}
+	_, doctor, _ = f.run("doctor", "--json")
+	if !strings.Contains(doctor, "this check could not confirm") || !strings.Contains(doctor, "tier-1 limits file is still written") || strings.Contains(doctor, "start the daemon again") {
+		t.Fatalf("doctor does not say what to check for an unconfirmed limit:\n%s", doctor)
 	}
 }
