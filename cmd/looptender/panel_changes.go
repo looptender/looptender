@@ -152,6 +152,23 @@ type panelChangeRequest struct {
 	Immediately bool   `json:"immediately,omitempty"`
 	DropQueued  bool   `json:"dropQueued,omitempty"`
 	AsLimit     string `json:"asLimit,omitempty"`
+	Only        []string
+}
+
+func panelReadOnlyKeys(d *json.Decoder) ([]string, bool) {
+	var only []string
+	for d.More() {
+		t, err := d.Token()
+		key, ok := t.(string)
+		if err != nil || !ok || !panelKeyPattern.MatchString(key) || slices.Contains(only, key) || len(only) == panelGroupOnlyMax {
+			return nil, false
+		}
+		only = append(only, key)
+	}
+	if t, err := d.Token(); err != nil || t != json.Delim(']') || len(only) == 0 {
+		return nil, false
+	}
+	return only, true
 }
 
 func panelReadAction(body io.Reader) (panelChangeRequest, bool) {
@@ -173,6 +190,15 @@ func panelReadAction(body io.Reader) (panelChangeRequest, bool) {
 			return req, false
 		}
 		switch key {
+		case "only":
+			if v != json.Delim('[') {
+				return req, false
+			}
+			only, ok := panelReadOnlyKeys(d)
+			if !ok {
+				return req, false
+			}
+			req.Only = only
 		case "action":
 			s, ok := v.(string)
 			if !ok {
@@ -423,7 +449,7 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 		return
 	}
 	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || req.Action == panelAccountUsageEnable || req.Action == panelAccountUsageDisable || req.Action == panelAccountQuotaAction || req.Action == panelAccountSelectionAction || req.Action == panelAccountCheckAction || req.Action == panelAccountRemoveAction || (req.AsLimit != "" && (step != "prepare" || req.Action != "resume" || key == panelGroupKey)) || (step == "prepare" && (req.Lanes || req.Immediately || req.DropQueued)) || (key == panelGroupKey && panelBuildActions[req.Action] != "") || (c.controlsOnly && panelBuildActions[req.Action] != "") {
+	if !ok || req.Action == panelAccountUsageEnable || req.Action == panelAccountUsageDisable || req.Action == panelAccountQuotaAction || req.Action == panelAccountSelectionAction || req.Action == panelAccountCheckAction || req.Action == panelAccountRemoveAction || (req.AsLimit != "" && (step != "prepare" || req.Action != "resume" || key == panelGroupKey)) || (step == "prepare" && (req.Lanes || req.Immediately || req.DropQueued)) || (len(req.Only) > 0 && (step != "prepare" || key != panelGroupKey || req.Action != "pause")) || (key == panelGroupKey && panelBuildActions[req.Action] != "") || (c.controlsOnly && panelBuildActions[req.Action] != "") {
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
@@ -444,7 +470,13 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
-		reply = c.prepareAnswering(session, key, action, wantsStudioReview(r), req.AsLimit)
+		if len(req.Only) > 0 {
+			ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)
+			reply = c.prepareGroup(ctx, session, action, wantsStudioReview(r), req.Only)
+			cancel()
+		} else {
+			reply = c.prepareAnswering(session, key, action, wantsStudioReview(r), req.AsLimit)
+		}
 	} else {
 		reply = c.confirm(session, key, action, value, holdOptions{Lanes: req.Lanes, Now: req.Immediately, DropQueued: req.DropQueued})
 	}
@@ -482,7 +514,7 @@ func (c *panelChanges) prepareAnswering(session, key, action string, studioRevie
 	ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)
 	defer cancel()
 	if key == panelGroupKey {
-		return c.prepareGroup(ctx, session, action, studioReview)
+		return c.prepareGroup(ctx, session, action, studioReview, nil)
 	}
 	if panelBuildActions[action] != "" {
 		return c.prepareBuild(ctx, session, key, action)
@@ -549,8 +581,8 @@ func (c *panelChanges) confirmBuild(f panelForm) panelChangeReply {
 	return panelChangeReply{Result: &res}
 }
 
-func (c *panelChanges) prepareGroup(ctx context.Context, session, action string, studioReview bool) panelChangeReply {
-	g, refused := panelGroupReview(ctx, c.registry, c.reader, action, c.now().UTC())
+func (c *panelChanges) prepareGroup(ctx context.Context, session, action string, studioReview bool, only []string) panelChangeReply {
+	g, refused := panelGroupReviewOnly(ctx, c.registry, c.reader, action, c.now().UTC(), only)
 	if refused != nil {
 		return panelChangeReply{Result: refused}
 	}
