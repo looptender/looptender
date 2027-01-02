@@ -44,6 +44,7 @@ const (
 	goalFileChangedSince   = "changed_since_the_review"
 	goalFileStarted        = "started"
 	goalFileStartedBeside  = "started_progress_beside"
+	goalFileChangedBeside  = "changed_since_the_review_progress_beside"
 	goalFileBesideProblem  = "progress_file_not_written"
 	goalFileReplacedBeside = "changed_since_the_review_no_progress_file"
 	goalFileRichText       = "rich_text"
@@ -86,7 +87,8 @@ var goalFileWords = map[string]string{
 	goalFileChangedInWrite:             "it changed while Looptender was adding its block, so Looptender no longer writes to it",
 	goalFileChangedSince:               "its loop started, but the file changed after the review, so Looptender does not know where the confirmed text ends; nothing more is read from it, and nothing is added to it",
 	goalFileStarted:                    "its loop started and Looptender's block is at its end",
-	goalFileStartedBeside:              "its loop started; progress is in the progress file beside it, and the goal file is never written. Text added to it now is not read: picking up a change from a goal file whose progress is beside it is not built",
+	goalFileStartedBeside:              "its loop started; progress is in the progress file beside it, and the goal file is never written",
+	goalFileChangedBeside:              "its loop started and progress is in the progress file beside it, but the goal file changed after the review, so Looptender does not know where the confirmed text ends and reads nothing more from it",
 	goalFileReplacedBeside:             "its loop started, but the goal file was changed, replaced or removed after it was last looked at, so it is not known to be the file that was reviewed and no progress file is made beside it, now or later; looptender status shows how the loop is doing",
 	goalFileBesideProblem:              "its loop started, but the progress file beside it could not be made and is not made later; looptender status shows how the loop is doing",
 	goalFileRichText:                   "it holds rich text, not plain text, so it is not offered and not changed; save it as plain text",
@@ -208,7 +210,7 @@ type goalFileRecord struct {
 }
 
 func (r *goalFileRecord) mark() goalfiles.Mark {
-	return goalfiles.Mark{BeforeBytes: r.BeforeBytes, BeforeDigest: r.BeforeDigest, Block: r.Block, PutBack: r.PutBack}
+	return goalfiles.Mark{BeforeBytes: r.BeforeBytes, BeforeDigest: r.BeforeDigest, Block: r.Block, PutBack: r.PutBack, Beside: r.Beside}
 }
 
 func (r *goalFileRecord) see(seen goalFileSeen, now time.Time) bool {
@@ -588,6 +590,21 @@ func goalFileStartedWrite(set *goalFolderSettings, g *goalFolderHandle, r *goalF
 		r.Started, r.Project, r.Retry, r.Problem, r.State = true, e.Project, false, goalFileReplacedBeside, goalFileReplacedBeside
 		return
 	}
+	_, round, _ := goalfiles.SplitKey(e.Identity)
+	var before []byte
+	content, seen, problem := g.read(r.Name)
+	if problem == "" && (seen.Device != r.Device || seen.Inode != r.Inode) {
+		problem = goalFileAnother
+	}
+	if problem == "" {
+		d := goalFileDerive(set, r, content)
+		goal, _ := goalinbox.SplitGoal(d.text, set.Phrase)
+		if d.word != "" || d.round != round || goalinbox.GoalDigest(goal) != e.GoalDigest {
+			problem = goalFileChangedSince
+		} else {
+			before = content
+		}
+	}
 	dir, err := userdir.Config("loops", e.Loop)
 	var cfg *config.Config
 	if err == nil {
@@ -600,11 +617,15 @@ func goalFileStartedWrite(set *goalFolderSettings, g *goalFolderHandle, r *goalF
 		_, err = startProgressBeside(cfg, now)
 	}
 	r.Started, r.Project, r.Retry = true, e.Project, false
-	if err != nil {
+	switch {
+	case err != nil:
 		r.Problem, r.State = goalFileBesideProblem, goalFileBesideProblem
-		return
+	case problem != "":
+		r.Beside, r.Problem, r.State = true, goalFileChangedBeside, goalFileChangedBeside
+	default:
+		r.see(seen, now)
+		r.Round, r.Beside, r.BeforeBytes, r.BeforeDigest, r.State = round+1, true, len(before), goalfiles.Digest(before), goalFileStartedBeside
 	}
-	r.Beside, r.State = true, goalFileStartedBeside
 }
 
 func goalFileStatusCommand(loop string) string {
