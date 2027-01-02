@@ -112,6 +112,9 @@ func TestAMenuThatDoesNotNotifyReplacesTheBeatOfAMenuThatIsGone(t *testing.T) {
 		{"weeks old, its process id in use again", notifyMenuBeat{Version: 1, At: now.Add(-39 * 24 * time.Hour), PID: 100}, []int{100, 200}, true},
 		{"a moment old, its process gone", notifyMenuBeat{Version: 1, At: now.Add(-time.Second), Notifying: true, PID: 100}, []int{200}, true},
 		{"just past fresh, still running", notifyMenuBeat{Version: 1, At: now.Add(-notifyMenuFresh), Notifying: true, PID: 100}, []int{100, 200}, true},
+		{"dated more than a minute ahead, still running", notifyMenuBeat{Version: 1, At: now.Add(61 * time.Second), Notifying: true, PID: 100}, []int{100, 200}, true},
+		{"dated a little ahead, still running", notifyMenuBeat{Version: 1, At: now.Add(30 * time.Second), Notifying: true, PID: 100}, []int{100, 200}, false},
+		{"no process id", notifyMenuBeat{Version: 1, At: now.Add(-time.Second), Notifying: true}, []int{200}, true},
 		{"fresh and still running", notifyMenuBeat{Version: 1, At: now.Add(-time.Second), Notifying: true, PID: 100}, []int{100, 200}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
