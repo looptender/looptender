@@ -360,6 +360,8 @@ what it reads) and its reader: **S**, **V** or **N** as
 | Files | Version | Reader |
 | --- | --- | --- |
 | `panel.json`, `takeover.json`, `notify-settings.json` | 1 | V |
+| `menu-login.json`; an unreadable or newer file reads as off and is never overwritten | 1 | V |
+| `menu-login-off.json`, a request to turn Start at login off made while `menu-login.json` could not be read; removed at the next saved change | 1 | V |
 | `clients.json`, `handoff-requests.json`, `build-update.json` | 1 | S |
 | Move and model-switch grants | 1 | S |
 | `coordinator-launches/launches.json` | 1 | V |

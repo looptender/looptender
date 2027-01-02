@@ -3,9 +3,11 @@
 Status: **accepted by the owner on 2027-01-02**, every
 [question](#questions-for-the-owner) as recommended except the timing in
 question 7: the [rule text](#6-proposed-agentsmd-text) is in AGENTS.md with this
-acceptance, ahead of the code. **Nothing on this page is built yet.** There is
-no `menu open` command, no limited menu, no Start at login switch and no setup
-question in any build. The page was written on 2027-01-02 against `main` at
+acceptance, ahead of the code. **Built so far, in source only:** Start at login
+and the setup question, in the menu, `init` and `looptender menu login`
+([what it does](../../integrations/macos/README.md#start-at-login)). **Not
+built:** Studio's switch and Overview card, the `menu open` command and the
+limited menu opened at an agent's request. The page was written on 2027-01-02 against `main` at
 `fff563a13` and is kept as accepted; "proposed" and "recommended" below are the
 words it was accepted in.
 
@@ -317,7 +319,7 @@ nothing about it gives an agent anything.
 | --- | --- | --- |
 | **Who registers** | Only the app itself, while it runs | The `looptender` program, as for the two services |
 | **Where the person sees it** | System Settings, General, Login Items, in the **Open at Login** list, by the app's name | The same page, under **Allow in the Background**; for an ad hoc build the item is shown by its program name as from an unidentified developer |
-| **What the system tells the person** | Expected: a notice that a login item was added | A "Background Items Added" notice |
+| **What the system tells the person** | A "Login Item Added" notice ([observed](#observed-since-with-a-scratch-app-on-one-mac)) | A "Background Items Added" notice |
 | **How it is turned off** | The switch in the menu or Studio, or removing it in System Settings | The switch, or the toggle in System Settings, after which the file remains but does not load |
 | **What it leaves behind** | Nothing in the person's Library | A file in `~/Library/LaunchAgents` |
 | **How the app is started** | By the system's launcher, as a double-click | As a bare program by launchd; whether the launcher then treats a later `open` as the same running app has to be checked |
@@ -341,8 +343,15 @@ With the login item:
   `looptender`. The menu brings the system's registration in line with it each
   time it starts and when the setting changes: registers when the setting is
   on and the system says it is not registered, unregisters when it is off.
-- Before an update relaunch the old build unregisters and the new one
-  registers, inside the existing update flow and its checks.
+  (As built after review: it registers only once, right after a person turns
+  the setting on. Later, "on" with no entry means the person removed it, in
+  any build, and the menu turns the setting off instead of registering.)
+- An update relaunch registers nothing. The system keeps one entry for the
+  app's identifier, so the new build finds it listed and leaves it alone;
+  re-registering would only repeat the system's notice. (As first written,
+  this page had the old build unregister and the new one register; the
+  [experiment](#observed-since-with-a-scratch-app-on-one-mac) showed that is
+  not needed.)
 - When System Settings says the person removed or disabled the item, the menu
   turns the setting off and says so once. The system's list wins; Looptender
   does not put it back.
@@ -470,6 +479,26 @@ nothing:
   tells a desktop session from an SSH or background one; it does not tell an
   agent from a person, and the design does not use it for that.
 - The console user was the calling user.
+
+### Observed since, with a scratch app on one Mac
+
+A person ran the login item experiment with a scratch app of its own
+identifier, signed only for that computer, in two build folders:
+
+- `SMAppService.mainApp` registered it with no approval prompt.
+- macOS posted its own notice, "Login Item Added", saying the app will open
+  when the person logs in and where to manage it. A person who turns Start at
+  login on sees that notice.
+- The status followed the app's identifier, not the build folder: the second
+  build read "enabled" before it had registered anything. System Settings
+  showed one entry after the registration moved to the second build.
+- Unregistering from either build removed the entry.
+
+So a build that finds the entry already listed registers nothing, which also
+means moving to a new build posts no second notice. Not observed in that run:
+the app being started by a login (no logout was made), and so which build
+folder the system starts after an update. Both are a person's check on the
+real menu app. The launchd fallback stays designed and unbuilt.
 
 ### Not verified, and what would verify it
 
