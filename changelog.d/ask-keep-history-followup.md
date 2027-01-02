@@ -1,0 +1,1 @@
+- Ask no longer writes a conversation that was started while history was not being kept to disk when keeping history is turned on again and a follow-up is asked. The conversation, with its follow-ups, stays in memory only while Studio runs.

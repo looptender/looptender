@@ -1,0 +1,1 @@
+- Cortex usage logging no longer loses the next event when an earlier write left the log ending in a partial line.

@@ -1,0 +1,1 @@
+- Legacy daemon retirement now expands `~/` in `state_dir` and `fallbacks` as the configuration loader does, instead of refusing such a configuration as unavailable.

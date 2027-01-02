@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -87,7 +88,10 @@ func ParseProbes(raw []byte) (Probes, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || d.More() {
+	if d.Decode(&p) != nil {
+		return p, ErrProbesInvalid
+	}
+	if _, err := d.Token(); err != io.EOF {
 		return p, ErrProbesInvalid
 	}
 	if p.TopK == 0 {

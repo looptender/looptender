@@ -1,0 +1,1 @@
+- A signed lane record is read only when nothing but white space follows it in its file.

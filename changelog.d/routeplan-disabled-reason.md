@@ -1,0 +1,1 @@
+- The route plan no longer says all backup routes are disabled when only an earlier one is and a later one cannot take over for another reason.

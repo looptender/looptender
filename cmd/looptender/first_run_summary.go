@@ -8,6 +8,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/diskspace"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -18,7 +19,11 @@ func printStatusSummary(w io.Writer, out statusOut, st state.File) {
 	if out.ControlState == "awaiting user" && observedSessionEnded(&out) {
 		reason = "the observed session ended; " + reason
 	}
-	fmt.Fprintf(w, "summary:   %s; %s\n", out.ControlState, reason)
+	disk := ""
+	if out.DiskSpace.Level == diskspace.Critical {
+		disk = "; disk nearly full"
+	}
+	fmt.Fprintf(w, "summary:   %s; %s%s\n", out.ControlState, reason, disk)
 	switch c := st.LastCheck; {
 	case out.stateUnreadable:
 		fmt.Fprintf(w, "%slast check: unavailable (state.json could not be read)\n", summaryIndent)

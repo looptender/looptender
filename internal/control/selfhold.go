@@ -63,6 +63,9 @@ func SaveSelfHold(stateDir, name string, h SelfHold) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
+	if len(b) >= selfHoldLimit {
+		return errors.New(name + " would be too large to read back")
+	}
 	return writeAtomic(filepath.Join(stateDir, name), append(b, '\n'), 0o600)
 }
 

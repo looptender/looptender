@@ -3,6 +3,7 @@ package schedule
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -91,6 +92,20 @@ func (c compiled) next(after time.Time) (time.Time, bool) {
 	}
 	k := after.Sub(c.anchor)/c.every + 1
 	return c.anchor.Add(k * c.every), true
+}
+
+func (t Trigger) singleStep() bool {
+	if t.Kind != KindCron {
+		return false
+	}
+	for _, item := range strings.FieldsFunc(t.Cron, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+		value, step, ok := strings.Cut(item, "/")
+		n, err := strconv.Atoi(step)
+		if ok && err == nil && n == 1 && value != "*" && !strings.Contains(value, "-") {
+			return true
+		}
+	}
+	return false
 }
 
 func (t Trigger) Validate(now time.Time) error {
