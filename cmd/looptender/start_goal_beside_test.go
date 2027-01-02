@@ -491,12 +491,12 @@ func TestProgressRecordSavedShape(t *testing.T) {
 	at := time.Date(2027, 1, 2, 9, 30, 0, 0, time.UTC)
 	rec := progressRecord{Version: 1, Loop: "example-loop", Path: "/example/loops/example-loop/progress.md", GoalFile: "/example/project/plan.txt", CreatedAt: at, MessageDiffered: true,
 		Beside: &progressBeside{Path: "/example/project/plan.progress.md", Device: 7, Inode: 9, Mark: "0011223344556677", Empty: true, Problem: besideNotFound},
-		Checks: []progressCheck{{At: at, State: "active", Action: "wake", Failed: true}}}
+		Checks: []progressCheck{{At: at, State: "active", Action: "wake", Failed: true}}, Answers: "Add a fictional page."}
 	got, err := json.Marshal(rec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"version":1,"loop":"example-loop","path":"/example/loops/example-loop/progress.md","goalFile":"/example/project/plan.txt","createdAt":"2027-01-02T09:30:00Z","messageDiffered":true,"beside":{"path":"/example/project/plan.progress.md","device":7,"inode":9,"mark":"0011223344556677","empty":true,"problem":"not_found"},"checks":[{"at":"2027-01-02T09:30:00Z","state":"active","action":"wake","failed":true}]}`
+	want := `{"version":1,"loop":"example-loop","path":"/example/loops/example-loop/progress.md","goalFile":"/example/project/plan.txt","createdAt":"2027-01-02T09:30:00Z","messageDiffered":true,"beside":{"path":"/example/project/plan.progress.md","device":7,"inode":9,"mark":"0011223344556677","empty":true,"problem":"not_found"},"checks":[{"at":"2027-01-02T09:30:00Z","state":"active","action":"wake","failed":true}],"answers":"Add a fictional page."}`
 	if string(got) != want {
 		t.Fatalf("the saved shape of %s changed; update docs/design/saved-state-policy.md with it:\n%s", progressRecordName, got)
 	}
