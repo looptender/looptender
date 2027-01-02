@@ -45,6 +45,25 @@ type studioAskReader struct{ api *studioAPI }
 func (r studioAskReader) Snapshot(ctx context.Context) (json.RawMessage, error) {
 	return r.api.snapshot(ctx)
 }
+func (r studioAskReader) Records(ctx context.Context) ask.Records {
+	var out ask.Records
+	if ctx.Err() != nil || r.api == nil {
+		return out
+	}
+	if r.api.schedules != nil {
+		if doc, err := r.api.schedules.build(false); err == nil {
+			for _, item := range doc.Schedules {
+				out.Schedules = append(out.Schedules, ask.CatalogSchedule{ID: item.ID, Name: item.Name, Enabled: item.Enabled})
+			}
+		}
+	}
+	if r.api.reader != nil && menuLoginOffered() {
+		st := readMenuLoginState(panelClientsDir(r.api.reader.panelDir))
+		out.StartAtLogin = st.Problem == "" && st.StartAtLogin
+	}
+	return out
+}
+
 func (r studioAskReader) LimitsPlan(ctx context.Context) (json.RawMessage, error) {
 	d := r.api.reader
 	p, err := buildLimitsPlan(ctx, limitsPlanOptions{directory: d.directory, accountsDir: d.accountsDir, routerDir: d.routerDir, now: d.clock(), staleAfter: d.staleAfter})

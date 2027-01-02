@@ -34,6 +34,10 @@ type Reader interface {
 	MemoryRecord(ctx context.Context, id string) (json.RawMessage, error)
 }
 
+type RecordReader interface {
+	Records(ctx context.Context) Records
+}
+
 type Call struct {
 	ID     string    `json:"id"`
 	Tool   string    `json:"tool"`

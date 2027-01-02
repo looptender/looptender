@@ -7,6 +7,8 @@ import (
 
 func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot))
+	cat.AwayActive = true
+	cat = cat.WithRecords(Records{Schedules: []CatalogSchedule{{ID: "sch-nightly", Name: "Nightly triage", Enabled: true}, {ID: "sch-audit", Name: "Six-hour audit"}}, StartAtLogin: true})
 	const loop, held = "l000000000001", "l000000000002"
 	classes := []struct {
 		class    string
@@ -19,6 +21,8 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 			`{"kind":"work","action":"start_coordinator"}`,
 			`{"kind":"schedule","action":"enable","id":"example-schedule"}`,
 			`{"kind":"schedule","action":"add_schedule"}`,
+			`{"kind":"schedule","action":"enable","name":"Six-hour audit"}`,
+			`{"kind":"schedule","action":"run","name":"Nightly triage"}`,
 			`{"kind":"limits","action":"check","key":"` + loop + `"}`,
 			`{"kind":"loop","action":"lanes_new_provider","key":"` + loop + `"}`,
 		}},
@@ -66,6 +70,8 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 			`{"kind":"away","action":"start","level":"routine"}`,
 			`{"kind":"away","action":"raise","level":"extended"}`,
 			`{"kind":"loop","action":"away_start","key":"` + loop + `"}`,
+			`{"kind":"away","action":"start"}`,
+			`{"kind":"away","action":"end","level":"unleashed"}`,
 		}},
 		{"changes Ask itself", []string{
 			`{"kind":"ask","action":"set_routes"}`,
@@ -89,6 +95,8 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 			`{"kind":"lane","action":"cleanup","key":"` + loop + `"}`,
 			`{"kind":"goals","action":"setup"}`,
 			`{"kind":"settings","action":"set_menu_start_at_login","enabled":true}`,
+			`{"kind":"settings","action":"set_menu_start_at_login"}`,
+			`{"kind":"settings","action":"answer_menu_start_at_login_not_now"}`,
 		}},
 	}
 	for _, c := range classes {

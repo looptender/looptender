@@ -3161,7 +3161,7 @@ found", and one or two sentences for a tooltip. Studio shows `reason` with
 `detail` as its tooltip.
 
 When present, `answer.prepare` is a single core-validated, non-executing action
-proposal (`kind`, `action`, target fields `key` or `account` / `reservePercent`
+proposal (`kind`, `action`, target fields `key`, `id` (a schedule) or `account` / `reservePercent`
 / `enabled`, core-generated `target`, `title` and `summary`, `preparePath`,
 `confirmPath`, `prepareBody`, `confirmBody`, and optional
 `requiresAllowChanges`). Studio uses `preparePath` / `prepareBody` and
