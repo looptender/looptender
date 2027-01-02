@@ -8,9 +8,11 @@ and the setup question, in the menu, `init` and `looptender menu login`
 ([what it does](../../integrations/macos/README.md#start-at-login)); and
 `looptender menu open` and `menu status` for a person, with the offer at the
 end of `init` in a person's terminal
-([what it does](../../integrations/macos/README.md#opening-the-menu-from-a-terminal)).
+([what it does](../../integrations/macos/README.md#opening-the-menu-from-a-terminal));
+and Studio's switch in Settings and its question on Overview
+([what they do](../../integrations/macos/README.md#start-at-login)).
 An agent's session is refused by `menu open` until the limited menu exists.
-**Not built:** Studio's switch and Overview card, and the limited menu opened
+**Not built:** the limited menu opened
 at an agent's request with its limits, its record fields and `init` in an
 agent's session. The page was written on 2027-01-02 against `main` at
 `fff563a13` and is kept as accepted; "proposed" and "recommended" below are the
