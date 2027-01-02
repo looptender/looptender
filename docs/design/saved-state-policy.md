@@ -275,6 +275,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | `continued-from.json`, `succeeded-by.json`, `successor-thread.json` | 1 | V | |
 | `decisions-record.json`, `shared-rules-record.json`, `feedback-records.json`, `memory-dir.json`, `review-level.json`, `context-import.json` | 1 | V | |
 | `goal.json` | 1 | S | Follows the state format |
+| `goal-text.json`, with the text it describes in `goal.md` | 1 | S | Unreleased. Does not follow the state format. A record of another version, or with a field this build does not know, is not read or rewritten: nothing is sent and the loop holds for a person. `goal.md` is plain text with no version; it is sent only while it matches the record's digest and length |
 | `assignments.json` | 1 to 4 | S | |
 | `migration-review.json` | 1 | S | |
 | `replies.json` | 1 | V | |

@@ -2195,7 +2195,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Fifteen tests run the observed path against a real sessionpipe program instead of
+Eighteen tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2227,17 +2227,25 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramDeliversAWakeToAStandInAgent`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a session of a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) | A session written to a moment ago: refused with code `harness`, no turn started, the next wake held. The same session once idle: the stand-in runs one turn that starts with the wake text, the wake is recorded as answered, and the next wake is not held |
 | [`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered`](../internal/adapter/sessionpipe/real_program_test.go) | Delivers a wake to the stand-in agent, which is kept answering | While the first wake is answered its record says delivering and a second wake is not started, so the stand-in gets one turn; once it answers, the record says answered and nothing is pending ([below](#a-second-wake-while-the-first-is-answered)) |
 | [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
-| [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then gone and held ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
+| [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then closed: nothing held and nothing sent ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
+| [`TestAWakeSetupIsRefusedByTheRealSessionpipeProgramUntilBothStepsAreDone`](../cmd/looptender/init_sessionpipe_wake_program_test.go) | Refuses the wakes of a loop made with `init --wake-when-idle` | `ask_off`, then `folder`, and nothing delivered ([below](#a-wake-setup-the-real-program-refuses)) |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
-| [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop holds at the end and reads on after a person's `resume`; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
+| [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop waits at the end and carries on by itself when the session starts again; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestRealProgramAnswersAWakeFromACopy`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a Claude Code session of the [stand-in agent program](#a-wake-answered-by-a-copy) | Nothing holds the session: the stand-in resumes it in place and the wake is recorded as answered. A live process holds it: sessionpipe runs the stand-in with `--fork-session`, its result names the copy, the wake is recorded as answered by a copy with no ID or text kept, the next wake is held with no time limit until a release, and nothing is sent to the copy. The look before a wake is replaced here, since it would stop both wakes; with it, the open session gets nothing |
 | [`TestRealProgramWakesASessionThatIsListening`](../internal/adapter/sessionpipe/real_program_test.go) | Runs `wait --session <id>` for the same open Claude Code session, and answers `control status --json` and the ask | Without the wait the session is not in `waiting`; with it, it is, the wait prints the wake, and no copy is started |
 | [`TestRealProgramTierOneFileGivesTheLimitAndNothingElse`](../internal/adapter/sessionpipe/real_program_test.go) | With a second sink at tier 1 on a file created private: writes both files for a turn with a tool call and a permission notification that ends well, a status-line usage reading with the five-hour window spent, a turn that fails with `rate_limit`, and a turn that fails with `server_error` | The reader reports idle, then an idle usage limit with the reading's reset time, then an errored turn of class rate_limit with that reset, then class unknown with no reset. The tier-1 file holds the tool name, the permission words and the folder; neither record keeps them, and the state folder holds only the two records |
 | [`TestDoctorReadsTheRealTierOneSink`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `status --json` with both sinks, then appends to the limits file | Doctor's sink step still reads the tier-0 sink, its limits sink step reads the tier-1 one, and off Windows the limits file is private before and after the program writes to it |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
+| [`TestSetupAddsItsSinkToTheRealSessionpipeProgram`](../cmd/looptender/init_sessionpipe_sink_program_test.go) | Lists its sinks and adds one when setup runs its `sink add` command after a `yes` | With a sink of the same name for another file, setup runs nothing and sessionpipe's configuration is unchanged byte for byte. After `sink remove looptender`, setup adds it, and the session's next event is written to the new loop's events file |
+| [`TestFinishAddsItsSinkToTheRealSessionpipeProgram`](../cmd/looptender/init_sessionpipe_sink_program_test.go) | Adds the sink when `looptender finish` runs its `sink add` command after a `yes` | The loop is on, its lanes are on, sessionpipe lists the sink, and the session's next event reaches the loop's file. On Windows, where `finish` is refused, it checks the refusal instead and that sessionpipe lists no such sink |
 
-A fourteenth test needs no program:
+The setup tests supply answers through a test reader and simulate terminal
+eligibility. A Windows pass verifies the program interaction. Interactive
+confirmation requires a terminal that can discard and report queued input,
+currently supported on macOS and Linux.
+
+A nineteenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2245,23 +2253,46 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the fifteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the nineteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
-checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all fifteen tests pass by name, so a
-skipped test cannot pass it. Each run also carries four controls that must fail:
+checks, the Sessionpipe setup, the tested-versions record, the helper or the workflow, and by hand. It
+is not a required check. A job fails unless all nineteen tests pass by name, so a
+skipped test cannot pass it. The `finish` test is new in that list: it has passed on
+`ubuntu-24.04` in [one job](https://github.com/looptender/looptender/actions/runs/53270616276/job/164970143709)
+on `1bf374db3`, and its Windows form, which checks the refusal, has not run yet. Each run also carries four controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
-| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests and the copy test would be skipped |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests, the copy test, the listening test and the refused wake setup would be skipped |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier. This still holds with limits on: tier 1 is read only from the separate limits file |
 | The real program's limits sink added at tier 2 (`LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER=2`) | The limits reader must refuse a file above tier 1 from the real program, so no class is read, and doctor must report that sink's tier |
+
+### A wake setup the real program refuses
+
+[`TestAWakeSetupIsRefusedByTheRealSessionpipeProgramUntilBothStepsAreDone`](../cmd/looptender/init_sessionpipe_wake_program_test.go)
+makes a loop with `init --agent sessionpipe --wake-when-idle`, answers `yes`,
+and runs `enable`, `tick` and `status` on it. It never delivers a wake: no
+folder is allowed at any point, and the session belongs to the
+[stand-in agent](#a-wake-delivered-to-a-stand-in-agent), which must receive
+nothing.
+
+| Step | What is checked |
+| --- | --- |
+| Asking off, the service running | The check's wake is refused as `ask_off`; the next check and `status` say so |
+| Asking on, no folder allowed, then a turn of the session | The next wake is refused as `folder`; the next check and `status` say so |
+| The end | The stand-in agent received no turn, and the session's events are only those of the test's own hooks |
+
+The service does not start while asking is off and nothing else needs it, so
+the test starts it with asking on and then changes `ask` in the scratch home's
+own `control.json`. It does not run `sessionpipe ask off`, which can also remove
+the person's background service. On a computer where asking was never turned
+on, the refusal is `no_daemon`.
 
 ### A session that ends and starts again
 
 [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go)
-runs `enable`, `tick`, `status`, `doctor` and `resume` on an observed loop
+runs `enable`, `tick`, `status` and `doctor` on an observed loop
 while the real program's hook writes one fictional session's events: a start,
 an end, a start with source `resume` under the same id, then a prompt. The
 workflow above runs it with the other real-program tests and requires it to
@@ -2270,20 +2301,28 @@ pass by name.
 | Step | What is checked |
 | --- | --- |
 | Session started | The check reads idle; doctor's `session` check is ok, "reads between turns now" |
-| Session ended | Doctor warns that the next check holds the loop; the check holds it for a person |
-| Session started again, loop still held | The check reads nothing ("not observed") and `status` still says awaiting user; doctor warns that the session reads between turns while the loop is held |
-| A person's `resume`, then a prompt | The checks read idle, then working; doctor's `session` check is ok |
+| Session ended | Doctor warns that the chat is closed and the loop is not held; the check and `status` say "chat closed; carries on when it is opened again" |
+| Session started again, then a prompt | With no `resume`, the checks read idle, then working; doctor's `session` check is ok |
 | Every doctor run | The reader's record is the same bytes before and after |
 
-**Local run, 2026-12-30.** Passed on macOS arm64 against the sessionpipe 0.22.1
+**Reopen checks with fictional files.** On 2027-01-01, the macOS race
+tests [for a restricted turn](../internal/supervise/observed_lanes_test.go)
+and [for a reset](../internal/supervise/observed_reset_test.go) passed with
+simulated sends. They cover staggered file updates, an older closed record
+outside the read window, a second unnamed turn, and a heartbeat after
+reopening with a due reset or a missing limits file. These checks do not
+run the Sessionpipe program.
+
+**Earlier local run, 2026-12-30.** This run predates the change from a hold
+to waiting for the same chat. It does not verify the revised expectations
+above. Passed on macOS arm64 against the sessionpipe 0.22.1
 npm package. Two controls were run by hand and failed as they should: with the
 doctor check not called, the test failed at the first `session` check; with the
 read keeping its place, it failed with "doctor changed the reader's record".
 
 **Not covered.** A real agent ending and continuing a session: the hook
 payloads are fictional. Whether each harness keeps the same session id when a
-session is opened again is the harness's behaviour and is not tested here. The
-hold is not lifted automatically.
+session is opened again is the harness's behaviour and is not tested here.
 
 **To move to a newer sessionpipe:** change the version in
 [`package.json`](../internal/testsessionpipe/program/package.json), run
@@ -2499,8 +2538,8 @@ with source `resume`, `UserPromptSubmit`, then, once it answers, `Stop` and
 | --- | --- |
 | One `tick`, the session idle | The check wakes it; the stand-in runs one turn |
 | A `tick` while the stand-in answers | The check reads working and sends nothing |
-| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone: the observed session ended", and sends nothing |
-| A person's `resume`, the session not started again | The next `tick` holds the loop again; the stand-in has still run one turn |
+| The stand-in answers and its session ends | The next `tick` says "chat closed; carries on when it is opened again", holds nothing and sends nothing |
+| The session not started again | The stand-in has still run one turn |
 
 So a session whose woken turn ends the session takes one wake. The hook
 payloads are fictional and the order is taken from recordings of `codex exec`,
@@ -2656,9 +2695,131 @@ run` exits at once and the refusal is `no_daemon`. To see `ask_off`, turn asking
 off while it runs. That was done by editing the run's own `control.json`:
 `sessionpipe ask off` can also remove the background service.
 
-**Not verified.** A wake answered in the session itself (a parked waiter, a
-running turn's Stop, or a resume of a session nothing holds), a second wake to
-the same session, a wake to Codex or any other agent, Linux and Windows.
+**Not verified.** A wake answered at a running turn's Stop, or by a resume of a
+session nothing holds, a second wake to the same session, a wake to Codex or any
+other agent, Linux and Windows. A wake to a parked waiter is
+[the next record](#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01).
+
+## Sessionpipe: a wake into an open VS Code chat (2027-01-01)
+
+**Result.** Looptender's idle wake was answered in the chat that was open in
+VS Code, once, because `sessionpipe wait` was running in it. No copy was made.
+This is the wake trial. A second wake was answered in a chat the same day, in
+the [lanes trial](#lanes-from-a-vs-code-chat-2027-01-01).
+
+**What ran.** One throwaway chat in the Claude Code extension on macOS arm64,
+Claude Code 2.1.358, Claude Opus 5.6, in a small fictional Git repository:
+- sessionpipe 0.22.1 in the foreground, set up as in the
+  [first wake](#sessionpipe-first-wake-to-a-real-agent-2027-01-01), with asking on
+  and only that folder allowed.
+- looptender built from `fda188af0`, a branch not yet on main whose wake record
+  tells `answered` from `copy`. Its own `HOME`, `send: wake_only`,
+  `max_sends: 1`.
+- Two model turns: one typed, and the wake.
+
+**Setting it up.** The typed line was "Run `sessionpipe wait` in the background
+and keep it running." Claude ran it in the background and set no timeout. It
+asked for no permission, because that account's settings already allow shell
+commands; others may be asked. The chat showed a running command and "1 task".
+
+| Check | Before the wake | After |
+| --- | --- | --- |
+| Session under `waiting` in `sessionpipe control status --json` | yes | yes, again |
+| Loop | `enabled; between turns` | held for a person: the send limit of 1 was reached |
+| Turns in the original session | 1 | 2; the second has `injected: true` |
+| Other sessions in the events file | none | none |
+| Wake record | none | `answered` |
+
+- **Timing.** sessionpipe handed it over in 19 ms; the turn ended 13.5 seconds
+  after the send.
+- **What the person saw.** The command finished, Claude read its output, a
+  one-line summary said another session had asked, and the answer followed. The
+  wake's own text was not shown as a message.
+- **Afterwards.** Claude started `sessionpipe wait` again by itself, this time
+  with a timeout of 10 minutes.
+- **The answer was never read.** It was in none of looptender's files.
+
+**The time limit.** The waiter Claude restarted with a 10-minute timeout was
+still running and still listed after 10 minutes 40 seconds. That agrees with Claude
+Code's [tools reference](https://code.claude.com/docs/en/tools-reference), which
+says background commands have no time limit in a local session in the terminal,
+the desktop app or the VS Code extension. Unattended sessions (`-p`, the Agent
+SDK, CI) have one: 30 minutes by default and 2 hours at most. Hours of waiting in
+VS Code were not tried.
+
+**What the events file holds.** Every event named the session's folder, branch,
+machine and account id. The chat's title and the model came with later events.
+There was no prompt or answer text. A tier-0 file sink receives every session
+whose hooks report to that sessionpipe, not only the one a loop observes.
+
+**Not verified.** A chat that does not start the waiter again, a waiter left for
+hours, and Linux and Windows. A later wake to the same chat, with looptender built
+from main, is in [the next record](#lanes-from-a-vs-code-chat-2027-01-01).
+
+## Lanes from a VS Code chat (2027-01-01)
+
+**Result.** A real chat in VS Code started two lanes, got their results back in
+the same chat and reported them correctly. It needed one line that Looptender's
+setup did not give then. [Setup and `context --here` give it now](native-lanes.md#lanes-for-an-observed-coordinator).
+
+**What ran.** The chat and repository of the
+[record above](#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01): a small
+Python file with two independent faults and a failing test for each.
+- looptender built from main `ac36b3d4b`, with its own `HOME`, a 10-second check
+  interval and one lane route on Claude Opus 5.6 at medium effort.
+- Lanes enabled by the owner with `--max-active 2 --max-per-day 2`.
+- Five turns in the chat (three typed, one started by `lanes wait`, one wake) and
+  two lanes. No permission was asked for: the account's settings already allow
+  edits and shell commands, and the lanes ran with the same settings.
+
+**What the person had to do outside the chat.**
+- Set up the loop, add `lane_routes` and `progress.repositories` to its
+  configuration by hand, and start it. `init` mentions neither lanes nor lane
+  routes.
+- Run `lanes enable` in a terminal. It refused the agent that tried it first, as
+  it should.
+- Run `resume` once. The chat's tab had been closed and the same chat reopened;
+  closing it ended the session, so the loop
+  [held for a person](sessionpipe.md#what-it-reads) and stayed held. VS
+  Code's own terminal was accepted for this.
+
+**With no hint.** The message was "Fix these two faults in parallel using
+Looptender lanes, then tell me what changed." The agent fixed both faults itself
+in 36 seconds and said that it had used no lanes, and why:
+- `looptender --help` lists `lanes inventory` and `lanes cleanup`, but not
+  `spawn`, `wait`, `list`, `show` or `enable`.
+- `looptender context --here` said no loop targets a session in that folder. It
+  looks for a BB thread ID or a headless agent's folder, never for an observed
+  session.
+
+**With one line.** It was told to undo the edits, the path of the loop's
+configuration, and the names `looptender lanes spawn` and `looptender lanes wait`.
+
+| Seconds after the message | What happened |
+| --- | --- |
+| 16 and 18 | The two lanes started, each in its own worktree and on its own branch |
+| 25 | The turn ended with a table of the lanes and "Studio → Work". The person could type again |
+| 46 and 48 | The lanes ended, one commit each |
+| 56 | `lanes wait` returned after the loop's next check, and the same chat started a turn |
+| 68 | The report: what changed, the branch and commit of each lane, both tests passing with the branches combined, `main` untouched, and a question whether to merge |
+
+Each commit changed one line. The report matched Git. Nothing was merged or
+pushed.
+
+**What looptender said meanwhile.** `status` read `working` and `lanes: 2
+running, 0 finished`. `lanes list` named both lanes, then showed `settled
+(complete)`, and kept saying "not yet announced", as
+[documented](native-lanes.md#lanes-for-an-observed-coordinator). `client status
+--json` named no lanes. Studio was not opened.
+
+**Then one idle wake, from main's build.** With `send: wake_only` and
+`max_sends: 1`, it was answered in the same chat in 7.8 seconds, through the
+waiter. Claude started the waiter again and said it was waiting for an answer
+about the merge. The loop then held at its send limit.
+
+**Not verified.** An account whose settings ask before shell commands, a lane
+that fails or reaches a usage limit, lanes that end far apart, Studio's view of
+these lanes, and Linux and Windows.
 
 ## Explicit assignment lifecycle fixtures (v0.4.0)
 
@@ -2767,12 +2928,15 @@ intermediate; this is not power-loss/filesystem hardware testing.
 
 `TestPreviousReleaseRefusesFrozenControlAndPausesItSafely` checks rollback to the pinned Linux build of v0.6.0. The Checks job `Rollback to the previous release` downloads its amd64 archive, checks it against the SHA-256 pinned in `.github/rollback-release.env`, and caches the checked archive by that hash. A download that fails three times fails with a message naming the download; a checksum mismatch fails at once and is not retried. The test then runs the release with no network (its own network namespace with only loopback), an empty environment, a temporary home with no accounts and stand-in agents. The current build freezes a damaged control file with `pause`. The test pins what that release does with each command, exit code and message. For v0.6.0, `tick` and `stop` exit 1 with `control.json: invalid control record`, where v0.4.0 and v0.5.0 said they cannot decode the array in it; `daemon`, `enable`, `resume` and `validate` exit 1 with `ownership: control state unavailable`; `pause` exits 0 with `restrictive freeze persisted`, because pausing a frozen loop is safe. Any other exit, including a signal or an exit 1 for another reason, fails the test. For every command the frozen file must stay byte-identical and no stand-in agent may run. The release must also accept the healthy control file before the freeze and again once its original bytes are restored. Bump the pinned release after each release (see [release verification](release-verification.md#publish-a-matching-release)).
 
+<a id="what-the-rollback-test-covers"></a>
+
 `TestPreviousReleaseReadsTheStateThisBuildWrites` runs in the same job, against the same v0.6.0 binary and with the same isolation. It pins that v0.6.0 reads state this build has written:
 
 - **Lanes record.** This build's first new lane writes `lanes.json` as version 2. v0.6.0's `lanes list` names the lane and leaves the file as it was, and its check wakes the loop because the lane finished. That loop turns `loop.network` off, because v0.6.0 holds an idle wake while the network is down and this job has none. With the copy from before the lane back, the list is empty again.
 - **Accounts catalog.** v0.6.0's `accounts list` exits 0 and leaves the file unchanged with a marked default login (schema 4) and with a metered account (schema 5). With the copy back it exits 0.
 - **Skipped stall nudges.** v0.6.0's check keeps `queueDeferrals` and `lastQueueDeferral`. With the copy back, `status` and a check exit 0.
 - **A BB thread's request.** This build writes a version 2 completion or hold request. v0.6.0 reads version 1 only: its check refuses and removes the file, neither completes nor holds the loop, and wakes it. v0.5.0 does not read the file and leaves it.
+- **The Sessionpipe reader's record.** With a limits file, this build records a chat closed after a failed turn as a state v0.6.0 does not know, in a schema 4 record. With the `limits_file` key removed, which v0.6.0 refuses, v0.6.0's check reads the session as unknown and sends nothing; after a heartbeat it reads working and still sends nothing.
 - **Count of open pull requests.** This build saves a count whose details were unavailable (`countOnly`, state format 19). v0.6.0's `status` exits 0. Its next ordinary wake does not use the count: it asks a stand-in `gh` again and writes the record back as version 1 without it, which this build then reads.
 
 The first three parts fail with v0.5.0, which refuses or drops this state ([what it does](release-verification.md#v050-to-main-upgrade-and-rollback)). When a later build raises one of these formats, the part fails: pin what v0.6.0 then does, and say in the release notes what going back needs.

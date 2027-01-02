@@ -39,6 +39,7 @@ Rules that hold in **both** modes:
 - **Never loosen agent permissions.** Telegram cannot change an agent's sandbox mode, approval policy, or extra CLI arguments, and cannot enroll accounts or modify logins.
 - **Local stop always wins.** A local `stop` or `pause` takes precedence; Telegram cannot bypass an active stop or override a refusal/restriction hold without the normal explicit `resume` ticket bound to current evidence.
 - **Mandatory bounds for remote starts.** Any loop created from Telegram must carry explicit bounds (`max_sends`, `no_progress_timeout`, or `deadline`) and target only a repository the person pre-registered on that device.
+- **Confirming a start is allowed by the rules, and not built.** From 2027-01-02 the project's rules allow one tap in the paired chat to confirm the start review of a goal a person saved into a [folder they chose](design/goal-inbox.md): the standard preset only, a button that carries only a single-use id, and a tap that shows possession of the paired account, not presence. The bounds rule above holds for it: the coordinator launch that review belongs to gives every loop at most 120 wakes and a deadline seven days after the review, and only a project the person enabled on that device can be named. No Telegram message or button starts a loop in any build so far, and what may start the new loop's supervisor after a tap is [not decided](design/goal-inbox.md#unknown).
 
 ## User setup and onboarding
 

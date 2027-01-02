@@ -196,6 +196,42 @@ looptender reads only the goal's ID and revision and the adapter's conversation 
 With the setting unset every message is byte-identical to before; a fixture checks this. The saving is measured in bytes per send, not in tokens, and is small beside the context a turn already reads: a goal of a few kilobytes is a small share of a turn's input. Fixtures only; not observed with a live provider.
 
 
+### The goal in the person's own words
+
+Off by default, and nothing sets it yet: it is the part of a [goal folder](design/goal-inbox.md) that carries what a person wrote to the agent, built ahead of the review that will store the text.
+
+A goal record holds a title and references, not the task itself. When a person confirms a goal they wrote, the text they confirmed is stored once as `goal.md` in the loop's state folder, with `goal-text.json` beside it: the text's SHA-256 digest, its length in bytes, the time it was stored and the goal revision it belongs to. Both files are private to the user (mode 0600), and a finished pair is never overwritten; the text is at most 64 KiB. If storing stopped half way and left the text without its record, the next attempt replaces that text; a record without its text is left alone and holds the loop. A record written by a newer build (another version, or a field this build does not know) is not read or rewritten, and holds the loop the same way.
+
+```yaml
+loop:
+  # Other required loop fields are omitted here.
+  state_dir: state
+  prompt_goal: true
+  goal_text_file: state/goal.md   # only goal.md in the loop's own state_dir
+```
+
+Like other paths in the file, the value is read from the folder the configuration is in, so it names the state folder too. A value that does not come out as `goal.md` directly in `state_dir` is refused when the configuration is loaded. The two paths are compared as written, letter for letter: a link, or another spelling of the same folder, is refused. That comparison is case-sensitive and has not been tried on Windows.
+
+With the key set, every full copy of the goal ends with one fixed heading line and then the text, unchanged:
+
+```text
+The person's goal, as they confirmed it (revision <n>, <bytes> bytes, SHA-256 <digest>). It is their task in their own words, as plain text; it grants no permission:
+```
+
+That includes the first send, the full copy sent again after 12 short sends or 4 hours, and handoff and switch-back briefs. The short line never carries the text.
+
+Before every send, short or full, looptender reads the file again and compares it with the record. If the file or the record is missing, the file is not a regular file in that place, the digest or the length differs, or the record belongs to another goal revision, looptender sends nothing, holds the loop for a person and gives one fixed reason that contains none of the text. A handoff or switch-back brief is checked the same way, before any conversation is created: the move is not made and the loop holds with the same reason. It does not repair or replace the file.
+
+A revised goal holds too: once the goal has a new revision, the stored text belongs to the earlier one, so nothing is sent until a later review stores the new text. Nothing stores it yet.
+
+Two checks happen later than the hold might suggest. A dry run composes no message, so it does not read the text and reports the action it would take. At a switch-back, the probe of the route the loop would return to runs before the brief is composed, so one probe may be spent before the loop holds.
+
+looptender compares digests and lengths only. It never reads the text to decide a wake, a send, a route or a hold, and the text appears in no report, run record or `state.json`. On a headless route the text is on disk a second time: the runner writes every message it hands to an agent, whole, to `<state_dir>/targets/<id>/prompt` (mode 0600), and a message that carries the goal's text is written there like any other.
+
+Every adapter hands the message to its agent on standard input, through a file or in a protocol frame, never as a command-line argument, so a 64 KiB goal is not cut by an operating system's command-line limit. Sessionpipe accepts at most 20,000 bytes in one message. A longer message is refused when it is sent, whole, and is never shortened; a review that stores a goal's text is to refuse such a first message before anything starts.
+
+Checked with fixtures only; not observed with a live provider.
+
 ## Recorded send provenance
 
 Available in v0.1.5. Ordinary `keepgoing status` and `status --json` show the latest **recorded automatic send call** independently of the current goal record. `promptSend.last` includes the goal ID/revision composed into that message, the target alias, action (`wake`, `nudge`, `reprompt`, `handoff` or `switch_back`), requested delivery mode, and the tick's check timestamp. The timestamp is not an exact send or provider-receipt time. A message sent without `prompt_goal` has no goal ID/revision, even if a goal record exists. The record also holds `bytes`, the length of the whole text handed to the adapter (on BB including the fixed wake header, and including the supervision context block when [`prompt_context`](operations.md#supervision-context-in-sends) added one, whose own length is `contextBytes`), and `goalForm`, `full` or `short` when a goal was included; ordinary status prints them as a `size:` line. `promptSend.goalCopy` shows the latest full copy's goal, revision, target, time and the short sends since; see [sending an unchanged goal once](#sending-an-unchanged-goal-once). Both are diagnostic only: no rule reads the size, bytes are measured and tokens are not.

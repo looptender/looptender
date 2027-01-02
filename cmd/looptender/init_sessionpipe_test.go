@@ -56,7 +56,7 @@ func TestInitSessionpipeNonInteractive(t *testing.T) {
 		t.Fatalf("json: exit %d: %s", code, errOut.String())
 	}
 	var r initSessionpipeReport
-	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Outcome != "dry_run" || !r.Observed || r.EventsFile != ev || r.SinkCommand != sessionpipeSinkLine(ev) || len(r.Next) != 3 {
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Outcome != "dry_run" || !r.Observed || r.EventsFile != ev || r.SinkCommand != sinkList || !strings.Contains(strings.Join(r.Limitations, " "), sinkManual) || !strings.Contains(strings.Join(r.Limitations, " "), sessionpipeSinkLine(ev)) || len(r.Next) != 3 {
 		t.Fatalf("json: %+v %v\n%s", r, err, out.String())
 	}
 	if _, err := os.Stat(dry); !os.IsNotExist(err) {
@@ -117,7 +117,7 @@ func TestDoctorSessionpipeWalksTheSteps(t *testing.T) {
 	if got := strings.Join(ids(r), ","); got != "observed,cli,version,hooks,sink,pool,events_file,limits,next" {
 		t.Fatalf("order: %s", got)
 	}
-	if next.Status != "error" || !strings.Contains(next.Message, "(sink)") || !strings.Contains(next.Fix, "sessionpipe sink add") {
+	if next.Status != "error" || !strings.Contains(next.Message, "(sink)") || !strings.Contains(next.Fix, "sessionpipe sink list") || strings.Contains(next.Fix, "sink add") {
 		t.Fatalf("next: %+v", next)
 	}
 	_, next = walk(&fakeSessionpipe{version: "0.18.2", status: sessionpipeStatusJSON("file:"+file, 0, "null", "null", "current")})

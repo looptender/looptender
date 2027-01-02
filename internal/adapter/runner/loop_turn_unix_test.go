@@ -11,7 +11,19 @@ import (
 	"time"
 )
 
-const ignoresTheStop = "trap '' TERM; while :; do sleep 1; done"
+func startTurnIgnoringTheStop(t *testing.T, route string) (Dir, string) {
+	t.Helper()
+	ignoring := filepath.Join(t.TempDir(), "ignoring")
+	d, stateDir := startLoopTurn(t, "trap '' TERM; : > '"+ignoring+"'; while :; do sleep 1; done", route)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Lstat(ignoring); err == nil {
+			return d, stateDir
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the turn never reached the point where it ignores the stop")
+		}
+	}
+}
 
 func startLoopTurn(t *testing.T, script, route string) (Dir, string) {
 	t.Helper()
@@ -56,7 +68,7 @@ func TestALoopTurnEndsWithItsProcesses(t *testing.T) {
 }
 
 func TestAnAcknowledgementAloneIsNotAnEndedTurn(t *testing.T) {
-	d, stateDir := startLoopTurn(t, ignoresTheStop, "primary")
+	d, stateDir := startTurnIgnoringTheStop(t, "primary")
 	turn := runningLoopTurn(t, stateDir, "primary")
 	done := make(chan struct{})
 	defer func() { <-done }()

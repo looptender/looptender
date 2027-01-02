@@ -303,6 +303,9 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		out, _ := json.Marshal(res)
 		fmt.Fprintln(e.stdout, string(out))
 	}
+	if !dryRun {
+		refreshProgressFile(cfg, res, err, time.Now())
+	}
 	if err != nil {
 		e.errf("tick: %v", err)
 		if errors.Is(err, lock.ErrHeld) {
@@ -889,6 +892,7 @@ type statusOut struct {
 
 	controlUnreadable, stateUnreadable bool
 	journalMissing                     bool
+	lastCheckCause                     string
 }
 
 var stateFields = []string{"state", "errorEvidence", "targetAgent", "targetSession", "newThreads", "redundancy", "promptSend",
@@ -1813,6 +1817,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if j, present, err := incident.LoadWithPresence(l.StateDir); err == nil {
 		journal = &j
 		out.journalMissing = !present
+		out.lastCheckCause = lastCheckCause(j, st.LastCheck)
 	}
 	flagState := st
 	if latest, err := state.Load(l.StateDir); err == nil {
@@ -2454,6 +2459,11 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 		caller := os.Getenv("BB_THREAD_ID")
 		transfer := cmd == "enable" && caller != "" && f.Ownership != nil && f.Ownership.ThreadID != caller
 		if cmd == "enable" {
+			if guard, ok := e.ctx.Value(finishEnableKey{}).(func(control.File) error); ok {
+				if err := guard(*f); err != nil {
+					return err
+				}
+			}
 			if err := control.ClaimOwner(f, os.Getenv("BB_THREAD_ID"), len(takeOver) > 0 && takeOver[0]); err != nil {
 				return err
 			}

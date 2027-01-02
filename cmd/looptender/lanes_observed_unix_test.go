@@ -99,6 +99,7 @@ func TestObservedCoordinatorLanesEndToEnd(t *testing.T) {
 		"Own session     the session whose CLAUDE_CODE_SESSION_ID equals the ID in sessionpipe.session",
 		"Finished lanes  read with lanes wait, lanes list and lanes show; nothing is sent to the",
 		"Caps            1 running, 4 a day",
+		chatPasteHeading, " lanes spawn -c ", " lanes wait -c ", "its --route is lane-docs)", "The Looptender loop for this chat is ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the review lacks %q:\n%s", want, out)

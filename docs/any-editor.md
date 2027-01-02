@@ -1,0 +1,126 @@
+# Start a loop from a text file, in any editor
+
+Write what you want in a plain text file, run one command, answer one review, and close the editor. A headless agent does the work and Looptender wakes it until the goal is done.
+
+There is nothing for any one editor in Looptender. TextEdit is only the example here; Notepad, nano, VS Code or anything else that saves plain text works the same way.
+
+From v0.7.0. Checked so far only with offline fixtures and stand-in agents; see [what is not verified](#what-is-not-verified).
+
+## With TextEdit
+
+1. **Write the goal.** Open TextEdit and write what you want and how you will know it is done. A list of steps is fine.
+
+   ```text
+   Add a page that greets the visitor by name.
+
+   1. Add the page and link it from the home page.
+   2. Add a test for it.
+
+   Done when the example tests pass.
+   ```
+
+2. **Save it as plain text** in your project's folder, for example as `plan.txt`. In TextEdit choose Format, then Make Plain Text, before you save. The agent reads the file as it is saved, so in a rich text file (`.rtf`) it would see the formatting codes around your words. The file must be UTF-8 text; Notepad's Save As offers UTF-8 as the encoding.
+
+3. **Run one command** in Terminal, in the project's folder:
+
+   ```sh
+   looptender start --goal plan.txt
+   ```
+
+4. **Read the review and type `yes`.** The review starts with what the agent may do and which folders it may write, because one `yes` grants all of it. Then it shows the goal file, the project, which agent and login are used, the limits, and where progress is written. Type `show` to read the first message, word for word as the agent receives it. Anything other than `yes` cancels, and then nothing was written and nothing started.
+
+5. **Close TextEdit and Terminal.** The work carries on.
+
+## How many steps it takes
+
+**Before the first time on a computer, about ten.** Starting from nothing:
+
+1. [Install Looptender](install.md).
+2. Install Claude Code or Codex.
+3. Sign in to it.
+4. Have a folder for the project.
+5. Make it a Git project (`git init`).
+6. Make a first commit (`git commit --allow-empty -m "Initial commit"` is enough).
+7. Write the goal.
+8. Save it as plain text.
+9. Open a terminal in the project's folder.
+10. Run the command.
+11. Read the review and type `yes`.
+
+Steps 1 to 6 are done once. Most people who already use a coding agent have done them.
+
+**For each later goal in a project that is set up, two**, after the file is written:
+
+| When | What you do | Count |
+| --- | --- | --- |
+| A new goal file | the command, then `yes` | 2 |
+| A new goal file, with both Claude Code and Codex installed and no standard route list | the command, a number for the agent, then `yes`. Add `--agent claude` or `--agent codex` to the command to skip the question | 3 |
+| Later, same goal file, when the agent already has a session: after a restart, or to check it is running | the command | 1 |
+| Later, same goal file, when the agent never started (you cancelled, or the start failed) | the command, then `yes` to a review of what is saved | 2 |
+| Later, when the loop is complete or held and you changed the goal | `looptender resume -c …`, which the command and the progress file print in full | 1 |
+| To watch progress | open the progress file once | 1 |
+
+## What the command works out
+
+- **The project** is the folder you run the command in. If that is not a Git project, it is the goal file's folder. `--project` names another.
+- **The goal file** is best kept inside the project: the agent can always read it there. Codex can also read it anywhere else. For a goal file outside the project, Claude Code is given a rule to read that one file and nothing else, and only when the file's path is plain: no spaces, commas, parentheses, quotes, colons, backslashes or `* ? [ ] { } ! #`. Otherwise the command stops before the review and tells you to move the file into the project or rename it. It also stops there for a goal outside the project with `--read-only`, on Windows, or when another route of the loop runs Claude Code. Whether Claude Code honours such a rule for a path with a space was not tried, so spaces are refused.
+- **The agent** is Claude Code or Codex, whichever is installed, on the login it already has. With both installed, the program is the one the first switched-on route of your [standard route list](routes.md) belongs to; only that route's provider is looked at for this choice. With no list you are asked once.
+- **Permissions.** The agent may change files in the project and mark the goal complete, the same [settings `init` offers](setup.md#let-a-headless-agent-edit-files). The review lists them exactly, first. `init` asks about these permissions as a question of its own; here the one `yes` to the review grants them, which is why they lead the review. Add `--read-only` to give none.
+- **Limits** are the standard ones, and the review lists them.
+- **The name** of the loop is the project folder's name and the goal file's name, for example `my-app-plan`. `--name` chooses another.
+
+Every choice can be given as a flag, so another program can run the command up to the review. The review and the typed `yes` are always a person's, in a terminal: the command is refused from a BB thread, from a supervised session, when its input is not a terminal, and when its output does not go to the screen (with `>` or `|`), since the review would then not be seen. Whatever was typed before the question appears is thrown away.
+
+For any other agent, or other limits, use [`looptender init`](setup.md).
+
+## Changing the goal while it runs
+
+Edit the goal file and save. The agent is told to read the file at the start of every turn, so your change reaches its next turn. Nothing needs restarting.
+
+Looptender does not copy the goal and does not send its text. It checks the file once, when you start: it must be a plain text file of at most 1 MiB that is not empty. After that Looptender does not read it, and never decides anything from it. It never writes to it.
+
+If the loop is already complete or held, save your change and run the `resume` command that the progress file shows.
+
+## Watching progress
+
+Looptender writes a plain text file that any editor can show. The command prints its path. On macOS, for example, this opens it in TextEdit (the folder differs on Linux and Windows; use the path the command printed):
+
+```sh
+open -e ~/Library/Application\ Support/looptender/loops/my-app-plan/progress.md
+```
+
+Its first lines say where things stand: `RUNNING`, `WAITING FOR YOU`, `PAUSED`, or `DONE` when the agent has marked the goal complete. Then come the time of the last check, when Git last showed a change, and any usage limit and when it resets. Below that is one line for each check that saw or did something new, newest first.
+
+- **Done means the agent says so.** Looptender does not check the work. Look at the project.
+- **If the file is old, Looptender is not running.** The file gives the time of the last check and says after how many minutes that time means the supervisor has stopped, with the command that starts it again.
+- **Where it is.** In Looptender's own folder for the loop, not in your project. Looptender writes into a project only where a person set a folder aside for it, so a progress file beside the goal needs a decision first.
+- **What it is made from.** Only Looptender's own records: the agent's state, what a check did, changes Git shows, holds and usage limits. What a check did is one of a fixed set of sentences. Nothing the agent wrote is copied into it.
+- **Only a file Looptender made.** Looptender keeps a record, in the loop's own state folder, that it made this file when you started the loop with `--goal`. Without that record it writes no progress file, so a file of yours named `progress.md` is never touched, and a loop that was not started with `--goal` has none. It also writes none when its own folder is inside a Git repository. The record is its own file, `progress-file.json` in the loop's state folder, so the state format is unchanged and an older build ignores it: after going back to an older build the progress file stops changing, and its time of the last check shows that.
+- **The file is replaced, not edited,** at each check. A deleted file comes back at the next check.
+
+**Will the editor show the new text by itself?** That depends on the editor, and it has not been tried for this page. TextEdit was not tried: the session that wrote this could not open apps. Because the file is replaced at each check, an editor may keep showing the old one; close the file and open it again.
+
+## Stopping
+
+On macOS, for example:
+
+```sh
+looptender stop -c ~/Library/Application\ Support/looptender/loops/my-app-plan/looptender.yaml
+```
+
+`pause` holds the loop without stopping the agent's turn. See [controls](operations.md#starting-supervision).
+
+## Limits to know about
+
+- **A restart of the computer ends the supervisor.** Run the same command again afterwards. It asks nothing when the agent already has a session; if the agent never started, it shows the review again. A [service](services.md) keeps checks running across restarts.
+- **One route.** At a usage limit the loop waits for the reset. To let another route take over, [add one](fallbacks.md) afterwards.
+- **Codex cannot commit** with these permissions, and gets no network access. Claude Code can change files but is not given your tests or `git commit`.
+- **The agent can edit the goal file** when it is inside the project, because it may change the project's files. It is told not to unless the file says it may.
+- **Windows.** The review needs a terminal that can throw away what was typed before the question, which macOS and Linux terminals can. Elsewhere, use `looptender init --non-interactive --goal-file FILE`, then `looptender start -c`.
+
+## What is not verified
+
+- Tested only with offline fixtures and stand-in agents. No real Claude Code or Codex session has been started this way, and no real goal has been finished.
+- Whether TextEdit or any other editor reloads the progress file by itself.
+- Whether Claude Code honours a read rule for a path with a space. Such paths are refused.
+- Linux and Windows have not been tried by hand.

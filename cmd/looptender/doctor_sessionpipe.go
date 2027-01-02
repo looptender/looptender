@@ -36,9 +36,7 @@ func observedNotice(wakes bool) string {
 	return sessionpipeObservedNotice
 }
 
-func sessionpipeSinkCommand() string {
-	return "sessionpipe sink add file:PATH --tier 0 --name looptender"
-}
+const checkEventsSink = "Run sessionpipe sink list. If an active tier-0 sink already writes this file, wait for the session's next event. Stop if the list is unavailable or writers conflict. Only add a sink with an unused name and an unused file in a private folder. Reusing a name replaces its sink."
 
 func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *config.Sessionpipe, offline bool, timeout time.Duration, run doctorRun) {
 	notice := sessionpipeObservedNotice
@@ -57,7 +55,7 @@ func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *c
 	doctorSessionpipeFileStep(r, prefix+".events_file", s.EventsFile, sink)
 	doctorSessionpipeHooksRun(r, prefix+".hooks_run", s)
 	doctorSessionpipeLimits(r, prefix, s.LimitsFile)
-	doctorSessionpipeNext(r, prefix, start)
+	doctorSessionpipeNext(r, prefix, start, s.Send == config.SessionpipeSendWakeOnly)
 }
 
 type sinkState int
@@ -68,7 +66,7 @@ const (
 	sinkMissing
 )
 
-func doctorSessionpipeNext(r *doctorReport, prefix string, start int) {
+func doctorSessionpipeNext(r *doctorReport, prefix string, start int, wakes bool) {
 	for _, want := range []string{"error", "warning"} {
 		for i, c := range r.Checks[start:] {
 			if c.Status != want || c.Fix == "" {
@@ -79,7 +77,11 @@ func doctorSessionpipeNext(r *doctorReport, prefix string, start int) {
 			return
 		}
 	}
-	r.add(prefix+".next", "ok", "Every sessionpipe check that could run passed. Start supervision with start and this configuration; nothing is ever sent to the session.", "")
+	delivery := "On an observed-only loop, nothing is ever sent to the session."
+	if wakes {
+		delivery = "This loop can send idle wakes when delivery is enabled and the loop's limits and holds allow it."
+	}
+	r.add(prefix+".next", "ok", "Every sessionpipe check that could run passed. "+delivery, "")
 }
 
 func doctorSessionpipeTool(ctx context.Context, r *doctorReport, prefix string, s *config.Sessionpipe, offline bool, timeout time.Duration, run doctorRun) sinkState {
@@ -143,7 +145,7 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	info, err := os.Stat(path)
 	switch {
 	case os.IsNotExist(err):
-		r.add(id, "error", "The sessionpipe events file does not exist yet. sessionpipe creates it with the first event after the sink is added.", "Add the sink once at this computer's terminal: "+sessionpipeSinkCommand()+", with PATH the absolute path in sessionpipe.events_file.")
+		r.add(id, "error", "The sessionpipe events file does not exist yet. sessionpipe creates it with the first event after the sink is added.", checkEventsSink)
 		return
 	case err != nil:
 		r.add(id, "error", "The sessionpipe events file is inaccessible.", "Check its access permissions.")
@@ -231,7 +233,7 @@ func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness
 		found = true
 		switch tier := s.tier(); {
 		case tier != 0:
-			r.add(prefix+".sink", "error", "The file sink writing the events file sends tier "+strconv.Itoa(tier)+", which carries words and paths. This target reads only tier 0 from the events file and refuses it.", "Add it again at tier 0: "+sessionpipeSinkCommand()+", and remove the old file.")
+			r.add(prefix+".sink", "error", "The file sink writing the events file sends tier "+strconv.Itoa(tier)+", which carries words and paths. This target reads only tier 0 from the events file and refuses it.", checkEventsSink)
 		case s.paused():
 			r.add(prefix+".sink", "warning", "The file sink writing the events file is paused, so the session will read as unknown.", "Resume the sink in sessionpipe; doctor changes nothing there.")
 		default:
@@ -242,7 +244,7 @@ func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness
 		doctorSessionpipeLimitsSink(r, prefix+".limits_sink", st.Sinks, limitsFile)
 	}
 	if !found {
-		r.add(prefix+".sink", "error", "No sessionpipe file sink writes the events file, so the session will read as unknown.", "Add it once at this computer's terminal: run the sessionpipe sink add line that looptender init printed, or "+sessionpipeSinkCommand()+" with PATH the absolute path in sessionpipe.events_file.")
+		r.add(prefix+".sink", "error", "No sessionpipe file sink writes the events file, so the session will read as unknown.", checkEventsSink)
 		return sinkMissing
 	}
 	return sinkFound
@@ -509,20 +511,25 @@ func sessionpipeReading(o decide.Observation) string {
 	}
 }
 
-func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir string, configured config.Sessionpipe, held bool) {
+func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir string, configured config.Sessionpipe) {
+	held := r.ControlState == "awaiting user"
 	o, err := sessionpipe.New(configured, filepath.Join(stateDir, "targets", state.Primary)).Peek(ctx)
 	resume := "A person continues the checks from Needs you in Looptender Studio, or with looptender resume from a terminal outside BB."
 	switch {
 	case err != nil:
 		r.add(id, "unavailable", "The session's state could not be read from the events file: "+err.Error()+".", "See the events file check above.")
 	case o.Gone && held:
-		r.add(id, "warning", "The session has ended and has not started again, and the loop is held for a person.", "Open the session again under the same id in its own program, then resume the loop. "+resume)
+		r.add(id, "warning", "The session has ended and has not started again, and the loop is held for a person.", "Read the hold reason in status. Reopening the same session does not clear a hold. "+resume)
+	case o.Gone && r.ControlState != "enabled":
+		r.add(id, "warning", "The chat is closed. Reopening it does not change the loop controls.", "Check the control state before relying on this loop.")
+	case o.Gone && decide.Declined(o.ErrorClass):
+		r.add(id, "warning", "The chat is closed. Its last turn shows a refusal or provider restriction.", "Check status for a hold before continuing. Reopening the chat does not clear a restriction.")
 	case o.Gone:
-		r.add(id, "warning", "The session has ended and has not started again. The next check holds the loop for a person.", "Open the session again under the same id in its own program. If a check has held the loop by then, a person resumes it.")
+		r.add(id, "warning", "The chat is closed. The loop is not held: checks go on and nothing is sent.", "Open the same session again in its own program and the loop carries on by itself. A new session has another id and does not count. If the work is finished, stop the loop.")
 	case o.State == decide.Unknown:
 		r.add(id, "unavailable", "The session's state is unknown now: the events file has no event of this session yet, its last event is older than stale_after, or a long file is still being read.", "")
 	case held:
-		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A session that ended and was opened again under the same id reads this way.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
+		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A hold an earlier build set because the session ended also stays until a person resumes.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
 	default:
 		r.add(id, "ok", "The session reads "+sessionpipeReading(o)+" now. Doctor read the session's files without moving the loop's place in them.", "")
 	}

@@ -66,7 +66,7 @@ func TestObservedTargetNeverSendsOrStops(t *testing.T) {
 	w.cfg.Loop.Prompt = ""
 	w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{Session: "codex:example", EventsFile: "/example/events.jsonl"}}
 	p := w.primary(decide.Observation{State: decide.Idle, Gone: true})
-	if res := runTick(t, w, t0); res.Action != string(decide.AwaitUser) || len(p.sent) != 0 {
+	if res := runTick(t, w, t0); res.Action != string(decide.None) || res.Reason != decide.ChatClosedReason || len(p.sent) != 0 {
 		t.Fatalf("gone: %+v", res)
 	}
 }

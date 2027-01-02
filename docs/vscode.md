@@ -25,14 +25,14 @@ what agent sessions are doing.
 - It shows whether the agent is working, between turns or waiting for you, in
   `looptender status` and in Studio, beside your other loops.
 - You can turn on [waking an idle session](sessionpipe.md#waking-an-observed-session-opt-in).
-  For the wake to reach an open Claude Code chat, first tell the chat: "Run
-  `sessionpipe wait` in the background and keep it running." Without it, a copy
-  of the session answers and the chat shows nothing. This
-  [worked once](#what-has-been-seen).
+  For Claude Code, first tell the chat: "Run `sessionpipe wait` in the
+  background and keep it running." A wake is
+  [sent only while that runs](sessionpipe.md#a-claude-code-chat-has-to-be-listening)
+  ([what has been seen](#what-has-been-seen)).
 - From v0.7.0, a Claude Code chat can hand work to
   [lanes](native-lanes.md#lanes-for-an-observed-coordinator), separate agents in
-  the background, once you set them up for its loop. This has not been tried
-  from a chat in a real editor.
+  the background, once you set them up for its loop. A real chat
+  in VS Code [did this](testing.md#lanes-from-a-vs-code-chat-2027-01-01).
 
 **What it cannot do yet**
 
@@ -47,29 +47,45 @@ what agent sessions are doing.
 1. [Install Looptender](install.md), and Sessionpipe 0.18.0 or later. Run
    `sessionpipe install` once. For Codex, also run `codex` in a terminal, type
    `/hooks` and trust the hooks.
-2. Start a new chat. In Claude Code, ask: "Run `echo $CLAUDE_CODE_SESSION_ID`
-   and show me the result." For Codex, run `sessionpipe tail --tier 0 --json` in
-   the terminal while it works, and copy `session.id`.
-3. In VS Code's terminal, with that id (for Codex, `codex:<id>`):
+2. Start a new chat and say: "Run `looptender init --agent sessionpipe` and show
+   me what it prints." From v0.7.0 setup
+   [finds the chat's own session](sessionpipe.md#setting-up-from-inside-the-chat).
+   This step has not been tried in a real editor chat. If it fails, and in earlier
+   versions, ask Claude Code: "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the
+   result." For Codex, run `sessionpipe tail --tier 0 --json` in the terminal while
+   it works, and copy `session.id`. Then, in VS Code's terminal (for Codex,
+   `codex:<id>`):
 
    ```sh
    looptender init --agent sessionpipe --session claude-code:<id>
    ```
 
-4. Run `sessionpipe sink list`. Stop if the list is unavailable or the file
-   has conflicting writers. Reuse an active tier-0 sink by setting
-   `sessionpipe.events_file` to its private file's absolute path. For example,
-   a second chat can read the same `orchard.jsonl` as the first. Only run the
-   printed `sessionpipe sink add` command for an unused name and an unused
-   destination in a private folder. A duplicate name replaces the existing
-   sink. Then send the chat one message.
+3. On macOS or Linux, run the printed `looptender finish …` command in a
+   terminal that can discard queued input. [Review the sink and loop settings](sessionpipe.md#finishing-the-setup-in-one-review)
+   before typing `yes`. Read the remaining steps even if the command succeeds.
+   Resolve sink conflicts and complete any steps you left out. Skip steps
+   already completed.
+
+   For manual setup, run `sessionpipe sink list`. Stop if the list is
+   unavailable or shows conflicting writers for the file. Reuse an active
+   tier-0 sink by setting `sessionpipe.events_file` to its private file's
+   absolute path. A second chat can use the same `orchard.jsonl` as the first.
+   Skip the add if setup already added the sink. Only run the printed
+   `sessionpipe sink add` for an unused name and a private, unused destination.
+   A duplicate name [replaces the existing sink](sessionpipe.md#letting-setup-add-the-sink).
+   Run the printed `enable` command.
+
+4. Send the chat one message. Run the printed `service install` command or
+   `start --background` to keep checks running.
 5. Run the `doctor -c …` line it prints, and do what its last line says.
-6. Run the `start --foreground -c …` line it prints, with `--background` instead
-   of `--foreground` to keep it running after the terminal closes. Then
-   [open Studio in a tab](#studio-in-a-tab).
+6. Setup ends with a [short text for the chat](sessionpipe.md#the-text-for-the-chat),
+   which tells its agent about the loop. Paste it if you ran setup in the terminal.
+   Then [open Studio in a tab](#studio-in-a-tab).
 
 [A chat in VS Code](sessionpipe.md#a-chat-in-vs-code) has the details: questions
-that wait for you, quitting VS Code, and Codex.
+that wait for you, closing the chat's tab or VS Code (the loop then
+[waits](sessionpipe.md#a-closed-chat-waits) for that chat to be opened again),
+and Codex.
 
 <a id="hand-over-a-goal"></a>
 
@@ -117,10 +133,13 @@ The command is there from v0.6.0, and on Windows from v0.7.0, where
   stays signed in.
 - **Watching a chat:** one Claude Code chat was watched inside the same VS Code
   on macOS the same day ([what was seen](design/vscode.md#seen-in-vs-code-on-2027-01-01)).
-- **Waking an open chat:** seen once, on 2027-01-01 on macOS, with VS Code
-  1.151.1, Claude Code extension 2.1.358 and Sessionpipe 0.22.1. With
-  `sessionpipe wait` running in the background of the chat, Looptender's idle
-  wake was answered in that same chat in 13.5 seconds, with no copy. Claude
-  started `sessionpipe wait` again by itself afterwards.
+- **Waking an open chat:** two wakes were answered in the open chat on the same
+  day, with `sessionpipe wait` running there: one in the
+  [wake trial](testing.md#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01) and one in the
+  [lanes trial](testing.md#lanes-from-a-vs-code-chat-2027-01-01). One sent earlier, without it, was
+  answered by a copy; Looptender now sends nothing then
+  ([what was seen](sessionpipe.md#a-wake-in-an-open-chat)).
+- **Lanes from a chat:** one Claude Code chat started two lanes and reported their
+  results ([the record](testing.md#lanes-from-a-vs-code-chat-2027-01-01)).
 - **Not seen yet:** a Codex chat in a running editor, handing over a goal from
   VS Code's terminal, and any of this page in VS Code on Windows or Linux.

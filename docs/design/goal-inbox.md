@@ -1,0 +1,391 @@
+# A folder that picks up goals
+
+Status: **rules A, B and C accepted on 2027-01-02, as written; nothing here is built or released.** The three sentences under [sentences in AGENTS.md](#sentences-in-agentsmd) are now in `AGENTS.md`, with three existing sentences amended to agree with them. They permit what later pull requests build; they add no behaviour by themselves. The three passages the Notes design proposes (rules D, E and F, in draft pull request #1790) are separate proposals and are not decided. Findings marked **unverified** were not tried. This page refers to `looptender start --goal`, which is in pull request #1788 and not merged.
+
+The aim: write a goal anywhere, and Looptender picks it up and builds it. This page designs one mechanism for that, the **goal inbox**, with two parts:
+
+- **The core**, which is the same for every source: it takes an offer of a goal, shows a person a start review, takes their confirmation, and starts the loop.
+- **Sources**, which notice a goal and offer it. This page defines the **file source**: a plain folder a person chose, where they save a text file. The folder may be in iCloud Drive, Dropbox or any other synced folder, so a phone works too. The Notes source is designed separately, on the same core, in draft pull request #1790 (`docs/design/notes.md`).
+
+A start stays a person's confirmation. No source and no check ever starts a loop by itself.
+
+## The experience
+
+1. Once, a person chooses a folder and a project for it.
+2. They save a text file into that folder, from any device and any editor, and end it with a line that says `build it`.
+3. Looptender on the computer notices that line and offers a start review at once.
+4. The person confirms: a tap in their paired Telegram, a click in Studio, or a typed `yes` in a terminal.
+5. A headless agent works. Progress goes to a file beside the goal.
+
+### How many acts
+
+| When | Acts |
+| --- | --- |
+| Set up, once (Telegram already paired) | 3: run the setup, choose the folder and the project, confirm the setup review |
+| Each goal, after the file is saved with the ready phrase as its last line, confirmed in Telegram | 1: the tap. 2 if the goal is long and the person asks for the rest first |
+| Each goal saved without the phrase | the same, after ten quiet minutes, on a review that asks "looks ready?" |
+| Each goal, confirmed in Studio | 2: open the waiting review, confirm |
+| Each goal, confirmed in a terminal | 2: the command that shows the waiting review, `yes` |
+| Watch progress | 0 more if the folder is open; the file is beside the goal |
+
+Not counted: pairing Telegram (existing steps), and keeping a Looptender process running on the computer (see [who notices](#who-notices)).
+
+## The core
+
+### What a source gets from the core
+
+A source is a small piece of code that knows one place goals come from. The core gives every source exactly these eight things, and nothing else.
+
+| # | What | How the core provides it |
+| --- | --- | --- |
+| 1 | **An offer.** | The source hands over: its own name, the device's name, a project key, the goal text, and an opaque reference only the source understands. The core stores the reference and never reads it, shows it, or sends it anywhere. |
+| 2 | **A button that carries only an id.** | Each review gets a random, single-use id of at least 128 bits. A button, a Studio link and a terminal command carry that id and nothing else: no path, no project, no goal text. |
+| 3 | **Voiding.** | A source may declare its open offer void, with a reason from a closed list (`changed`, `removed`, `source_off`; the core itself adds `project_not_enabled` and `project_stopped` when a confirmation is refused for those reasons). The review is withdrawn where it was shown, and the person is told why in the same place. A tap on a void review starts nothing and says why. |
+| 4 | **Expiry and caps.** | An unanswered review expires. One review is open per device at a time. Reviews are capped per day. The source is told when its offer expired, was voided, was declined or was started, so it can delete what it kept. |
+| 5 | **The whole goal readable before the confirmation.** | See [the review](#the-review). |
+| 6 | **The start.** | With the same review, checks and caps as a coordinator launch confirmed in Studio (only a launch confirmed there may install the loop's user service): standard preset only, one launch at a time per device, capped per day, refused while a stop or pause stands, an unknown outcome holds the loop and is never retried. |
+| 7 | **A signal when the loop has started,** | with the loop's name and state folder, so the source can record which goal belongs to which loop. |
+| 8 | **A project choice limited to what a person enabled.** | The source passes a project key. The core accepts it only if a person enabled that project for that source on this device. Anything else is refused, not guessed. |
+
+### When a goal is ready
+
+One rule for every source, a note or a file, so a person learns it once. The sign that a goal is ready is in the goal itself.
+
+**The goal is ready when its last non-empty line is the ready phrase alone.** The default phrase is `build it`.
+
+- The comparison ignores case, spaces around the line, and one final `.` or `!`. Nothing else on the line is allowed: "now build it" and "- build it" do not count.
+- The review goes out at the next look, with no quiet wait. Writing the phrase last is the person saying they are done.
+- The phrase line is not part of the goal. The review shows the goal without it, and the agent never sees it.
+- A person may choose another phrase at setup. It must be 2 to 40 characters on one line.
+
+| Phrase | For | Against |
+| --- | --- | --- |
+| `build it` (recommended) | Short, easy on a phone, reads like what it does | Could be the honest last line of a goal. The cost is one unexpected review, which starts nothing |
+| `ready to build` | Less likely to be written by accident | Longer to type on a phone |
+| `/go` | Cannot be mistaken for prose | Looks like a command; autocorrect on a phone may change it |
+
+**A forgotten phrase does not fail silently.** A goal without the phrase, unchanged for **ten minutes**, gets **one** review that asks "Looks ready?", with **Start** and **Not yet**. Ten minutes is long enough that a pause while writing rarely triggers it, and short enough that the person still remembers the goal. After Not yet, or after that review expires, the goal is not offered again until it ends with the phrase.
+
+**Any change after a review voids it.** The source checks at the confirmation, and a changed goal starts nothing.
+
+**What reading the last line means.** Looptender reads a goal's text to show it, and now also compares its last line with a phrase the person chose. That comparison decides only when a review is prepared. It never starts anything, grants anything or chooses a project, route or permission. The person's confirmation still decides. Rules A and B say this in those words.
+
+### An offer's life
+
+```text
+offered -> reviewing -> confirmed -> started
+                |            |-> outcome unknown (held for a person, never retried)
+                |            \-> failed (a structured, definite "nothing started")
+                |-> declined
+                |-> expired
+                \-> void (changed, removed, source off)
+```
+
+- **Offered.** A source offers a goal when it is [ready](#when-a-goal-is-ready). The core checks the offer: the source is on, the project is enabled for it, the text is valid UTF-8, not empty and within the size cap, and the day's cap on reviews is not used up. A refused offer is recorded with its reason and shown nowhere else.
+- **Reviewing.** The core prepares the launch review as Studio does today: preparing writes nothing to the project and starts nothing. It fixes the review's id and a digest over everything the review shows (goal text, project, route, preset, limits, device). Offers that arrive while a review is open wait in order.
+- **Confirmed.** The confirmation names the id. The core checks it is unused and unexpired, asks the source whether the offer still stands, builds the review again and compares the digest. If the route, the project's settings or the goal changed, nothing starts and a new review follows.
+- **Started, outcome unknown, or failed.** The launch is the existing one. An unknown outcome holds the loop for a person, counts against the day's launches, and is never retried. The offer is closed and never offered again. An offer is **failed** only when a structured result says definitely that nothing started; anything else that is not a confirmed start is an unknown outcome. A failed offer is closed, its goal text is deleted, and it is not offered again.
+
+An offer is kept in Looptender's own folder, never in the project and never in the inbox folder. The goal text is deleted when the offer is declined, expires, is voided or failed. A started offer's text is kept as that loop's goal.
+
+### The goal is a copy
+
+The loop gets the goal **as the review showed it**. The core keeps its own copy and the loop reads that copy. A later change to the file does not reach the agent.
+
+This differs on purpose from `looptender start --goal FILE`, where the agent reads the person's own file every turn. There the person typed the command in their own terminal, in their own project. Here the folder may be written by others (see [who can write](#who-can-write-to-the-folder)), so what the person confirmed must be exactly what the agent gets.
+
+To change a running goal, a person uses the loop's own controls, or saves a new file.
+
+### The goal is sent, not referenced
+
+`start --goal` tells the agent where the person's file is, and the agent reads it. That works for a file inside the project. It does not work for a goal that lives outside the project, such as a note's text or a file in an inbox folder: a headless Claude Code cannot read there without a rule for that file, and `start --goal` refuses such a goal where no rule can be written. A read rule is the wrong tool here.
+
+For these sources the goal's text is part of the loop's own prompt.
+
+| Question | Answer |
+| --- | --- |
+| What is stored | The goal text exactly as the review showed it, in one file, `goal.md`, with its SHA-256 and the time it was captured recorded beside it |
+| Where | In the loop's own folder among Looptender's files, private to the user. Never in the project, never in the inbox folder |
+| When it is captured | Once, at the confirmed start, from the offer the person confirmed. If the digest differs from the reviewed one, nothing starts |
+| Size | At most 64 KiB, the inbox cap. A longer goal is refused with the reason |
+| How it reaches the agent | In the first message, inside the goal context, under a fixed heading that says it is the person's goal as confirmed, as plain text. Later wakes carry the short form that names the revision, as they do today when a goal is unchanged. The full text is sent again when the agent's conversation is new or was summarized, and after a move to another route |
+| How the review shows it | The same text: whole when short, otherwise its first lines, its length, and a way to read all of it. The review's id is bound to its digest |
+| How a changed goal gets in | Only by a person's confirmed act: a new confirmed start, or a resume that shows a review of the new text and records a new goal revision. Editing the note or the file after the start changes nothing for the running loop |
+| What the agent needs | No access outside the project, on any route. No read rule is written |
+
+This needs a new configuration key that names the stored text, and a change to how a wake is composed so the text rides in the goal context. Recording the digest with the goal may need a saved-state field, which gets its number when this is built. None of it is in `start --goal` (#1788).
+
+It adds nothing to a prompt that is meant to change what an agent is willing to do: the text is the person's task, as the short task `init` already puts in a first message is.
+
+### The review
+
+The review is the coordinator launch review, produced as plain text so every surface shows the same thing. It shows:
+
+- the source, the device, and for a file its name and age ("saved 3 hours ago");
+- the project, by the name the person gave it;
+- the route, the permissions and writable folders of the standard preset, and the limits;
+- the goal: **whole** when it is short (up to 1,500 characters), otherwise its first lines (at most 12 whole lines within 1,500 characters), its length in lines and characters, and a way to read the rest before confirming;
+- the caps, and that an unknown outcome holds.
+
+Goal text is always shown as plain text, never as markup, links or buttons. **The text shown is the text sent.** Before anything else the core makes one cleaned text: line ends become plain line ends (including the Unicode line and paragraph separators); control characters, every invisible format character (zero-width characters, the byte-order mark, the soft hyphen, direction marks, the tag characters) and these other characters that draw nothing are removed: the variation selectors (U+FE00 to U+FE0F and U+E0100 to U+E01EF), the combining grapheme joiner (U+034F) and the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0); blank lines at the start and white space at the end are dropped. That cleaned text is what the review shows, what is stored, what the digest covers and what the agent receives. The review says how many characters were removed. Removing zero-width joiners and variation selectors can change how some emoji and some scripts are drawn; that is accepted so that a review cannot hide text.
+
+| Surface | How the review appears | How it is confirmed | Reading the rest of a long goal |
+| --- | --- | --- | --- |
+| Telegram (paired chat) | A message from the poller | A **Start** button | A **Show all** button sends the rest as plain messages |
+| Studio (the person's own local session) | An entry under Needs you | The review's own Confirm | Shown in full |
+| Terminal | `looptender goals review` prints it | Typing `yes` | `show`, as in `start --goal` |
+
+Every surface confirms the same offer with the same id, and the first valid confirmation wins. The others then say it was already answered.
+
+**A review lasts 60 minutes** in Telegram and Studio, longer than Studio's usual time because the person may be away from the computer and confirming a stale review is refused anyway. A terminal review lasts while the command waits.
+
+### Caps
+
+| Cap | Proposed value | Why |
+| --- | --- | --- |
+| Open reviews per device | 1 | One thing to decide at a time; a tap can never be for the wrong goal |
+| Reviews per day per device | 12, where a day is the last 24 hours | A folder others can write must not be able to flood the chat |
+| Reviews per goal | 3 with the phrase, 1 without, counted apart, so at most 4 in all | A goal that is declined or expires three times is left alone until a person starts it by hand. A goal without the phrase is asked about once |
+| Launches | The existing coordinator launch caps: one at a time per device, capped per day | One set of caps for every way a coordinator starts |
+| Goal size | 64 KiB | Matches Notes; a goal is a page, not a document |
+
+A cap that is used up refuses new offers until enough earlier reviews are more than 24 hours old, and tells the person once, not once per file.
+
+### Details the core fixes
+
+These follow from the rules above and are how the core's package decides. Each has a table test.
+
+- **A goal's identity is its source and its file, not its content.** The counts per goal are kept under the source's name and the file's identity as the source gives it, so editing a goal does not reset them.
+- **Never retried holds for the goal, not only for one offer.** A goal whose start ended with an unknown outcome or failed is not offered again while its content is unchanged. After the content changes it may be offered again, marked as needing a person: it starts only on a person's own yes in a review, never from the ready phrase alone, whatever switch is on. When the earlier outcome was unknown, the offer also carries a fixed flag that the earlier start may still be running; the review shows one fixed sentence saying so, the review's digest covers it, and a confirmation is refused if the review did not show it. An unknown outcome also holds for a person. A goal that started is never offered again.
+- **A confirmed offer with no recorded outcome** (the process ended between the confirmation and the launch's result) reads as outcome unknown when it is next loaded, and never launches again.
+- **The day's count cannot be freed by the clock.** Reviews stamped in the future, or with no time, count against the day.
+- **A clock set back does not extend a review.** The review records when it opened; a confirmation at a time before that is refused. While the clock stays before the opening, the review neither confirms nor expires; that is accepted, since it ends when the clock is right again.
+- **A refused confirmation does not keep the one open slot.** When the project is no longer enabled or has a standing stop, the review is void with that reason. A paused inbox leaves the review open, since a pause is lifted.
+- **A stopped or paused goal uses no review.** An offer for a project with a standing stop, or while the inbox is paused, is refused when it is offered, with that reason, before any review opens, so it uses neither the goal's count nor the day's.
+- **Readiness is the core's own finding.** A source does not tell the core that a goal is ready; the core reads the phrase, the quiet wait and the counts itself, and refuses a phrase that is not allowed.
+- **The ready phrase** may not contain any character the cleaning removes. Runs of spaces and a non-breaking space inside the line count as one space.
+- **Surfaces the code refuses for now.** The Telegram tap is in rule A, but what may start the new loop's supervisor after a tap is not decided, so the core refuses that surface with a fixed reason until that sentence is accepted. A click on the menu app or a notification, and the ready phrase as the confirmation under a "start without asking" switch, are proposals; the core takes the surface and the switch as inputs and refuses them until their rule text is in `AGENTS.md`.
+
+### What a confirmation proves
+
+A tap in Telegram proves that someone holding the paired Telegram account pressed the button on an unexpired review. It does not prove a person, and it does not prove presence at the computer. This is the same strength as [Resume from Telegram](../telegram.md#what-resume-from-telegram-proves-and-what-it-does-not), and it is why:
+
+- nothing beyond the standard preset is ever granted through the inbox, on any surface;
+- the button carries only a single-use id, checked again on the device;
+- a message older than the poller's staleness window is not acted on;
+- a confirmation from a BB thread, a supervised session or an agent's session is refused (a cooperative check).
+
+The Studio and terminal confirmations are the ones the fifth case in `AGENTS.md` allowed before this design. The Telegram tap is new; rule A allows it. See [the sentences](#sentences-in-agentsmd).
+
+### Stop and pause
+
+- The inbox has its own switch per source and per device, off by default. Off means nothing is listed, read or offered.
+- A person can pause the inbox. While paused, nothing is offered and a confirmation of an earlier review is refused.
+- A confirmation is also refused while the chosen project has a standing stop: a loop for that project that a person stopped and did not start again.
+
+### Who notices
+
+Looptender installs and starts nothing for this. Noticing is one more step in a process a person already runs:
+
+- the Telegram poller (`looptender telegram poll`), which must run anyway for a tap to arrive;
+- Studio, while it is open;
+- `looptender goals scan`, once, from a terminal.
+
+A step runs at most once a minute. If none of these runs, nothing is noticed and nothing can say so. Setup states that in one line, and a late offer shows the file's age.
+
+The command family is named `goals`, because `looptender inbox` already lists notices between loops.
+
+## The file source
+
+### Set up
+
+`looptender goals folder add` (or the same form in Studio), by a person, from their own terminal or local Studio session:
+
+1. Choose the folder. It must exist, must not be inside a Git project, and must not be a folder Looptender keeps its own files in.
+2. Choose the default project, from projects already known to Looptender. Its route, permissions and limits are the standard preset, shown.
+3. Confirm a setup review that says what will be read, what is sent to Telegram, the caps, and that anyone who can write the folder can offer a goal.
+
+Setup writes one small marker file into the folder, `.looptender-inbox.json`, holding a random inbox id, the watching device's name and the time. See [two devices](#two-devices-on-the-same-folder).
+
+### Which files count
+
+Only regular files directly in the folder, or directly in one of its project subfolders (next section), whose names end in `.txt` or `.md`. Everything else is ignored without being read:
+
+- names starting with `.` or `~`, and names ending in `.progress.md`;
+- placeholders and partial files that sync tools leave (for example `.icloud`, `.tmp`, `.part`, `.crdownload`);
+- links, folders deeper than one level, and files owned by another user of the computer;
+- a file that already has a progress file beside it.
+
+A sync tool's conflict copy ("plan (conflicted copy).txt") is a different file with a different name and is offered like any other. The review shows the file's name, so the person sees it.
+
+### Finished or half-written
+
+The file source uses the [one rule](#when-a-goal-is-ready): the ready phrase as the last non-empty line, or ten quiet minutes for the one "Looks ready?" review.
+
+| Step | What is read |
+| --- | --- |
+| Each look | The folder's listing: each entry's name, size and modification time. |
+| A file that is new or changed since the last look | Its content, once, to compare its last non-empty line with the phrase. Only a digest and whether the phrase was found are kept. |
+| Offer | The content read at that look. Its SHA-256 is kept with the offer. |
+| Confirmation | The file's content once more. A different digest, a missing file or a different size voids the review. |
+
+- A file that is still arriving rarely ends with the phrase, because the phrase is written last. If a partly synced file does, the check at the confirmation compares content, so a review that went out too early cannot start half a goal: the complete file has a different digest, which voids it and brings a new review.
+- "Quiet" for the fallback means the same size and modification time at every look for ten minutes.
+- Looptender never writes the goal file, so the phrase stays in it. The progress file beside it is what marks the goal as taken.
+
+A file that is not valid UTF-8, is empty or is over 64 KiB is not offered. The person is told once per file, with the reason.
+
+**Unverified:** how each sync tool writes a file as it arrives (in place, or a temporary name and a rename), whether a file that is listed but not yet downloaded reports its final size, and whether reading such a file makes the tool download it. Until tried, a file whose content cannot be read in full is treated as not ready.
+
+### Which project a file belongs to
+
+- A file directly in the folder goes to the folder's default project.
+- A file in a subfolder goes to the project a person enabled under that subfolder's name. `goals folder enable-project` creates the subfolder; a subfolder nobody enabled is ignored.
+
+A file can never name a folder path, a route, a permission or a limit. Text inside the file is never read to choose a project; the only thing read from the text to decide anything is the ready phrase, and that decides only when a review is prepared. This differs from Notes, where the first line may name a project, because Notes folders cannot be nested as simply; the core sees only a project key either way.
+
+### What is read before a person confirms
+
+| What | When | Where it goes |
+| --- | --- | --- |
+| Names, sizes and modification times of entries directly in the folder and its enabled subfolders | Each scan | Kept in memory; only a digest of each is saved |
+| The marker file | Each scan | Compared with this device's record |
+| The content of a new or changed file | Once, to look for the ready phrase on its last line | Not kept; only a digest and whether the phrase was found |
+| A ready file's content | For the offer, and once more at confirmation | A copy in Looptender's own folder until the offer is answered; sent to Telegram when that surface is on |
+| Nothing else in the folder, and nothing outside it | | |
+
+Looptender reads a file to decide two things only: whether it is valid text within the cap, and whether its last line is the ready phrase. The rest of the text is shown to the person and handed to the agent; no rule looks inside it.
+
+When Telegram is the surface, the goal text leaves the device for Telegram. Setup says so, and the file source can be set up with Studio and the terminal only.
+
+### Who can write to the folder
+
+A file in the folder puts text in front of an agent that can edit a project. Who can write there therefore matters.
+
+- **A synced folder may be shared.** Dropbox, iCloud Drive and others let a person share a folder, and a folder does not say reliably whether it is shared. Looptender cannot tell a file the owner saved from one a collaborator saved, or from one a program on the computer wrote. **The design assumes anyone may have written the file.**
+- **So the review is the guard.** The person sees the whole goal, or its length and a way to read all of it, before confirming. The file's name is shown. Text is plain.
+- **Nothing beyond the standard preset** can be granted from a file, a folder name or a chat.
+- **The project comes from a list a person made** on the computer, never from the file.
+- **Volume is capped**, per day and per goal, so a writer cannot flood the chat or wear a person down into tapping.
+- **The agent is not given the inbox folder.** It is not a writable folder of any loop, and setup refuses a folder inside a project, so an agent cannot offer itself a new goal.
+
+What this does not stop: a person who taps without reading. The review puts the first lines and the length in front of them; it cannot make them read.
+
+### Two devices on the same folder
+
+Both computers would see the same files. Only one may act.
+
+- **The marker file names the watching device.** Setup on a second computer reads it, says which device already watches, and refuses unless the person moves the watch, which rewrites the marker. A device whose id is not in the marker does not scan.
+- **A progress file is a claim.** When a loop starts, the progress file is created beside the goal. A file with a progress file is never offered again, on any device.
+- **What remains.** The marker and the progress file reach the other device only as fast as the folder syncs. Two computers set up within the same sync delay could both watch for a while, and each review names its device. Closing that window needs something both devices reach at once, which Looptender does not have.
+
+This is a little stronger than what Notes can do, because a folder can hold a marker that every device reads.
+
+### Progress beside the goal
+
+When a loop starts from `plan.txt`, Looptender writes `plan.progress.md` beside it, in the inbox folder, so it syncs to the phone with the goal. It is the progress file `start --goal` writes:
+
+- made only from Looptender's own structured records (the agent's state, what a check did, changes Git shows, holds, a usage limit and its reset), never from transcript text or an agent's note;
+- rewritten only when something changed;
+- written without following links, and only while it is a plain file Looptender created;
+- the goal file is never written, moved, renamed or deleted.
+
+Because the inbox folder is not inside a project, Looptender's writes there never count as the agent's progress.
+
+## Options for Notes, not defaults
+
+Other signs of readiness that Notes might offer. None was tried, and each must be tried before anything is built on it.
+
+| Option | What it would need | Assessment |
+| --- | --- | --- |
+| A final checklist item the person ticks | Reading whether a checklist item is ticked | **Unverified whether it can be read.** Notes gives a script a note's body as HTML, and whether a tick appears there is not known. If it does not, this option is out |
+| A native Notes tag | Reading a note's tags | **Unverified.** A tag typed in the text may simply appear as text in the body, in which case it is the ready phrase under another spelling and needs no separate rule |
+| Looptender adds the ready item to a new note, so nothing must be remembered | Writing into a person's note | **Not recommended.** It writes while the person may be typing, on a note that syncs between devices, so it can lose their words or make a conflict copy. It is also a new kind of write into a person's own content and would need its own sentence in `AGENTS.md`, which nobody has accepted. The ten-minute "Looks ready?" review already covers a forgotten phrase without writing anything |
+
+## Where this and the Notes design differ
+
+| Point | This page | Notes (#1790) | Suggested resolution |
+| --- | --- | --- | --- |
+| Readiness | The ready phrase, or ten quiet minutes for one "Looks ready?" review | Two quiet minutes (written before the ready phrase rule) | The phrase rule above, for both |
+| Changed goal at confirmation | Content digest compared | Modification date compared | Each source checks what it can; the core only asks "does the offer still stand" |
+| Choosing a project | Subfolder name | First line, "Name: …" | Source's choice; the core takes a key and checks it against the enabled list |
+| Length shown whole | Up to 1,500 characters | "When short" | Fix one number in the core |
+| Review lifetime | 60 minutes | Not stated | Fix one number in the core |
+| Reviews per goal | 3 | 3 | Same |
+| Goal shape | Free text | A title and up to 40 steps, parsed | The core carries text; steps are Notes' own, kept by Notes through its reference |
+| Shared places | Cannot be detected; assumed | Shared folder and shared note refused by flag | Both keep the review as the guard |
+| Two devices | Marker file in the folder | Setup choice and the first line in the note | Source's choice |
+| Where the offer text is kept | By the core, deleted on expiry | By the source ("title and steps"), deleted on the core's signal | The core keeps the text; a source keeps only what its reference needs |
+| Who notices | The poller, Studio or a terminal command | "While the watch is on", with the loop's background service mentioned for writes | No loop exists before the start, so noticing cannot be a loop's service; use the processes above for both |
+| Stop or pause (item 6) | The inbox's own pause, and a standing stop on the project | Not defined | This page's reading, to be settled in the Notes design |
+
+None of these changes what a source gets from the core.
+
+## Sentences in AGENTS.md
+
+Accepted on 2027-01-02 as written below, and added to `AGENTS.md` in the pull request that made this page say so. They are rules A, B and C. Nothing they permit is built yet.
+
+**Rule A: the confirmation, for both sources.** An extension of the fifth case, not a sixth: what is created is the same coordinator, through the same path and against the same caps. What differs is who prepares the review and where it is confirmed. After the fifth case's sentence on what the review shows:
+
+> The review of a coordinator launch may also be prepared from a goal that a source a person turned on for that device offers: the text of one file or note, which the review shows whole or with its length and a way to read all of it first. A source offers a goal when its last non-empty line is the ready phrase the person chose, or once after ten minutes without a change; reading that line prepares a review and decides nothing else. That review may be confirmed in the person's own local Studio session, from an ordinary terminal, or by one tap in the chat the person paired with Telegram; a button carries only a random single-use id, and a tap shows possession of the paired account, not presence. Such a launch gets the standard preset and nothing more, on every surface. One review is open per device at a time, reviews are capped per day, an unanswered review expires, and a changed or removed goal voids it. A confirmation from a BB thread or a supervised session is refused (a cooperative check), and so is one while the inbox is paused or the project has a standing stop. No check, daemon or source starts a loop nobody confirmed.
+
+**Rule B: the folder.** After that sentence:
+
+> When a person has set it up on a device, Looptender may list one folder that person chose, outside every project, and the project subfolders they enabled in it: the names, sizes and modification times of the entries directly inside, and one marker file of its own. It reads the content of a text file there when the file is new or changed, to compare its last non-empty line with the ready phrase the person chose, and once more at the confirmation; that comparison decides only when a review is prepared, and never starts, grants or chooses anything. It keeps a copy of a goal only while its offer is open, except that a started loop keeps its goal. It reads nothing else there, follows no link, and only the device the marker names scans. When Telegram is a surface, the goal's text is sent there, and setup says so.
+
+**Rule C: writing beside the goal.** After the exceptions in the first Engineering rule. It covers the draft `start --goal --progress-beside` too, so one sentence serves both:
+
+> For a loop a person started from a goal file, Looptender may write that loop's one progress file beside the goal file, and in a goal folder its one marker file, from its own structured records only and never from transcript text; it never writes, moves or deletes the goal file, follows no link, and writes nothing else there.
+
+### Sentences amended to agree
+
+Three existing sentences in `AGENTS.md` changed so that they do not contradict rules A to C, and rule C was added to a fourth rule without changing its words. Nothing else changed.
+
+| Where | Before | After |
+| --- | --- | --- |
+| The fifth case, its first sentence | "…started only when a person confirms a review in their own local Studio session, or runs `start` from an ordinary terminal." | "…or runs `start` from an ordinary terminal, or confirms a review prepared from a goal a source offers, as described below." |
+| The fifth case, the refusal from an agent's session | "…can neither prepare nor confirm it, and `start` refuses…" | "…can neither prepare nor confirm a coordinator launch, and `start` refuses…" (rules A and B now stand between this sentence and the review it referred to) |
+| The fifth case, what a launch may create in a repository | "…and nothing else in a repository beyond Looptender's own files in a memory folder a person set aside." | "…beyond Looptender's own files in a memory folder a person set aside and the progress file and marker file the first rule of this section allows." |
+| The first Engineering rule | No sentence changed | Rule C is added after the four exceptions. The count of exceptions is unchanged |
+
+One sentence was left as it is: only a coordinator launch confirmed **in Studio** may install the loop's user service, so that it survives a restart. Rules A to C do not extend that. The launch review and its checks are the same on every surface, and what follows a confirmation differs:
+
+- **Confirmed in Studio:** the loop's user service may be installed, as for any coordinator launch there.
+- **Confirmed in a terminal:** the loop starts without a service, as `start --goal` does, and ends at a restart of the computer. The review and the docs say so.
+- **Confirmed by a tap in Telegram:** open. See [unknown](#unknown).
+
+### Not decided: the Notes rules
+
+The Notes design (draft pull request #1790) proposes three more passages: the start from the Mac's Share menu (rule D), writing into the note (rule E) and reading one Notes folder (rule F). They are separate proposals. None is accepted, none is in `AGENTS.md`, and nothing on this page depends on them. Rule A's words "file or note" describe what a source may offer; a Notes source still needs its own accepted rules before it is built.
+
+## Decisions
+
+| # | Question | State |
+| --- | --- | --- |
+| 1 | **The Telegram tap** as a confirmation of a first session, with the standard preset only | Accepted on 2027-01-02, in rule A |
+| 2 | **Goal text in Telegram** for the review, stated at setup | Accepted on 2027-01-02, in rule B |
+| 3 | **The sentences above** | Rules A, B and C accepted on 2027-01-02, as written |
+| 4 | **The ready phrase and the numbers:** `build it` as the default phrase; ten quiet minutes before the one "Looks ready?" review; 60 minutes to answer, 12 reviews a day, 3 per goal, 64 KiB | The ready phrase rule and the ten minutes are in rule A. The other numbers are this page's proposal, used as written when the core is built |
+| 5 | **The copy, sent.** A goal from a source is a copy of what was reviewed, sent in the loop's own prompt, and changed only by a new confirmed start or resume | This page's proposal, used as written when the core is built |
+| 6 | **One launch review.** Every start from a source, on every surface, uses the coordinator launch review, its checks and its caps; `start --goal` stays the direct path for a person in their own project | This page's proposal, with one limit: only a launch confirmed in Studio may install the loop's user service. See the sentence left as it is, above |
+
+## Unknown
+
+- Everything marked unverified above.
+- **What starts the loop's supervisor after a tap in Telegram.** The rule on Looptender's reach allows two things to install or start Looptender and ends "nothing else installs or starts looptender". A tap arrives in the Telegram poller, not in Studio or a person's terminal, so what may start the new loop's supervisor then is not decided. It needs its own accepted sentence in `AGENTS.md` before the Telegram surface is built.
+- How soon a file saved on a phone reaches the computer in each sync tool.
+- Whether a phone's autocorrect or a trailing space changes the ready phrase in ways the comparison does not forgive.
+- Whether the three Notes options can be read at all; see the table above.
+- Whether a Telegram message can hold a 1,500-character goal with the rest of the review in one message in every case.
+- Whether the poller and Studio scanning the same folder need more than the one-open-review rule to avoid offering a file twice.
+- Windows: file ownership and links differ; not designed here.
+
+## Build order
+
+1. The core's offer store and review, with the terminal surface only.
+2. The file source.
+3. The Studio surface.
+4. The Telegram surface.
+5. The Notes source, on the same core, only after its own rules are accepted.
+
+Each step is tested with offline fixtures and stand-in agents, and says so.

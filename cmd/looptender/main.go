@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"sync/atomic"
@@ -39,7 +40,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   local enroll --request|--show|--approve DIGEST|--reject DIGEST  File, show, or (a person only) approve or reject a local claim enrollment, advance, re-enrollment or withdrawal
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
   hint                     Record a payload-free wake hint (--source; --check runs one bounded pass)
-  start                    Validate, enable, and run (--foreground or --background)
+  start                    Validate, enable, and run (--foreground or --background); --goal FILE sets up and starts a loop from a text file
   service install|remove|status|budget|print-system-unit  Manage a macOS/Linux user service or print a Linux system unit
   daemon                   Run passes on an interval; control changes act within seconds
   daemon-shutdown          Shut down only the owned supervisor; preserve loop controls
@@ -56,8 +57,8 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   context                  Show what a supervised session may know about its loop: owner, holds,
                            bounds used and remaining, lane policy, session commands and retained
                            authority (text or --json); read-only, no provider or daemon queries.
-                           --here finds the loop whose active target is the calling session
-                           (BB_THREAD_ID, else the working directory) instead of reading -c
+                           --here finds the loop of the calling session instead of reading -c
+                           (BB_THREAD_ID, else the loop that observes this chat, else the working directory)
                            Opt-in timing preview only, not acted on; multi-step previews need
                            the loop's own fallbacks file (standard routes exclude its allowance)
   validate                 Check the configuration file and its fallbacks file
@@ -94,10 +95,17 @@ Transfer planning:
   transfer apply|recover   Move a BB primary with an explicit recovery hold
   transfer replace-children Replace child lanes blocked on another provider with successors
   transfer supersede       Permanently hold an obsolete BB loop after a manual move
-  lanes inventory          List the disk a loop's lanes use and what could be freed, read-only
-  lanes cleanup            Dry-run what could be freed, or --request it for a person to approve in the panel
   records key create|show|retire  This device's lane-record signing key; create and retire only from a person's terminal
   records signing          Turn lane-record signing on or off for a loop (-c FILE on|off); only from a person's terminal
+
+Lanes (parallel work; each has its own options, see lanes <command> --help):
+  lanes enable|disable     Turn lanes on for a loop with --max-active and --max-per-day, or off; enable is a person's
+  lanes spawn              Start a lane: an agent session with its own worktree, branch and brief
+  lanes wait               Wait until a lane has something to read; run it in the background
+  lanes list               List a loop's lanes and their states
+  lanes show               Show one lane: its branch, worktree and handoff
+  lanes inventory          List the disk a loop's lanes use and what could be freed, read-only
+  lanes cleanup            Dry-run what could be freed, or --request it for a person to approve in the panel
 
 Local client discovery:
   usage-rank               Rank explicit local usage evidence as JSON (usage-rank --help)
@@ -231,6 +239,8 @@ PR observations (requires configuration and an initialized loop):
 
 Tools (no config needed):
   init                     Guide setup of a disabled loop outside the checkout
+  finish LOOP              Finish the setup of an observed session in one review: its sink, the loop
+                           itself and, if you add them, wakes and lanes; only from a person's terminal
   pr-backlog               Check configured GitHub PR WIP policy (read-only)
   pr-ready                 Check exact head/base readiness (read-only)
   outcome                  Which delivery stages a PR's evidence supports, merge to verified (read-only)
@@ -474,6 +484,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return doctor(e, rest, doctorExec)
 	case "init":
 		return initLoop(e, rest)
+	case "finish":
+		return finishCommand(e, rest, os.Stdin, exec.LookPath, doctorExec)
 	case "version", "--version":
 		fmt.Fprintln(stdout, version)
 		return exitOK
@@ -547,7 +559,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		immediately: fs.Bool("immediately", false, "stop: carry the stop out in this command instead of leaving it to the next check"),
 		dropQueued:  fs.Bool("drop-queued", false, "stop --lanes: also delete the messages queued in lanes that have not started or are idle; their text is not kept"),
 		target:      fs.String("target", "", "session reset: the target whose saved session is forgotten (default: the active target)"),
-		here:        fs.Bool("here", false, "context: show the loop whose active target is the calling session (BB_THREAD_ID, else the working directory) instead of reading -c"),
+		here:        fs.Bool("here", false, "context: show the loop of the calling session (BB_THREAD_ID, else the loop that observes this chat's session ID, else the working directory) instead of reading -c"),
 	}
 	if err := fs.Parse(rest); err != nil {
 		return exitUsage
@@ -835,12 +847,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if code, ok := refuseStartForSuccession(e, cfg, "enable", false); !ok {
 			return code
 		}
-		code := controlCmd(e, cfg, cmd, *f.note, *f.takeOver)
-		if code == exitOK {
-			noteSupervisor(cfg)
-			publishEnabledLoop(e, cfg)
-		}
-		return code
+		return turnLoopOn(e, cfg, *f.note, *f.takeOver)
 	case "stop":
 		return saved(stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately))
 	case "archive":
