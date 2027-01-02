@@ -46,6 +46,7 @@ const (
 	goalFileStartedBeside  = "started_progress_beside"
 	goalFileChangedBeside  = "changed_since_the_review_progress_beside"
 	goalFileBesideProblem  = "progress_file_not_written"
+	goalFileReplacedBeside = "changed_since_the_review_no_progress_file"
 	goalFileRichText       = "rich_text"
 	goalFileOffered        = "offered"
 	goalFileChangeOffered  = "change_offered"
@@ -88,6 +89,7 @@ var goalFileWords = map[string]string{
 	goalFileStarted:                    "its loop started and Looptender's block is at its end",
 	goalFileStartedBeside:              "its loop started; progress is in the progress file beside it, and the goal file is never written",
 	goalFileChangedBeside:              "its loop started and progress is in the progress file beside it, but the goal file changed after the review, so Looptender does not know where the confirmed text ends and reads nothing more from it",
+	goalFileReplacedBeside:             "its loop started, but the goal file was changed, replaced or removed after it was last looked at, so it is not known to be the file that was reviewed and no progress file is made beside it, now or later; looptender status shows how the loop is doing",
 	goalFileBesideProblem:              "its loop started, but the progress file beside it could not be made and is not made later; looptender status shows how the loop is doing",
 	goalFileRichText:                   "it holds rich text, not plain text, so it is not offered and not changed; save it as plain text",
 	goalFileOffered:                    "offered for a review; run looptender goals review",
@@ -544,7 +546,7 @@ func (goalFilesSource) facts(e goalOfferEntry, now time.Time) goalSourceFacts {
 	f.ProjectEnabled, f.ProjectDir = d.enabled, d.dir
 	goal, phrase := goalinbox.SplitGoal(d.text, set.Phrase)
 	switch {
-	case seen.Device != r.Device || seen.Inode != r.Inode, d.word != "", d.round != round, d.project != e.Project,
+	case seen.Device != r.Device || seen.Inode != r.Inode || seen.Size != r.Size || !seen.ModTime.Equal(r.ModTime), d.word != "", d.round != round, d.project != e.Project,
 		goalinbox.GoalDigest(goal) != e.GoalDigest, e.Readiness == goalinbox.ReadyPhrase && !phrase:
 		f.Standing = goalinbox.StandsChanged
 	default:
@@ -584,6 +586,10 @@ func goalFileStartedWrite(set *goalFolderSettings, g *goalFolderHandle, r *goalF
 		return
 	}
 	now := goalFilesNow()
+	if seen, problem := g.stat(r.Name); problem != "" || seen.Device != r.Device || seen.Inode != r.Inode || seen.Size != r.Size || !seen.ModTime.Equal(r.ModTime) {
+		r.Started, r.Project, r.Retry, r.Problem, r.State = true, e.Project, false, goalFileReplacedBeside, goalFileReplacedBeside
+		return
+	}
 	_, round, _ := goalfiles.SplitKey(e.Identity)
 	var before []byte
 	content, seen, problem := g.read(r.Name)
