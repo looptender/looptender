@@ -86,7 +86,7 @@ func cloudLoopName(name, loopID string) string {
 }
 
 func cloudPersonRefusal() string {
-	for _, k := range completionMarkers {
+	for _, k := range personMarkers {
 		if _, ok := cloudLookupEnv(k); ok {
 			return "refused: this runs in an agent, a BB thread or a supervised session (" + k + " is set); a person runs it from their own terminal"
 		}

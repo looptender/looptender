@@ -138,7 +138,7 @@ func projectDockHandoffRequests(dir string, entries []registry.Entry, identifier
 }
 
 func (c *panelChanges) isPersonCaller() bool {
-	return c != nil && c.caller == "" && !c.supervised
+	return c != nil && c.caller == "" && !c.supervised && !c.menuOrigin
 }
 
 func (c *panelChanges) handoffRequestsDir() string {

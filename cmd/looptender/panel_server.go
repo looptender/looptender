@@ -695,7 +695,15 @@ func panelServerCommand(e env, args []string) int {
 	if err != nil {
 		return exitUsage
 	}
-	return runPanelServer(e.ctx, panelServerConfig{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: *changes, controls: *controls && !*changes, studioDir: *studioDir, now: time.Now})
+	full, loopControls := panelServerAccess(*changes, *controls, menuOriginMarked())
+	return runPanelServer(e.ctx, panelServerConfig{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: full, controls: loopControls, studioDir: *studioDir, now: time.Now})
+}
+
+func panelServerAccess(changes, controls, menuOrigin bool) (full, loopControls bool) {
+	if menuOrigin {
+		return false, changes || controls
+	}
+	return changes, controls && !changes
 }
 
 func runPanelServer(parent context.Context, c panelServerConfig) int {

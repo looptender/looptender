@@ -47,7 +47,7 @@ type serviceReport struct {
 }
 
 func supervisedSession() bool {
-	return os.Getenv(control.SupervisedLoopVar) != "" || os.Getenv("KEEPGOING_SUPERVISED_LOOP") != ""
+	return os.Getenv(control.SupervisedLoopVar) != "" || os.Getenv("KEEPGOING_SUPERVISED_LOOP") != "" || menuOriginMarked()
 }
 
 func serviceCommand(e env, args []string, h serviceHost) int {

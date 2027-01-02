@@ -26,7 +26,7 @@ var errEnrollNotPerson = errors.New("local enrollment approval is a person's: it
 const localEnrollUsage = "usage: looptender local enroll (-c FILE | --local-runtime DIR) (--request [--advance|--reenroll|--withdraw] | --show | --approve DIGEST | --reject DIGEST)"
 
 func enrollByPerson() bool {
-	for _, name := range completionMarkers {
+	for _, name := range personMarkers {
 		if _, ok := os.LookupEnv(name); ok {
 			return false
 		}

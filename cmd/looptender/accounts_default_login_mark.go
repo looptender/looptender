@@ -29,7 +29,7 @@ func accountsDefaultLoginCommand(e env, path string, clear, asJSON bool) int {
 		}
 		return accountDefaultLoginPrint(e, out, asJSON)
 	}
-	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" {
+	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || menuOriginMarked() {
 		e.errf("accounts default-login: only a person can change which account is this computer's default Claude Code login; nothing changed")
 		return exitFailed
 	}

@@ -31,7 +31,7 @@ public enum MenuLaunch {
     }
 
     public static func decide(arguments: [String], realProgramPath: String) -> Decision {
-        let given = arguments.filter { !$0.hasPrefix("-psn_") }
+        let given = arguments.filter { !$0.hasPrefix("-psn_") && $0 != MenuLimit.word }
         if !given.isEmpty { return .arguments(given) }
         if let found = installed(realProgramPath: realProgramPath) { return .installed(found) }
         return .explain(notInstalled(realProgramPath: realProgramPath))

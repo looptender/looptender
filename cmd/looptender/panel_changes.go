@@ -47,6 +47,7 @@ type panelChanges struct {
 	routeCatalog  string
 	caller        string
 	supervised    bool
+	menuOrigin    bool
 	controlsOnly  bool
 	reader        *dockReader
 	since         time.Time
@@ -116,7 +117,7 @@ func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader
 	if err != nil {
 		return nil, err
 	}
-	return &panelChanges{ctx: ctx, registry: registryDir, caller: os.Getenv("BB_THREAD_ID"), supervised: os.Getenv(control.SupervisedLoopVar) != "", reader: reader, since: since, now: now, secret: []byte(secret), forms: map[string]panelForm{}, quotaEnv: os.Environ()}, nil
+	return &panelChanges{ctx: ctx, registry: registryDir, caller: os.Getenv("BB_THREAD_ID"), supervised: os.Getenv(control.SupervisedLoopVar) != "", menuOrigin: menuOriginMarked(), reader: reader, since: since, now: now, secret: []byte(secret), forms: map[string]panelForm{}, quotaEnv: os.Environ()}, nil
 }
 
 func (c *panelChanges) prepareValue(session string) string {
@@ -297,6 +298,8 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 		return "this Studio session was opened from a BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
 	case c.supervised:
 		return "this Studio session was opened from a supervised loop environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+	case c.menuOrigin:
+		return menuOriginSession
 	case !c.personOpened(session):
 		return "this Studio session was opened from a supervised or BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
 	default:

@@ -331,6 +331,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	cmd, rest := args[0], args[1:]
+	if menuOriginMarked() && !menuOriginAllows(args) {
+		fmt.Fprintln(stderr, menuOriginRefusal)
+		return exitFailed
+	}
 	switch cmd {
 	case "control":
 		return localRuntimeCommand(e, rest)

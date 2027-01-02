@@ -529,21 +529,27 @@ final class MenuTests: XCTestCase {
 
     func testLaunchEnvironmentWarningSurfacesWithoutLeakingIdentifiers() {
         XCTAssertNil(MenuBuilder.launchEnvironmentWarning([:]))
-        XCTAssertNil(MenuBuilder.launchEnvironmentWarning(["BB_THREAD_ID": "", "LOOPTENDER_SUPERVISED_LOOP": ""]))
+        XCTAssertNil(MenuBuilder.launchEnvironmentWarning(["HOME": "/private/example"]))
+        for marker in ["BB_THREAD_ID", "LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP", "LOOPTENDER_MENU_ORIGIN"] {
+            XCTAssertEqual(MenuBuilder.launchEnvironmentWarning([marker: ""]), "Opened at an agent's request · limited", marker)
+        }
 
         let bbWarning = MenuBuilder.launchEnvironmentWarning(["BB_THREAD_ID": "thr_example_secret"])
-        XCTAssertEqual(bbWarning, "Launched from a BB thread — relaunch from Finder for full Studio controls")
+        XCTAssertEqual(bbWarning, "Opened at an agent's request · limited")
         XCTAssertFalse(bbWarning?.contains("thr_example_secret") ?? true)
 
         let supervisedWarning = MenuBuilder.launchEnvironmentWarning(["LOOPTENDER_SUPERVISED_LOOP": "/private/example/state"])
-        XCTAssertEqual(supervisedWarning, "Launched from a supervised loop — relaunch from Finder for full Studio controls")
+        XCTAssertEqual(supervisedWarning, bbWarning)
         XCTAssertFalse(supervisedWarning?.contains("/private/example/state") ?? true)
 
         let bothWarning = MenuBuilder.launchEnvironmentWarning([
             "BB_THREAD_ID": "thr_example_secret",
             "LOOPTENDER_SUPERVISED_LOOP": "/private/example/state",
         ])
-        XCTAssertEqual(bothWarning, "Launched from a BB thread — relaunch from Finder for full Studio controls")
+        XCTAssertEqual(bothWarning, bbWarning)
+        XCTAssertEqual(MenuBuilder.launchEnvironmentWarning([:], arguments: ["/example/LooptenderMenu", "--opened-for-agent"]), bbWarning)
+        XCTAssertEqual(MenuBuilder.launchEnvironmentWarning(["LOOPTENDER_MENU_ORIGIN": ""]), bbWarning)
+        XCTAssertNil(MenuBuilder.launchEnvironmentWarning([:], arguments: ["/example/LooptenderMenu", "--opened-for-agents"]))
 
         let model = MenuBuilder.build(.read(three, at: now), now: now, launchWarning: bbWarning)
         XCTAssertEqual(model.rows[0].title, "Open Studio")
@@ -551,5 +557,40 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(model.rows[1].title, bbWarning)
         XCTAssertFalse(model.rows[1].isEnabled)
         XCTAssertNil(model.rows[1].command)
+        XCTAssertEqual(model.rows[2].kind, .status)
+        XCTAssertEqual(model.rows[2].title, "Quit and open Looptender yourself for full controls")
+        XCTAssertNil(model.rows[2].command)
+    }
+
+    func testALimitedMenuOfEitherKindMarksItsCommandsAndOffersNoResume() {
+        let kinds: [(name: String, arguments: [String], environment: [String: String])] = [
+            ("opened at an agent's request", ["/example/LooptenderMenu", "--opened-for-agent"], ["HOME": "/private/example"]),
+            ("started from a BB thread", ["/example/LooptenderMenu"], ["HOME": "/private/example", "BB_THREAD_ID": "thr_example0001"]),
+            ("started from a supervised loop", ["/example/LooptenderMenu"], ["HOME": "/private/example", "LOOPTENDER_SUPERVISED_LOOP": "/private/example/state"]),
+            ("started from a supervised loop, older name", ["/example/LooptenderMenu"], ["HOME": "/private/example", "KEEPGOING_SUPERVISED_LOOP": "/private/example/state"]),
+            ("relaunched by a limited menu's command", ["/example/LooptenderMenu"], ["HOME": "/private/example", "LOOPTENDER_MENU_ORIGIN": "agent-request"]),
+        ]
+        let held = PanelLoop(key: "l000000000001", name: "example-api", state: "awaiting_user", phrase: "Waiting for you", needsYou: true, can: ["pause", "resume", "stop"])
+        for kind in kinds {
+            let limited = MenuLimit.limited(arguments: kind.arguments, environment: kind.environment)
+            XCTAssertTrue(limited, kind.name)
+            let env = LocalClient.environment(kind.environment, limited: limited)
+            XCTAssertEqual(env, ["HOME": "/private/example", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LOOPTENDER_MENU_ORIGIN": "agent-request"], kind.name)
+            let titles = MenuBuilder.loopChoices(held, limited: limited).map(\.title)
+            XCTAssertTrue(titles.contains("Pause…") && titles.contains("Stop…"), kind.name)
+            XCTAssertFalse(titles.contains { $0.hasPrefix("Resume") }, kind.name)
+            let warning = MenuBuilder.launchEnvironmentWarning(kind.environment, arguments: kind.arguments)
+            XCTAssertEqual(warning, "Opened at an agent's request · limited", kind.name)
+            XCTAssertNil(MenuCommand.openStudio.fullManagementOpening(launchWarning: warning), kind.name)
+            let toggles = MenuBuilder.noticeRows(NoticeView(recent: [], on: ["limit": true]), now: now, limited: limited).last?.submenu ?? []
+            XCTAssertFalse(toggles.isEmpty, kind.name)
+            XCTAssertTrue(toggles.allSatisfy { $0.command == nil && $0.kind == .status }, kind.name)
+        }
+        XCTAssertTrue(MenuLimit.limited(arguments: ["/example/LooptenderMenu"], environment: ["HOME": "/private/example", "BB_THREAD_ID": ""]))
+        let person = MenuLimit.limited(arguments: ["/example/LooptenderMenu"], environment: ["HOME": "/private/example"])
+        XCTAssertFalse(person)
+        XCTAssertEqual(LocalClient.environment(["HOME": "/private/example"], limited: person), ["HOME": "/private/example", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"])
+        XCTAssertTrue(MenuBuilder.loopChoices(held, limited: person).contains { $0.title == "Resume…" })
+        XCTAssertTrue((MenuBuilder.noticeRows(NoticeView(recent: [], on: [:]), now: now, limited: person).last?.submenu ?? []).allSatisfy { $0.command != nil })
     }
 }

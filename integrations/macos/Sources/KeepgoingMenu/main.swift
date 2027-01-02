@@ -39,6 +39,7 @@ case .installed(let found):
 case .explain(let alert):
     refuseToStart(alert)
 }
+MenuLimit.active = MenuLimit.limited(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment)
 let options = ["--executable", "--registry-directory", "--panel-directory", "--render-menu"]
 var values: [String: String] = [:]
 var dark = false
@@ -141,7 +142,7 @@ final class Backdrop: NSView {
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let client: LocalClient
     let buildStamp = MenuBuildStamp.capture(Bundle.main.infoDictionary ?? [:])
-    let launchWarning = MenuBuilder.launchEnvironmentWarning(ProcessInfo.processInfo.environment)
+    let launchWarning = MenuBuilder.launchEnvironmentWarning(ProcessInfo.processInfo.environment, arguments: CommandLine.arguments)
     let notifier: Notifier
     let renderPath: String?
     let renderDark: Bool
@@ -374,6 +375,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             flow?.relaunch(byRequest: true)
             return
         case .toggleNoticeKind(let kind):
+            guard !MenuLimit.active else { return }
             let turnOn = !NoticeSettings.isOn(kind, notify)
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 try? client.open(.notifySet(kind: kind, on: turnOn))

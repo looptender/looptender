@@ -11,8 +11,11 @@ end of `init` in a person's terminal
 ([what it does](../../integrations/macos/README.md#opening-the-menu-from-a-terminal));
 and Studio's switch in Settings and its question on Overview
 ([what they do](../../integrations/macos/README.md#start-at-login)).
-An agent's session is refused by `menu open` until the limited menu exists.
-**Not built:** the limited menu opened
+The limited menu is built for both kinds, with its marker honoured by
+`looptender` ([what it does](../../integrations/macos/README.md#a-limited-menu));
+as built, the marker also closes the list of commands such a menu may run.
+An agent's session is still refused by `menu open`.
+**Not built:** **Confirm it's you…**, and the launch
 at an agent's request with its limits, its record fields and `init` in an
 agent's session. The page was written on 2027-01-02 against `main` at
 `fff563a13` and is kept as accepted; "proposed" and "recommended" below are the

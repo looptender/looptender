@@ -312,7 +312,7 @@ public enum MenuBuilder {
         MenuRow(kind: .status, title: text, detail: "", symbol: "", accessibilityLabel: text, accessibilityHelp: "", toolTip: "", command: nil)
     }
 
-    static func noticeRows(_ view: NoticeView, now: Date) -> [MenuRow] {
+    static func noticeRows(_ view: NoticeView, now: Date, limited: Bool = MenuLimit.active) -> [MenuRow] {
         var rows: [MenuRow] = []
         if !view.recent.isEmpty {
             let items = view.recent.prefix(NoticeTracker.maxRecent).map { r in status(r.text + " · " + age(now.timeIntervalSince(r.at)).replacingOccurrences(of: "Read ", with: "")) }
@@ -320,6 +320,7 @@ public enum MenuBuilder {
         }
         let toggles = NoticeKinds.all.map { entry -> MenuRow in
             let on = view.on[entry.kind] ?? false
+            if limited { return status(entry.label + " · " + (on ? "on" : "off")) }
             return action(entry.label, .toggleNoticeKind(entry.kind), symbol: on ? "checkmark.circle" : "circle",
                           help: "Turns the notification for this on or off. It is still listed under Recent.", detail: on ? "on" : "off")
         }
@@ -351,19 +352,13 @@ public enum MenuBuilder {
         return "stops by itself in \(seconds / 3600) h"
     }
 
-    public static func launchEnvironmentWarning(_ environment: [String: String]) -> String? {
-        if let thread = environment["BB_THREAD_ID"], !thread.isEmpty {
-            return "Launched from a BB thread — relaunch from Finder for full Studio controls"
-        }
-        if ["LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP"].contains(where: { environment[$0]?.isEmpty == false }) {
-            return "Launched from a supervised loop — relaunch from Finder for full Studio controls"
-        }
-        return nil
+    public static func launchEnvironmentWarning(_ environment: [String: String], arguments: [String] = []) -> String? {
+        MenuLimit.limited(arguments: arguments, environment: environment) ? MenuLimit.firstLine : nil
     }
 
     public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil, launchWarning: String? = nil, login: LoginView? = nil) -> MenuModel {
         var rows = [action("Open Studio", .openStudio, symbol: "macwindow", help: "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts, with full management. Asks before it replaces a running panel with less access. Each change goes through its own review.")]
-        if let launchWarning, !launchWarning.isEmpty { rows.append(status(launchWarning)) }
+        if let launchWarning, !launchWarning.isEmpty { rows += [status(launchWarning), status(MenuLimit.liftHint)] }
         if let login { rows.append(contentsOf: LoginStart.setupRows(login)) }
         if let buildStamp { rows.append(contentsOf: identityRows(buildStamp, reading: reading, update: update)) }
         var badge = ""
@@ -500,7 +495,7 @@ public enum MenuBuilder {
         return rows.isEmpty ? [] : [separator] + rows
     }
 
-    static func loopChoices(_ loop: PanelLoop) -> [MenuRow] {
+    static func loopChoices(_ loop: PanelLoop, limited: Bool = MenuLimit.active) -> [MenuRow] {
         let rows = [action("Open in Studio", .openLoop(key: loop.key), symbol: "macwindow", help: "Opens this loop in Studio.")]
         let can = Set(loop.can ?? [])
         let obs = loop.observed == true
@@ -509,7 +504,7 @@ public enum MenuBuilder {
             changes.append(action(obs ? "Pause checking…" : "Pause…", .review(.pause, key: loop.key), symbol: "pause.circle",
                                   help: obs ? "Shows what pausing checking does, then asks you to confirm." : "Shows what pausing does, then asks you to confirm."))
         }
-        if can.contains("resume") {
+        if can.contains("resume"), !limited {
             changes.append(action(obs ? "Resume checking…" : "Resume…", .review(.resume, key: loop.key), symbol: "play.circle",
                                   help: obs ? "Shows what resuming checking clears, then asks you to confirm." : "Shows what resuming clears, then asks you to confirm."))
         }

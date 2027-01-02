@@ -41,7 +41,7 @@ var (
 	cortexJournalRotateBytes           = 4 << 20
 	cortexSafeStdin          io.Reader = os.Stdin
 	cortexRelSegment                   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	cortexAgentMarker                  = []string{"BB_THREAD_ID", control.SupervisedLoopVar, "KEEPGOING_SUPERVISED_LOOP"}
+	cortexAgentMarker                  = []string{"BB_THREAD_ID", control.SupervisedLoopVar, "KEEPGOING_SUPERVISED_LOOP", menuOriginVar}
 )
 
 type cortexWriteOp struct {
