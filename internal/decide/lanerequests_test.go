@@ -27,6 +27,7 @@ func TestStartRequestedLanesOnlyWhenNothingHolds(t *testing.T) {
 		{"coordinator refused", Decision{Action: None}, Observation{State: Error, ErrorClass: ErrRefused}, true, false},
 		{"coordinator at a limit", Decision{Action: None}, Observation{State: Error, ErrorClass: ErrRateLimit}, true, false},
 		{"coordinator unknown error", Decision{Action: None}, Observation{State: Error, ErrorClass: ErrUnknown}, true, false},
+		{"chat closed", Decision{Action: None}, Observation{State: Idle, Gone: true}, true, false},
 		{"state unknown", Decision{Action: None}, Observation{State: Unknown}, true, false},
 		{"window spent this check", Decision{Action: None}, Observation{State: Idle, ResetsAt: now.Add(time.Hour)}, true, false},
 		{"waiting on a person", Decision{Action: None}, Observation{State: Idle, AwaitingInput: true}, true, false},

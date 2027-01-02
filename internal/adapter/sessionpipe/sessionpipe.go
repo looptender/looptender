@@ -83,6 +83,7 @@ type readState struct {
 	Version           int    `json:"version"`
 	Binding           string `json:"binding,omitempty"`
 	invalid           bool
+	ErrorSeq          *int64    `json:"errorSeq,omitempty"`
 	Offset            int64     `json:"offset"`
 	Size              int64     `json:"size,omitempty"`
 	FileID            string    `json:"fileId,omitempty"`
@@ -127,7 +128,8 @@ func (a *Adapter) load() readState {
 	var s readState
 	if err != nil || json.Unmarshal(b, &s) != nil || s.Offset < 0 ||
 		s.Version < 2 || s.Version > childStateVersion || (s.Version >= readStateVersion && s.Binding == "") ||
-		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || len(s.Attention) > maxAttentions ||
+		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || (s.ErrorSeq != nil && (!s.HasSeq || *s.ErrorSeq < 0 || *s.ErrorSeq > s.LastSeq)) ||
+		len(s.Attention) > maxAttentions ||
 		len(s.Children) > maxChildren || (s.Version < childStateVersion && (len(s.Children) > 0 || s.ChildOverflow)) {
 		fresh.invalid = true
 		return fresh
@@ -276,8 +278,44 @@ func hash(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-func (a *Adapter) read(f *os.File, size int64, s *readState) (caughtUp bool, err error) {
+func (a *Adapter) read(f *os.File, size int64, s *readState) (bool, error) {
+	if a.limitsFile != "" && s.ErrorSeq == nil && (s.Phase == "error" || s.Phase == "ended") {
+		a.recoverTurn(f, size, s)
+	}
 	return a.readLines(f, size, s, a.apply)
+}
+
+func (a *Adapter) recoverTurn(f *os.File, size int64, s *readState) {
+	closed := s.closed()
+	var prior readState
+	replayed := size-s.Offset < MaxReadPerCheck && a.replayTail(f, s.Offset, size, &prior, a.apply) &&
+		prior.HasSeq && prior.LastSeq == s.LastSeq && closed == prior.closed()
+	foundTurn := !prior.LastTurnAt.IsZero() && prior.LastTurnAt.Equal(s.LastTurnAt)
+	if replayed && !prior.failedTurn() && (size <= MaxReadPerCheck || foundTurn) {
+		if closed {
+			s.Phase = "closed"
+		} else {
+			s.Phase = "noticed_error"
+		}
+		return
+	}
+	s.TurnID = ""
+	if replayed && prior.failedTurn() {
+		s.ErrorSeq, s.TurnID = prior.ErrorSeq, prior.TurnID
+	}
+	if closed {
+		s.Phase = "closed_failed"
+	} else {
+		s.Phase = "failed"
+	}
+}
+
+func (a *Adapter) replayTail(f *os.File, offset, size int64, cursor *readState, apply func([]byte, *readState) error) bool {
+	if size > MaxReadPerCheck {
+		cursor.Offset, cursor.Skipping = size-MaxReadPerCheck, true
+	}
+	caughtUp, err := a.readLines(f, offset, cursor, apply)
+	return err == nil && caughtUp && cursor.Offset == offset
 }
 
 func (a *Adapter) readLines(f *os.File, size int64, s *readState, apply func([]byte, *readState) error) (caughtUp bool, err error) {
@@ -409,6 +447,7 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 			return nil
 		}
 	}
+	wasClosed := s.closed()
 	if !a.applyType(e, s) {
 		return nil
 	}
@@ -416,7 +455,7 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 		s.HasSeq, s.LastSeq = true, *e.Session.Seq
 	}
 	s.Seen = true
-	if at.After(s.LastAt) {
+	if at.After(s.LastAt) && !(wasClosed && s.closed()) {
 		s.LastAt = at
 	}
 	if (e.Type == "turn.started" || e.Type == "turn.ended") && at.After(s.LastTurnAt) {
@@ -425,21 +464,55 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 	return nil
 }
 
+func (s readState) closed() bool {
+	return s.Phase == "ended" || s.Phase == "closed" || s.Phase == "closed_failed"
+}
+
+func (s *readState) reopen() {
+	switch s.Phase {
+	case "closed_failed":
+		s.Phase = "reopened_failed"
+	case "ended", "closed":
+		s.Phase = "idle"
+	}
+}
+
+func (s readState) failedTurn() bool {
+	switch s.Phase {
+	case "failed", "closed_failed", "reopened_failed", "working_failed":
+		return true
+	}
+	return false
+}
+
 func (a *Adapter) applyType(e event, s *readState) bool {
 	d := e.Data
 	switch e.Type {
 	case "session.started":
-		s.Phase, s.Background, s.TurnID = "idle", 0, ""
+		if s.failedTurn() {
+			s.Phase = "reopened_failed"
+		} else {
+			s.Phase = "idle"
+		}
+		s.Background = 0
 	case "session.heartbeat":
-		if s.Phase != "ended" && s.Phase != "error" {
+		switch s.Phase {
+		case "reopened_failed":
+			s.Phase = "working_failed"
+		case "", "idle":
 			s.Phase = "active"
 		}
 	case "turn.started":
 		s.Phase, s.Background, s.Attention, s.TurnID = "active", 0, nil, ""
+		s.ErrorSeq = nil
+		if a.limitsFile != "" {
+			s.Phase = "turn"
+		}
 		if opaqueID(d.TurnID) {
 			s.TurnID = idToken(d.TurnID)
 		}
 	case "turn.ended":
+		started := s.Phase == "turn"
 		switch d.Reason {
 		case "stop", "interrupt":
 			s.Phase = "idle"
@@ -447,6 +520,19 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 			s.Phase = "error"
 		default:
 			return false
+		}
+		s.ErrorSeq = nil
+		if a.limitsFile != "" {
+			if !started {
+				s.TurnID = ""
+			}
+			if d.Reason == "error" {
+				s.Phase = "failed"
+				s.ErrorSeq = e.Session.Seq
+				if s.TurnID == "" {
+					s.TurnID = idToken(fmt.Sprintf("end\x00%d", *e.Session.Seq))
+				}
+			}
 		}
 		s.Attention, s.Background = nil, 0
 		if d.Background != nil && *d.Background > 0 {
@@ -461,6 +547,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 			if !opaqueID(d.AttentionID) {
 				return false
 			}
+			s.reopen()
 			tok := idToken(d.AttentionID)
 			for _, id := range s.Attention {
 				if id == tok {
@@ -472,10 +559,13 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 				s.Attention = s.Attention[1:]
 			}
 			s.Attention = append(s.Attention, tok)
-		case "idle":
-			s.Phase = "idle"
-		case "error":
-			s.Phase = "error"
+		case "idle", "error":
+			switch {
+			case s.Phase == "closed_failed", s.Phase == "working_failed" && d.Kind == "idle":
+				s.Phase = "reopened_failed"
+			case !s.failedTurn():
+				s.Phase = d.Kind
+			}
 		default:
 			return false
 		}
@@ -495,7 +585,14 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 			s.Attention = nil
 		}
 	case "session.ended", "session.forgotten":
-		s.Phase, s.Attention, s.Background = "ended", nil, 0
+		if s.failedTurn() {
+			s.Phase = "closed_failed"
+		} else if a.limitsFile != "" {
+			s.Phase = "closed"
+		} else {
+			s.Phase = "ended"
+		}
+		s.Attention, s.Background = nil, 0
 	default:
 		return false
 	}
@@ -511,11 +608,11 @@ func (a *Adapter) observationOf(s readState, caughtUp, silent bool) decide.Obser
 	if s.invalid || s.AttentionOverflow || !caughtUp || !s.Seen {
 		return o
 	}
-	if s.Phase == "ended" {
-		o.State, o.Gone = decide.Idle, true
+	if s.closed() {
+		o.State, o.Gone, o.GoneSince = decide.Idle, true, s.LastAt
 		return o
 	}
-	if silent {
+	if silent || a.limitsFile != "" && s.failedTurn() && s.ErrorSeq == nil {
 		return o
 	}
 	o.Background = s.Background
@@ -525,11 +622,11 @@ func (a *Adapter) observationOf(s readState, caughtUp, silent bool) decide.Obser
 	switch {
 	case len(s.Attention) > 0:
 		o.State, o.AwaitingInput = decide.Active, true
-	case s.Phase == "active":
+	case s.Phase == "active" || s.Phase == "turn" || s.Phase == "working_failed":
 		o.State = decide.Active
-	case s.Phase == "idle":
+	case s.Phase == "idle" || s.Phase == "reopened_failed":
 		o.State = decide.Idle
-	case s.Phase == "error":
+	case s.Phase == "error" || s.Phase == "noticed_error" || s.Phase == "failed":
 		o.State, o.ErrorClass, o.ErrorTurn = decide.Error, decide.ErrUnknown, s.TurnID
 	}
 	return o
