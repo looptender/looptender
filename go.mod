@@ -7,7 +7,7 @@ require (
 	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8
 	github.com/fxamacker/cbor/v2 v2.9.4
 	github.com/go-webauthn/webauthn v0.18.2
-	github.com/looptender/looptender-studio v0.0.0-20270101172246-0883a0fc8899
+	github.com/looptender/looptender-studio v0.0.0-20270102073457-f7c4af5958d7
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/piglig/go-qr/v2 v2.7.0
 	golang.org/x/sys v0.50.0
