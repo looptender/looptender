@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -21,7 +22,11 @@ const (
 	goalOffersKeepRefuse = 50
 	goalOffersWaitingMax = 20
 	goalOffersMax        = 4 << 20
+	goalOffersHardMax    = 2 * goalOffersMax
 	goalReferenceMax     = 1024
+	goalOfferNameMax     = 1024
+
+	goalVoidRecordChanged goalinbox.VoidReason = "record_changed"
 )
 
 var (
@@ -30,6 +35,7 @@ var (
 	errGoalOfferNotFound = errors.New("no such offered goal")
 	errGoalOfferStep     = errors.New("the offered goal is not in a state that allows this")
 	errGoalReference     = errors.New("the source's reference is too long")
+	errGoalOfferNames    = errors.New("the offered goal's source, identity, device or project is too long")
 )
 
 var goalOffersDir = func() (string, error) { return userdir.State("goal-offers") }
@@ -80,11 +86,19 @@ type goalOfferRefusal struct {
 	Wait     goalinbox.Wait    `json:"wait,omitempty"`
 }
 
+type goalReviewCount struct {
+	Source        string `json:"source"`
+	Identity      string `json:"identity"`
+	WithPhrase    int    `json:"withPhrase,omitempty"`
+	WithoutPhrase int    `json:"withoutPhrase,omitempty"`
+}
+
 type goalOffersRecord struct {
-	Version     int                `json:"version"`
-	Entries     []goalOfferEntry   `json:"entries"`
-	ReviewTimes []time.Time        `json:"reviewTimes,omitempty"`
-	Refused     []goalOfferRefusal `json:"refused,omitempty"`
+	Version      int                `json:"version"`
+	Entries      []goalOfferEntry   `json:"entries"`
+	ReviewTimes  []time.Time        `json:"reviewTimes,omitempty"`
+	Refused      []goalOfferRefusal `json:"refused,omitempty"`
+	ReviewCounts []goalReviewCount  `json:"reviewCounts,omitempty"`
 }
 
 type goalOfferSettings struct {
@@ -102,7 +116,7 @@ type goalOffersHold struct {
 }
 
 func acquireGoalOffers(dir string, now time.Time) (*goalOffersHold, error) {
-	f, err := openPinnedFolder(pinnedBase(dir), dir, true, goalOffersMax)
+	f, err := openPinnedFolder(pinnedBase(dir), dir, true, goalOffersHardMax)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +143,9 @@ func (h *goalOffersHold) Release() {
 
 func decodeGoalOffers(b []byte) (goalOffersRecord, error) {
 	var rec goalOffersRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rec); err != nil {
 		return rec, fmt.Errorf("the record of offered goals cannot be read: %w", err)
 	}
 	if rec.Version != goalOffersVersion {
@@ -144,6 +160,11 @@ func decodeGoalOffers(b []byte) (goalOffersRecord, error) {
 		}
 		if e.ReviewID != "" && !goalinbox.ValidID(e.ReviewID) {
 			return rec, errors.New("the record of offered goals has a review id that is not in the expected form")
+		}
+	}
+	for _, c := range rec.ReviewCounts {
+		if !(goalinbox.GoalKey{Source: c.Source, Identity: c.Identity}).Valid() || c.WithPhrase < 0 || c.WithoutPhrase < 0 {
+			return rec, errors.New("the record of offered goals has a review count without a source or below zero")
 		}
 	}
 	return rec, nil
@@ -178,6 +199,15 @@ func (h *goalOffersHold) load() error {
 			h.move(e, next)
 			changed = true
 		}
+		if goalinbox.Closed(e.State) && e.Goal != "" {
+			e.Goal = ""
+			changed = true
+		}
+		if !goalinbox.Closed(e.State) && (e.Goal == "" || goalinbox.GoalDigest(e.Goal) != e.GoalDigest || len(e.Goal) != e.GoalBytes) {
+			h.move(e, goalinbox.Void)
+			e.VoidReason = goalVoidRecordChanged
+			changed = true
+		}
 		if goalinbox.ReviewExpired(e.State, h.now, e.OpenedAt, e.ExpiresAt) {
 			if next, ok := goalinbox.Step(e.State, goalinbox.Expire); ok {
 				h.move(e, next)
@@ -186,7 +216,7 @@ func (h *goalOffersHold) load() error {
 		}
 	}
 	if changed {
-		return h.save()
+		return h.save(false)
 	}
 	return nil
 }
@@ -200,23 +230,45 @@ func (h *goalOffersHold) move(e *goalOfferEntry, next goalinbox.State) {
 		e.ClosedAt = h.now
 		e.Reference = ""
 	}
-	if !goalinbox.KeepsGoal(next) || next == goalinbox.Started {
+	if !goalinbox.KeepsGoal(next) || goalinbox.Closed(next) {
 		e.Goal = ""
 	}
 }
 
-func (h *goalOffersHold) save() error {
+func goalOfferPrunable(s goalinbox.State) bool {
+	return goalinbox.Closed(s) && !goalinbox.HoldsForPerson(s)
+}
+
+func (h *goalOffersHold) reviewCount(key goalinbox.GoalKey) *goalReviewCount {
+	for i := range h.rec.ReviewCounts {
+		if h.rec.ReviewCounts[i].Source == key.Source && h.rec.ReviewCounts[i].Identity == key.Identity {
+			return &h.rec.ReviewCounts[i]
+		}
+	}
+	h.rec.ReviewCounts = append(h.rec.ReviewCounts, goalReviewCount{Source: key.Source, Identity: key.Identity})
+	return &h.rec.ReviewCounts[len(h.rec.ReviewCounts)-1]
+}
+
+func (h *goalOffersHold) save(adding bool) error {
 	drop := -goalOffersKeepClosed
 	for _, e := range h.rec.Entries {
-		if goalinbox.Closed(e.State) {
+		if goalOfferPrunable(e.State) {
 			drop++
 		}
 	}
 	if drop > 0 {
 		kept := make([]goalOfferEntry, 0, len(h.rec.Entries)-drop)
 		for _, e := range h.rec.Entries {
-			if goalinbox.Closed(e.State) && drop > 0 {
+			if goalOfferPrunable(e.State) && drop > 0 {
 				drop--
+				if e.Reviews > 0 {
+					c := h.reviewCount(e.key())
+					if e.Readiness == goalinbox.ReadyPhrase {
+						c.WithPhrase += e.Reviews
+					} else {
+						c.WithoutPhrase += e.Reviews
+					}
+				}
 				continue
 			}
 			kept = append(kept, e)
@@ -238,7 +290,7 @@ func (h *goalOffersHold) save() error {
 	if err != nil {
 		return err
 	}
-	if len(out)+1 > goalOffersMax {
+	if adding && len(out)+1 > goalOffersMax {
 		return errGoalOffersFull
 	}
 	return h.folder.replace(goalOffersFile, append(out, '\n'))
@@ -283,12 +335,15 @@ func (h *goalOffersHold) count(states ...goalinbox.State) int {
 
 func (h *goalOffersHold) refuse(o goalinbox.Offer, a goalinbox.Admission) error {
 	h.rec.Refused = append(h.rec.Refused, goalOfferRefusal{At: h.now, Source: o.Goal.Source, Identity: o.Goal.Identity, Refusal: a.Refusal, Wait: a.Wait})
-	return h.save()
+	return h.save(false)
 }
 
 func (h *goalOffersHold) offer(o goalinbox.Offer, reference string, set goalOfferSettings) (goalOfferEntry, goalinbox.Admission, error) {
 	if len(reference) > goalReferenceMax {
 		return goalOfferEntry{}, goalinbox.Admission{}, errGoalReference
+	}
+	if len(o.Goal.Source) > goalOfferNameMax || len(o.Goal.Identity) > goalOfferNameMax || len(o.Device) > goalOfferNameMax || len(o.Project) > goalOfferNameMax {
+		return goalOfferEntry{}, goalinbox.Admission{}, errGoalOfferNames
 	}
 	o.Now = h.now
 	o.ReviewsWithPhrase, o.ReviewsWithoutPhrase, o.LastEnd, o.ChangedSinceLast = 0, 0, "", false
@@ -304,7 +359,16 @@ func (h *goalOffersHold) offer(o goalinbox.Offer, reference string, set goalOffe
 			o.ReviewsWithoutPhrase += e.Reviews
 		}
 	}
-	if last := h.latest(o.Goal); last != nil {
+	for _, c := range h.rec.ReviewCounts {
+		if c.Source == o.Goal.Source && c.Identity == o.Goal.Identity {
+			o.ReviewsWithPhrase += c.WithPhrase
+			o.ReviewsWithoutPhrase += c.WithoutPhrase
+		}
+	}
+	last := h.latest(o.Goal)
+	replaced, waiting := goalinbox.State(""), h.count(goalinbox.Offered)
+	if last != nil {
+		o.LastEnd, o.ChangedSinceLast = last.State, last.GoalDigest != digest
 		if !goalinbox.Closed(last.State) {
 			if last.GoalDigest == digest || last.State == goalinbox.Confirmed {
 				return *last, goalinbox.Admission{Refusal: goalinbox.RefusedNotReady, Wait: goalinbox.WaitUnfinished}, nil
@@ -313,23 +377,32 @@ func (h *goalOffersHold) offer(o goalinbox.Offer, reference string, set goalOffe
 			if !ok {
 				return goalOfferEntry{}, goalinbox.Admission{}, errGoalOfferStep
 			}
-			h.move(last, next)
+			if last.State == goalinbox.Offered {
+				waiting--
+			}
+			replaced, o.LastEnd = next, next
+		}
+	}
+	replace := func() {
+		if replaced != "" {
+			h.move(last, replaced)
 			last.VoidReason = goalinbox.VoidChanged
 		}
-		o.LastEnd, o.ChangedSinceLast = last.State, last.GoalDigest != digest
 	}
 	a := goalinbox.Admit(o, goalinbox.Settings{SourceOn: set.SourceOn, Paused: set.Paused, ProjectEnabled: set.ProjectEnabled, ProjectStopped: set.ProjectStopped, ReviewsToday: h.reviewsToday()})
 	if a.Refusal != goalinbox.Accepted {
+		replace()
 		return goalOfferEntry{}, a, h.refuse(o, a)
 	}
-	if h.count(goalinbox.Offered) >= goalOffersWaitingMax {
+	if waiting >= goalOffersWaitingMax {
 		return goalOfferEntry{}, a, errGoalOffersFull
 	}
+	replace()
 	e := goalOfferEntry{Source: o.Goal.Source, Identity: o.Goal.Identity, Device: o.Device, Project: o.Project, Reference: reference,
 		State: goalinbox.Offered, Readiness: a.Readiness, Goal: a.Goal, GoalDigest: goalinbox.GoalDigest(a.Goal), GoalBytes: len(a.Goal),
 		Removed: a.Removed, NeedsPerson: a.NeedsPerson, EarlierUnknown: a.EarlierUnknown, OfferedAt: h.now}
 	h.rec.Entries = append(h.rec.Entries, e)
-	return e, a, h.save()
+	return e, a, h.save(true)
 }
 
 func (h *goalOffersHold) openReview(paused bool, digest func(goalOfferEntry) (string, error)) (goalOfferEntry, goalinbox.Opening, error) {
@@ -364,7 +437,7 @@ func (h *goalOffersHold) openReview(paused bool, digest func(goalOfferEntry) (st
 		e.ReviewID, e.ReviewDigest, e.OpenedAt, e.ExpiresAt = id, d, h.now, h.now.Add(goalinbox.ReviewLifetime)
 		e.Reviews++
 		h.rec.ReviewTimes = append(h.rec.ReviewTimes, h.now)
-		return *e, opening, h.save()
+		return *e, opening, h.save(false)
 	}
 	return goalOfferEntry{}, goalinbox.OpenNothing, nil
 }
@@ -406,7 +479,7 @@ func (h *goalOffersHold) confirm(id string, f goalConfirmFacts) (goalOfferEntry,
 	if v.Event == goalinbox.Voided {
 		e.VoidReason = v.Reason
 	}
-	return *e, v, h.save()
+	return *e, v, h.save(false)
 }
 
 func (h *goalOffersHold) step(id string, event goalinbox.Event, reason goalinbox.VoidReason, loop, stateDir string) (goalOfferEntry, error) {
@@ -431,7 +504,7 @@ func (h *goalOffersHold) step(id string, event goalinbox.Event, reason goalinbox
 	if event == goalinbox.LaunchStarted || event == goalinbox.LaunchUnknown {
 		e.Loop, e.StateDir = loop, stateDir
 	}
-	return *e, h.save()
+	return *e, h.save(false)
 }
 
 func (h *goalOffersHold) void(key goalinbox.GoalKey, reason goalinbox.VoidReason) (goalOfferEntry, error) {
@@ -448,5 +521,5 @@ func (h *goalOffersHold) void(key goalinbox.GoalKey, reason goalinbox.VoidReason
 	}
 	h.move(e, next)
 	e.VoidReason = reason
-	return *e, h.save()
+	return *e, h.save(false)
 }

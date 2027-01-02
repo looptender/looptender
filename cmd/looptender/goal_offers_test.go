@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -210,7 +212,7 @@ func TestAGoalOfferConfirmedWithNoOutcomeIsUnknownAndNeverOfferedAgain(t *testin
 	h.Release()
 	h = goalOffersAt(t, dir, goalOfferT0.Add(time.Minute))
 	got := h.rec.Entries[0]
-	if got.State != goalinbox.Unknown || got.Goal == "" || !goalinbox.HoldsForPerson(got.State) {
+	if got.State != goalinbox.Unknown || got.Goal != "" || got.GoalDigest == "" || !goalinbox.HoldsForPerson(got.State) {
 		t.Fatalf("after a lost outcome: %+v", got)
 	}
 	if !strings.Contains(goalOffersFileText(t, dir), `"state": "unknown"`) {
@@ -354,5 +356,178 @@ func TestAGoalOfferAfterAnUnknownOutcomeMustShowThatBeforeTheYes(t *testing.T) {
 	shown.UnknownShown = true
 	if got, v, err := h.confirm(review.ReviewID, shown); err != nil || v.Answer != goalinbox.AnswerStart || got.State != goalinbox.Confirmed {
 		t.Fatalf("%+v %+v %v", got, v, err)
+	}
+}
+
+func TestGoalOffersRecordFormat(t *testing.T) {
+	dir := goalOffersTestDir(t)
+	h, err := acquireGoalOffers(dir, goalOfferT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), "fictional-reference", goalOfferOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rec.ReviewCounts = []goalReviewCount{{Source: "file", Identity: "earlier.md", WithPhrase: 2, WithoutPhrase: 1}}
+	if err := h.save(false); err != nil {
+		t.Fatal(err)
+	}
+	h.Release()
+	goal, err := json.Marshal(e.Goal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"version\": 1,\n  \"entries\": [\n    {\n      \"source\": \"file\",\n      \"identity\": \"one.md\",\n      \"device\": \"example-device\",\n      \"project\": \"example-project\",\n" +
+		"      \"reference\": \"fictional-reference\",\n      \"state\": \"offered\",\n      \"readiness\": \"phrase\",\n      \"goal\": " + string(goal) + ",\n      \"goalDigest\": \"" + goalinbox.GoalDigest(e.Goal) + "\",\n" +
+		"      \"goalBytes\": " + strconv.Itoa(len(e.Goal)) + ",\n      \"offeredAt\": \"2027-01-02T09:00:00Z\"\n    }\n  ],\n" +
+		"  \"reviewCounts\": [\n    {\n      \"source\": \"file\",\n      \"identity\": \"earlier.md\",\n      \"withPhrase\": 2,\n      \"withoutPhrase\": 1\n    }\n  ]\n}\n"
+	if got := goalOffersFileText(t, dir); got != want {
+		t.Fatalf("the saved record changed shape; a change needs a new version\n got %s\nwant %s", got, want)
+	}
+	if goalOffersVersion != 1 || goalOffersFile != "goal-offers.json" {
+		t.Fatalf("name or version changed: %d %s", goalOffersVersion, goalOffersFile)
+	}
+	later := strings.Replace(want, "\"version\": 1,", "\"version\": 1,\n  \"later\": true,", 1)
+	if err := os.WriteFile(filepath.Join(dir, goalOffersFile), []byte(later), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := acquireGoalOffers(dir, goalOfferT0); err == nil {
+		h.Release()
+		t.Fatal("a record with a field this build does not know was read")
+	}
+	if got := goalOffersFileText(t, dir); got != later {
+		t.Fatal("a record with a field this build does not know was rewritten")
+	}
+}
+
+func TestAGoalOfferThatEndedUnknownOutlivesPruningAndCountsSurviveIt(t *testing.T) {
+	dir := goalOffersTestDir(t)
+	h := goalOffersAt(t, dir, goalOfferT0)
+	closed := func(identity string, state goalinbox.State, reviews int) goalOfferEntry {
+		return goalOfferEntry{Source: "file", Identity: identity, Device: "example-device", Project: "example-project", State: state, Readiness: goalinbox.ReadyPhrase,
+			GoalDigest: goalinbox.GoalDigest(identity), GoalBytes: len(identity), OfferedAt: goalOfferT0, ClosedAt: goalOfferT0, Reviews: reviews}
+	}
+	h.rec.Entries = append(h.rec.Entries, closed("unknown.md", goalinbox.Unknown, 1), closed("often.md", goalinbox.Declined, goalinbox.ReviewsPerGoalWithPhrase))
+	for i := range goalOffersKeepClosed + 4 {
+		h.rec.Entries = append(h.rec.Entries, closed("old-"+strconv.Itoa(i)+".md", goalinbox.Declined, 0))
+	}
+	if err := h.save(false); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count(goalinbox.Declined); n != goalOffersKeepClosed {
+		t.Fatalf("%d declined offers are kept", n)
+	}
+	if last := h.latest(goalinbox.GoalKey{Source: "file", Identity: "unknown.md"}); last == nil || last.State != goalinbox.Unknown {
+		t.Fatalf("the offer that ended unknown was pruned: %+v", last)
+	}
+	if h.latest(goalinbox.GoalKey{Source: "file", Identity: "often.md"}) != nil {
+		t.Fatal("the oldest closed offer was not pruned")
+	}
+	if len(h.rec.ReviewCounts) != 1 || h.rec.ReviewCounts[0] != (goalReviewCount{Source: "file", Identity: "often.md", WithPhrase: goalinbox.ReviewsPerGoalWithPhrase}) {
+		t.Fatalf("review counts: %+v", h.rec.ReviewCounts)
+	}
+	if _, a, err := h.offer(fictionalOffer("often.md", fictionalOfferedGoal), "", goalOfferOn); err != nil || a.Wait != goalinbox.WaitGoalCap {
+		t.Fatalf("a pruned goal's reviews were forgotten: %+v %v", a, err)
+	}
+	if _, a, err := h.offer(fictionalOffer("unknown.md", fictionalOfferedGoal), "", goalOfferOn); err != nil || !a.EarlierUnknown {
+		t.Fatalf("the earlier unknown outcome was forgotten: %+v %v", a, err)
+	}
+}
+
+func TestAGoalOfferWhoseStoredTextNoLongerMatchesIsVoid(t *testing.T) {
+	for name, change := range map[string]func(string) string{
+		"other text":   func(s string) string { return strings.Replace(s, "greeting page", "payments page", 1) },
+		"other length": func(s string) string { return strings.Replace(s, "\"goalBytes\": ", "\"goalBytes\": 1", 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := goalOffersTestDir(t)
+			h, err := acquireGoalOffers(dir, goalOfferT0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), "", goalOfferOn); err != nil {
+				t.Fatal(err)
+			}
+			h.Release()
+			before := goalOffersFileText(t, dir)
+			after := change(before)
+			if after == before {
+				t.Fatal("the fixture did not change the record")
+			}
+			if err := os.WriteFile(filepath.Join(dir, goalOffersFile), []byte(after), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h = goalOffersAt(t, dir, goalOfferT0.Add(time.Minute))
+			got := h.latest(goalinbox.GoalKey{Source: "file", Identity: "one.md"})
+			if got == nil || got.State != goalinbox.Void || got.VoidReason != goalVoidRecordChanged || got.Goal != "" {
+				t.Fatalf("%+v", got)
+			}
+			if _, opening, err := h.openReview(false, fixedReviewDigest); err != nil || opening == goalinbox.OpenNow {
+				t.Fatalf("a review was opened for it: %s %v", opening, err)
+			}
+			if strings.Contains(goalOffersFileText(t, dir), "payments page") {
+				t.Fatal("the changed text is still in the record")
+			}
+		})
+	}
+}
+
+func TestAGoalOfferThatEndsUnknownDropsItsTextAndAClosingSaveIsNeverRefusedForSize(t *testing.T) {
+	dir := goalOffersTestDir(t)
+	h := goalOffersAt(t, dir, goalOfferT0)
+	if _, _, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), "", goalOfferOn); err != nil {
+		t.Fatal(err)
+	}
+	e, _, err := h.openReview(false, fixedReviewDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, v, err := h.confirm(e.ReviewID, goalTerminalFacts); err != nil || v.Answer != goalinbox.AnswerStart {
+		t.Fatalf("%+v %v", v, err)
+	}
+	long := strings.Repeat("A fictional line of a long goal.\n", goalOffersMax/32/60)
+	for i := range 64 {
+		h.rec.Entries = append(h.rec.Entries, goalOfferEntry{Source: "file", Identity: "long-" + strconv.Itoa(i) + ".md", Device: "example-device", Project: "example-project",
+			State: goalinbox.Reviewing, Readiness: goalinbox.ReadyPhrase, Goal: long, GoalDigest: goalinbox.GoalDigest(long), GoalBytes: len(long), OfferedAt: goalOfferT0})
+	}
+	gone, err := h.step(e.ReviewID, goalinbox.LaunchUnknown, "", "example-loop", "/fictional/state")
+	if err != nil {
+		t.Fatalf("a save that closes an offer was refused: %v", err)
+	}
+	if gone.State != goalinbox.Unknown || gone.Goal != "" || gone.GoalDigest == "" || gone.Reviews != 1 {
+		t.Fatalf("%+v", gone)
+	}
+	if len(goalOffersFileText(t, dir)) <= goalOffersMax {
+		t.Fatal("the fixture's record is not over the size for new offers")
+	}
+	if _, _, err := h.offer(fictionalOffer("two.md", fictionalOfferedGoal), "", goalOfferOn); !errors.Is(err, errGoalOffersFull) {
+		t.Fatalf("a new offer was added to a record over its size: %v", err)
+	}
+}
+
+func TestAChangedGoalIsNotVoidedWhenItsNewOfferHasNoRoom(t *testing.T) {
+	dir := goalOffersTestDir(t)
+	h := goalOffersAt(t, dir, goalOfferT0)
+	if _, _, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), "", goalOfferOn); err != nil {
+		t.Fatal(err)
+	}
+	if _, opening, err := h.openReview(false, fixedReviewDigest); err != nil || opening != goalinbox.OpenNow {
+		t.Fatalf("%s %v", opening, err)
+	}
+	for i := range goalOffersWaitingMax {
+		if _, a, err := h.offer(fictionalOffer("other-"+strconv.Itoa(i)+".md", fictionalOfferedGoal), "", goalOfferOn); err != nil || a.Refusal != goalinbox.Accepted {
+			t.Fatalf("offer %d: %+v %v", i, a, err)
+		}
+	}
+	changed := strings.Replace(fictionalOfferedGoal, "greeting", "farewell", 1)
+	if _, _, err := h.offer(fictionalOffer("one.md", changed), "", goalOfferOn); !errors.Is(err, errGoalOffersFull) {
+		t.Fatalf("%v", err)
+	}
+	if got := h.latest(goalinbox.GoalKey{Source: "file", Identity: "one.md"}); got.State != goalinbox.Reviewing || got.VoidReason != "" || got.Goal == "" {
+		t.Fatalf("the earlier offer was voided in memory: %+v", got)
+	}
+	if _, a, err := h.offer(fictionalOffer("other-0.md", changed), "", goalOfferOn); err != nil || a.Refusal != goalinbox.Accepted {
+		t.Fatalf("a changed waiting goal could not replace its own offer at the limit: %+v %v", a, err)
 	}
 }
