@@ -1,6 +1,6 @@
 # A folder that picks up goals
 
-Status: **rules A, B and C accepted on 2027-01-02, as written; nothing here is built or released.** The three sentences under [sentences in AGENTS.md](#sentences-in-agentsmd) are now in `AGENTS.md`, with four existing sentences amended to agree with them. They permit what later pull requests build; they add no behaviour by themselves. The three passages the Notes design proposes (rules D, E and F, in draft pull request #1790) are separate proposals and are not decided. Findings marked **unverified** were not tried. This page refers to `looptender start --goal`, which is in pull request #1788 and not merged.
+Status: **rules A, B and C accepted on 2027-01-02, as written; nothing here is built or released.** The three sentences under [sentences in AGENTS.md](#sentences-in-agentsmd) are now in `AGENTS.md`, with three existing sentences amended to agree with them. They permit what later pull requests build; they add no behaviour by themselves. The three passages the Notes design proposes (rules D, E and F, in draft pull request #1790) are separate proposals and are not decided. Findings marked **unverified** were not tried. This page refers to `looptender start --goal`, which is in pull request #1788 and not merged.
 
 The aim: write a goal anywhere, and Looptender picks it up and builds it. This page designs one mechanism for that, the **goal inbox**, with two parts:
 
@@ -43,7 +43,7 @@ A source is a small piece of code that knows one place goals come from. The core
 | 3 | **Voiding.** | A source may declare its open offer void, with a reason from a closed list (`changed`, `removed`, `source_off`). The review is withdrawn where it was shown, and the person is told why in the same place. A tap on a void review starts nothing and says why. |
 | 4 | **Expiry and caps.** | An unanswered review expires. One review is open per device at a time. Reviews are capped per day. The source is told when its offer expired, was voided, was declined or was started, so it can delete what it kept. |
 | 5 | **The whole goal readable before the confirmation.** | See [the review](#the-review). |
-| 6 | **The start.** | Through the same path and against the same caps as a coordinator launch confirmed in Studio: standard preset only, one launch at a time per device, capped per day, refused while a stop or pause stands, an unknown outcome holds the loop and is never retried. |
+| 6 | **The start.** | With the same review, checks and caps as a coordinator launch confirmed in Studio (only a launch confirmed there may install the loop's user service): standard preset only, one launch at a time per device, capped per day, refused while a stop or pause stands, an unknown outcome holds the loop and is never retried. |
 | 7 | **A signal when the loop has started,** | with the loop's name and state folder, so the source can record which goal belongs to which loop. |
 | 8 | **A project choice limited to what a person enabled.** | The source passes a project key. The core accepts it only if a person enabled that project for that source on this device. Anything else is refused, not guessed. |
 
@@ -278,7 +278,7 @@ Because the inbox folder is not inside a project, Looptender's writes there neve
 
 ## Options for Notes, not defaults
 
-Asked for alongside the ready phrase. None was tried: this session cannot script an app. The Notes lane should try each before anything is built on it.
+Other signs of readiness that Notes might offer. None was tried, and each must be tried before anything is built on it.
 
 | Option | What it would need | Assessment |
 | --- | --- | --- |
@@ -290,7 +290,7 @@ Asked for alongside the ready phrase. None was tried: this session cannot script
 
 | Point | This page | Notes (#1790) | Suggested resolution |
 | --- | --- | --- | --- |
-| Readiness | The ready phrase, or ten quiet minutes for one "Looks ready?" review | Two quiet minutes (written before the owner's input) | The phrase rule above, for both |
+| Readiness | The ready phrase, or ten quiet minutes for one "Looks ready?" review | Two quiet minutes (written before the ready phrase rule) | The phrase rule above, for both |
 | Changed goal at confirmation | Content digest compared | Modification date compared | Each source checks what it can; the core only asks "does the offer still stand" |
 | Choosing a project | Subfolder name | First line, "Name: …" | Source's choice; the core takes a key and checks it against the enabled list |
 | Length shown whole | Up to 1,500 characters | "When short" | Fix one number in the core |
@@ -301,7 +301,7 @@ Asked for alongside the ready phrase. None was tried: this session cannot script
 | Two devices | Marker file in the folder | Setup choice and the first line in the note | Source's choice |
 | Where the offer text is kept | By the core, deleted on expiry | By the source ("title and steps"), deleted on the core's signal | The core keeps the text; a source keeps only what its reference needs |
 | Who notices | The poller, Studio or a terminal command | "While the watch is on", with the loop's background service mentioned for writes | No loop exists before the start, so noticing cannot be a loop's service; use the processes above for both |
-| Stop or pause (item 6) | The inbox's own pause, and a standing stop on the project | Not defined | Confirm this reading with the Notes lane |
+| Stop or pause (item 6) | The inbox's own pause, and a standing stop on the project | Not defined | This page's reading, to be settled in the Notes design |
 
 None of these changes what a source gets from the core.
 
@@ -323,16 +323,20 @@ Accepted on 2027-01-02 as written below, and added to `AGENTS.md` in the pull re
 
 ### Sentences amended to agree
 
-Four existing sentences in `AGENTS.md` changed so that they do not contradict rules A to C. Nothing else in them changed.
+Three existing sentences in `AGENTS.md` changed so that they do not contradict rules A to C, and rule C was added to a fourth rule without changing its words. Nothing else changed.
 
 | Where | Before | After |
 | --- | --- | --- |
 | The fifth case, its first sentence | "…started only when a person confirms a review in their own local Studio session, or runs `start` from an ordinary terminal." | "…or runs `start` from an ordinary terminal, or confirms a review prepared from a goal a source offers, as described below." |
 | The fifth case, the refusal from an agent's session | "…can neither prepare nor confirm it, and `start` refuses…" | "…can neither prepare nor confirm a coordinator launch, and `start` refuses…" (rules A and B now stand between this sentence and the review it referred to) |
-| The fifth case, what a launch may create in a repository | "…and nothing else in a repository beyond Looptender's own files in a memory folder a person set aside." | "…beyond Looptender's own files in a memory folder a person set aside and the progress file the first rule of this section allows." |
-| The first Engineering rule | Rule C is added after the four exceptions. The count of exceptions is unchanged. | |
+| The fifth case, what a launch may create in a repository | "…and nothing else in a repository beyond Looptender's own files in a memory folder a person set aside." | "…beyond Looptender's own files in a memory folder a person set aside and the progress file and marker file the first rule of this section allows." |
+| The first Engineering rule | No sentence changed | Rule C is added after the four exceptions. The count of exceptions is unchanged |
 
-One sentence was left as it is. Confirming a coordinator launch **in Studio** may install the loop's user service so it survives a restart. Rules A to C do not extend that to a launch confirmed from a terminal or by a tap, so until a separate decision such a launch installs no service, as `start --goal` does not.
+One sentence was left as it is: only a coordinator launch confirmed **in Studio** may install the loop's user service, so that it survives a restart. Rules A to C do not extend that. The launch review and its checks are the same on every surface, and what follows a confirmation differs:
+
+- **Confirmed in Studio:** the loop's user service may be installed, as for any coordinator launch there.
+- **Confirmed in a terminal:** the loop starts without a service, as `start --goal` does, and ends at a restart of the computer. The review and the docs say so.
+- **Confirmed by a tap in Telegram:** open. See [unknown](#unknown).
 
 ### Not decided: the Notes rules
 
@@ -347,11 +351,12 @@ The Notes design (draft pull request #1790) proposes three more passages: the st
 | 3 | **The sentences above** | Rules A, B and C accepted on 2027-01-02, as written |
 | 4 | **The ready phrase and the numbers:** `build it` as the default phrase; ten quiet minutes before the one "Looks ready?" review; 60 minutes to answer, 12 reviews a day, 3 per goal, 64 KiB | The ready phrase rule and the ten minutes are in rule A. The other numbers are this page's proposal, used as written when the core is built |
 | 5 | **The copy, sent.** A goal from a source is a copy of what was reviewed, sent in the loop's own prompt, and changed only by a new confirmed start or resume | This page's proposal, used as written when the core is built |
-| 6 | **One launch path.** Every start from a source, on every surface, goes through the Studio coordinator launch and its caps; `start --goal` stays the direct path for a person in their own project | This page's proposal. See the sentence left as it is, above |
+| 6 | **One launch review.** Every start from a source, on every surface, uses the coordinator launch review, its checks and its caps; `start --goal` stays the direct path for a person in their own project | This page's proposal, with one limit: only a launch confirmed in Studio may install the loop's user service. See the sentence left as it is, above |
 
 ## Unknown
 
 - Everything marked unverified above.
+- **What starts the loop's supervisor after a tap in Telegram.** The rule on Looptender's reach allows two things to install or start Looptender and ends "nothing else installs or starts looptender". A tap arrives in the Telegram poller, not in Studio or a person's terminal, so what may start the new loop's supervisor then is not decided. It needs its own accepted sentence in `AGENTS.md` before the Telegram surface is built.
 - How soon a file saved on a phone reaches the computer in each sync tool.
 - Whether a phone's autocorrect or a trailing space changes the ready phrase in ways the comparison does not forgive.
 - Whether the three Notes options can be read at all; see the table above.
