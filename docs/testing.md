@@ -1747,6 +1747,27 @@ The new command, scenario and supervise weights use the four artifacts from each
 
 To check the effect on other runs, generate command weights from just the first five. For each of the last two runs, use `timings` on all four logs and pass the combined test names to `partition` with the old and regenerated weights separately. Sum the recorded seconds for each group. The largest such sum fell from 523 to 484 seconds and from 525 to 488 seconds. These are estimates from recorded times. Runner speed and test concurrency can change actual elapsed time.
 
+**2027-01-02 refresh.** [Race partition 3](https://github.com/looptender/looptender/actions/runs/53269507075/job/164966887997) of a merge queue run reached 600 seconds after 1,097 command tests, with none failed. The same 4,538 tests were split the same way in the four passing runs before it, where partition 3 took 591, 543, 454 and 445 seconds. So the runner decided it, not a new test. Command seconds per partition in the seven passing runs used below and in the run that timed out:
+
+| Run | Partition 0 | Partition 1 | Partition 2 | Partition 3 |
+| --- | --- | --- | --- | --- |
+| 53254030145 | 443 | 558 | 459 | 457 |
+| 53256733882 | 463 | 475 | 464 | 521 |
+| 53262438338 | 454 | 461 | 593 | 472 |
+| 53267254173 | 508 | 442 | 442 | 591 |
+| 53267496199 | 455 | 499 | 438 | 543 |
+| 53268679495 | 461 | 446 | 577 | 454 |
+| 53268681234 | 453 | 438 | 577 | 445 |
+| 53269507075 | 531 | 440 | 559 | over 600 |
+
+Two things add up. The old weights left the split uneven: with each test at its median time over the seven runs, the four partitions of the newest inventory hold 459, 446, 476 and 489 seconds. And runners differ: a partition's slow tests ran at 0.86 to 1.17 times their own medians in the passing runs, and at 1.19 times in the partition that timed out. The heaviest partition on the slowest runner is 489 times 1.19, about 582 seconds, before any new test.
+
+The new command, scenario and supervise weights use the four artifacts from each of the seven passing runs in the table. Package weights use the same runs and the method of the refresh above; `internal/adapter/sessionpipe` went from 16 to 89 seconds, and `internal/nativelane` and `internal/reply` are now listed.
+
+With the new weights the same inventory at median times splits into 464, 472, 460 and 473 seconds, 1,869 in all. Regrouping each run's own recorded seconds, the largest group fell from 555, 519, 590, 588, 540, 575 and 574 seconds to 484, 490, 499, 497, 488, 504 and 495. With weights from the first five runs only, the largest group of the last two fell from 575 to 493 and from 574 to 486. These are estimates from recorded times, as above.
+
+Four partitions do not hold a clear margin. Even split, a partition carries about 470 seconds on an ordinary runner and about 560, 94 percent of the budget, on the slowest runner seen, and the package grows with every change. This refresh removes the uneven part, about 20 seconds, and nothing more. A fifth partition would carry about 375 seconds, and about 445 on the slowest runner seen, for one more Ubuntu runner per run. A larger budget would make a real hang take longer to stop and leave the jobs as slow, the reason it was not raised [before](#race-margins). Neither is part of this refresh.
+
 **Compiling the command before the budget starts.** Some command tests build the command themselves with a plain `go build`, and two build it with `-trimpath -buildvcs=false`. Go caches the two forms apart, and neither shares compiled packages with the race build, so the first test in each partition to need one paid for a cold compile inside the 600 seconds. The daily cache holds the plain form, so that cost appeared only when no cache was found (35 to 85 seconds in the first such test of each partition in runs 51209381431 and 51238253368); it never holds the `-trimpath` form. `scripts/ci-race.py` now builds the command both ways once, without the race detector, before the budget starts, and prints how long each took; together they took 76 to 109 seconds in run 51255095084, which found the daily cache. The tests still run their own builds, which find the packages already compiled. The compile still counts toward the job's 30-minute limit. `ci-race-test.py` fails if a command test builds the command with other flags than these two forms.
 
 **Run plan and runner demand.** Full 4-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package, the [network-cut tool](live-network-cut.md) and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
