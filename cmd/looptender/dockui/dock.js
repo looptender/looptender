@@ -2994,7 +2994,7 @@
 
   function observedLabel(l) {
     if (!l || !l.observed) return "";
-    return l.observedWakes ? "Observed, woken only when idle" : "Observed, never woken";
+    return l.observedWakes ? "Observed, wakes enabled" : "Observed, never woken";
   }
   var prDelivery = { key: "", serial: 0, disabled: false, expired: false, abort: null, busy: false, data: null, message: "", shown: false };
   function prKeys(v, keys) {

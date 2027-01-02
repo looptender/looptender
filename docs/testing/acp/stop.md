@@ -1,0 +1,3 @@
+# Stopping a turn
+
+`go test ./internal/adapter/runner -run TestGenericACPRunnerStop` covers stopping an ACP turn. A stand-in that answers `session/cancel` receives exactly one, for the turn's session, and exits by itself before the two-second drain ends. One that ignores the cancel, and one that answers it with a permission request, are ended with the process group about two seconds after the stop, record no permission hold and do not outlive the stop; `Stop` itself returns within a second. A stop before the prompt is sent sends no `session/cancel` and ends the turn at once. Fictional messages only.

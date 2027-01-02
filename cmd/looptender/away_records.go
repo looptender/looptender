@@ -374,7 +374,7 @@ func awayApprovals(refs []awayLoopRef, r away.Record) int {
 }
 
 func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away.Loop {
-	out := away.Loop{Key: dockKey(l.entry.ID), Name: l.entry.Loop, Project: l.project, ProjectKey: l.key}
+	out := away.Loop{ID: l.entry.ID, Key: dockKey(l.entry.ID), Name: l.entry.Loop, Project: l.project, ProjectKey: l.key}
 	out.ConfigUnread, out.ConfigChanged = l.cfg == nil, l.cfg != nil && l.unsure
 	ctl, err := control.Load(l.entry.StateDir)
 	out.ControlUnread = err != nil

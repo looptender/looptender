@@ -99,17 +99,18 @@ type ProviderEvidence struct {
 var BBProviders = []struct{ ID, Title string }{{"claude-code", "Claude Code"}, {"codex", "Codex"}}
 
 var BBByProvider = map[string]ProviderEvidence{
-	"observe":         {Live, Live, "A supervised coordinator has run on a BB Codex thread for several days, as well as on BB Claude Code threads."},
-	"error_classes":   {Live, Fixture, "No Codex limit inside a BB thread has been seen classified by looptender."},
-	"retry_expiry":    {Fixture, Fixture, "The provider of the one live loop is not recorded, so neither provider column claims it."},
-	"child_awareness": {Live, Fixture, "Lanes under a Codex parent, or under a parent on another provider, have not been seen live."},
-	"handoff_source":  {Live, Fixture, "No handoff away from a BB Codex thread has been seen."},
-	"handoff_target":  {Live, Live, "Codex took over in a new thread at a Claude Code weekly limit. Taking over in an existing Codex thread remains unverified."},
-	"probes":          {Live, Live, "A BB candidate is probed through its provider's CLI; the Claude Code and Codex probes have both run live."},
-	"quota":           {Live, Live, "Readings come from each provider's probe; both have been recorded live."},
-	"run_graph":       {Live, Fixture, "The live check's target was a BB Claude Code thread."},
-	"stop":            {Live, Fixture, "No stop of a BB Codex thread has been seen."},
-	"permissions":     {Live, Live, "Permission prompts have been seen on BB threads on both providers."},
+	"observe":          {Live, Live, "A supervised coordinator has run on a BB Codex thread for several days, as well as on BB Claude Code threads."},
+	"error_classes":    {Live, Fixture, "No Codex limit inside a BB thread has been seen classified by looptender."},
+	"retry_expiry":     {Fixture, Fixture, "The provider of the one live loop is not recorded, so neither provider column claims it."},
+	"child_awareness":  {Live, Fixture, "BB listed 50 lanes under the new Codex parent. That list does not show whether a check withheld a wake while a lane was working."},
+	"new_conversation": {Fixture, Live, "The January 1 handoff created a Codex thread. Claude Code was the source. Taking over in a new Claude Code thread remains unverified."},
+	"handoff_source":   {Live, Fixture, "No handoff away from a BB Codex thread has been seen."},
+	"handoff_target":   {Live, Live, "Codex took over in a new thread at a Claude Code weekly limit. Taking over in an existing Codex thread remains unverified."},
+	"probes":           {Live, Live, "A BB candidate is probed through its provider's CLI; the Claude Code and Codex probes have both run live."},
+	"quota":            {Live, Live, "Readings come from each provider's probe; both have been recorded live."},
+	"run_graph":        {Live, Fixture, "The live check's target was a BB Claude Code thread."},
+	"stop":             {Live, Fixture, "No stop of a BB Codex thread has been seen."},
+	"permissions":      {Live, Live, "Permission prompts have been seen on BB threads on both providers."},
 }
 
 func (p ProviderEvidence) For(id string) Evidence {
@@ -352,7 +353,7 @@ var Matrix = []Behaviour{
 		}, same(Cell{Missing, None, "Unavailable: the agent reports no per-turn token counts that are read.", nil}, "bb", "process"))},
 	{ID: "new_conversation", Title: "Handoff into a new conversation", What: "Take the work over in a conversation that did not exist before the handoff.",
 		Cells: merge(map[string]Cell{
-			"bb":      {Yes, Fixture, "Opt-in: a candidate with bb.new_thread has looptender create the thread, within loop.limits.max_new_threads.", []Ref{t("internal/supervise/newthread_test.go", "TestHandoffToANewThreadCreatesItOnce"), d("docs/fallbacks.md")}},
+			"bb":      {Yes, Live, "A candidate with bb.new_thread can receive a handoff in a new thread within loop.limits.max_new_threads.", []Ref{d("docs/live-account-journey.md#bb-handoff-to-codex-2027-01-01"), t("internal/supervise/newthread_test.go", "TestHandoffToANewThreadCreatesItOnce"), d("docs/fallbacks.md")}},
 			"claude":  {Yes, Fixture, "A headless candidate has no saved session, so the handoff brief starts one.", []Ref{t(runnerTest, "TestClaudeTurnLifecycle")}},
 			"codex":   {Yes, Fixture, "A headless candidate has no saved session, so the handoff brief starts one.", []Ref{t(runnerTest, "TestCodexTurn")}},
 			"cursor":  {Partial, Fixture, "With cursor.transport acp only: a candidate has no saved session, so the handoff brief opens one with session/new. A stand-in ACP agent took over through a supervisor tick; one that needed a sign-in held the loop for a person.", []Ref{t("internal/supervise/grok_candidate_test.go", "TestGrokBuildCandidateTakesOverInANewConversation"), t("internal/supervise/grok_candidate_test.go", "TestGrokBuildCandidateThatNeedsASignInHoldsForAPerson")}},
@@ -431,7 +432,7 @@ const (
 	spLimitsTest = "internal/adapter/sessionpipe/limits_test.go"
 	spDecide     = "internal/decide/observed_test.go"
 	spConfig     = "internal/config/sessionpipe_test.go"
-	spObserved   = "Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only)."
+	spObserved   = "An observed Sessionpipe loop sends nothing unless wakes are enabled. With wake_only it can wake an idle session and, with limits_file, send one wake after a known usage limit resets."
 )
 
 var (
@@ -440,7 +441,7 @@ var (
 	sessionpipeCells = map[string]Cell{
 		"observe":          {Yes, Fixture, "A tier-0 sessionpipe file sink the person adds: the session's turn, heartbeat, attention and session events, from an allowlist of types and protocol words. A line above tier 0 makes the file unreadable until it is replaced. Silence past stale_after is unknown, never idle. Titles, folders and every other field are never kept.", []Ref{t(spTest, "TestObserveTierZeroLifecycle"), t(spTest, "TestObserveSilenceIsUnknown"), t(spTest, "TestObserveRefusesAboveTierZero"), t(spTest, "TestObserveKeepsNoText")}},
 		"turn_end":         {Missing, None, "Tier 0 gives no reason beyond stop, interrupt and error, so a refused turn can read as stopped.", nil},
-		"error_classes":    {Partial, Fixture, "Off unless a person opts in. Tier 0 says that a turn ended in error, not why, so every error is unknown. With `sessionpipe.limits_file`, a second, separate tier-1 file sink, the harness's own class of an errored turn is looked up in a fixed table per harness: Claude Code `rate_limit` and `authentication_failed`; Codex `usage_limit_exceeded`, `server_overloaded`, `unauthorized` and `cyber_policy`. Any other class, and any other harness, stays unknown. The session's own usage windows give the reset time; without a spent window the reset is unknown. A known limit gives the wait and the reset time and stops wakes into it; the loop still has no fallbacks. No other tier-1 field is decoded or kept. The Claude Code path is also run against the real program; the Codex classes are fixtures only.", []Ref{t(spTest, "TestErrorTurnHasNoClass"), t(spLimitsTest, "TestHarnessClassTable"), t(spLimitsTest, "TestTierOneFileGivesTheClassOfTheErroredTurn"), t(spLimitsTest, "TestIdleSessionAtASpentWindowReadsAsAtALimit"), t(spLimitsTest, "TestLimitsFileAboveTierOneIsNotRead"), t(spDecide, "TestObservedLimitWaitsAndDeclinedTurnsHold"), d(spLimitsDoc)}},
+		"error_classes":    {Partial, Fixture, "Off unless a person opts in. Tier 0 says that a turn ended in error, not why, so every error is unknown. With `sessionpipe.limits_file`, a second, separate tier-1 file sink, the harness's own class of an errored turn is looked up in a fixed table per harness: Claude Code `rate_limit` and `authentication_failed`; Codex `usage_limit_exceeded`, `server_overloaded`, `unauthorized` and `cyber_policy`. Any other class, and any other harness, stays unknown. The session's own usage windows give the reset time; without a spent window the reset is unknown. A known limit gives the wait and the reset time and stops wakes into it; the loop still has no fallbacks. The reader uses event metadata and the turn end reason to match turns. It skips tool names, paths and message text. The Claude Code path is also run against the real program; the Codex classes are fixtures only.", []Ref{t(spTest, "TestErrorTurnHasNoClass"), t(spLimitsTest, "TestHarnessClassTable"), t(spLimitsTest, "TestTierOneFileGivesTheClassOfTheErroredTurn"), t(spLimitsTest, "TestIdleSessionAtASpentWindowReadsAsAtALimit"), t(spLimitsTest, "TestLimitsFileAboveTierOneIsNotRead"), t(spDecide, "TestObservedLimitWaitsAndDeclinedTurnsHold"), d(spLimitsDoc)}},
 		"restricted":       {Partial, Fixture, "Only with `sessionpipe.limits_file`. A class the table maps to restricted or refused holds the loop for a person at once: the session is never woken or re-prompted for it and it is never read as a limit, whatever the usage windows say. The table has one such class today, Codex `cyber_policy`; Claude Code reports none in a turn's error class, so a declined Claude Code turn still reads as unknown or as finished.", []Ref{t(spLimitsTest, "TestTierOneFileGivesTheClassOfTheErroredTurn"), t(spDecide, "TestObservedLimitWaitsAndDeclinedTurnsHold"), d(spLimitsDoc)}},
 		"reprompt":         {NA, None, spObserved + " An errored session is recorded and never re-prompted.", []Ref{t(spDecide, "TestObservedTargetIsNeverWoken")}},
 		"child_awareness":  {Partial, Fixture, "The count of background work a turn's end reports. With `sessionpipe.children: observed` (v0.7.0), also a count of the sessions in the same tier-0 file that name the observed session as `parent_id` or `delegated_by`: one that is working keeps an opted-in loop from being woken, and one that went silent or an overfull set reads as unverified. Their ids are kept only as digests; none is ever woken, stopped, messaged or adopted as a lane. Claude Code and Codex subagents are tier-1 events inside the parent session and are not read.", []Ref{t(spTest, "TestObserveTierZeroLifecycle"), t("internal/adapter/sessionpipe/children_test.go", "TestObservedChildrenCountAsChildWork"), t("internal/adapter/sessionpipe/children_test.go", "TestChildrenAreNotReadWithoutTheKey"), d("docs/sessionpipe.md#observed-children")}},

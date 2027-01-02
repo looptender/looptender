@@ -54,6 +54,7 @@ type Decision struct {
 }
 
 type Loop struct {
+	ID              string
 	Key             string
 	Name            string
 	Project         string
@@ -205,21 +206,26 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 	s.ForwardsFailed, s.ForwardFailedAt = r.ForwardsFailed()
 	s.ForwardsFolded = r.ForwardsFolded()
 	for _, l := range loops {
-		inScope := r.InScope(l.ProjectKey, l.Name)
-		unsure := !inScope && (l.ConfigUnread || l.ConfigChanged) && r.ScopesProject()
-		if !inScope && !unsure {
+		reported := r.InScope(l.ProjectKey, l.Name)
+		if l.ConfigUnread || l.ConfigChanged {
+			reported = r.ReportsUncertain(l.ID, l.Name)
+		}
+		if !reported {
 			continue
 		}
+		_, listed := r.AtStart(l.ID)
 		unread := len(s.Unread)
 		s.Loops++
 		if l.Hold != "" {
 			s.NeedsYou = append(s.NeedsYou, Need{Loop: l.Name, Key: l.Key, Kind: l.Hold, Since: l.HoldSince})
 		}
 		switch {
-		case unsure && l.ConfigUnread:
+		case l.ConfigUnread && !listed && !r.InScope("", l.Name):
 			s.Unread = append(s.Unread, l.Name+": configuration, so its project is unknown")
 		case l.ConfigUnread:
 			s.Unread = append(s.Unread, l.Name+": configuration")
+		case l.ConfigChanged && listed:
+			s.Unread = append(s.Unread, l.Name+": configuration, which changed, so its decisions were not read")
 		case l.ConfigChanged:
 			s.Unread = append(s.Unread, l.Name+": configuration, which changed, so its project may be another and its decisions were not read")
 		}
