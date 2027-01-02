@@ -67,6 +67,31 @@ func TestARequestIsKeptOnlyForATargetThePersonNamed(t *testing.T) {
 	}
 }
 
+func TestALoopKeyNamesItsLoopWhateverItsLettersAndDigits(t *testing.T) {
+	keys := []string{"l0a1b2c3d4e5f", "l9f8e7d6c5b4a", "labcdef012345", "l1a2b3c4d5e6f"}
+	cat := Catalog{Loops: map[string]CatalogLoop{}}
+	for i, key := range keys {
+		cat.Loops[key] = CatalogLoop{Key: key, Name: "example " + string(rune('a'+i)), Can: []string{"pause"}}
+	}
+	for _, key := range keys {
+		if !cat.Saying("pause the loop " + key).namesLoop(key) {
+			t.Errorf("typing the key %s did not name its loop", key)
+		}
+		for _, other := range keys {
+			if other != key && cat.Saying("pause the loop "+key).namesLoop(other) {
+				t.Errorf("typing the key %s named the loop %s", key, other)
+			}
+		}
+	}
+	for _, said := range []string{"pause the loop", "pause loop 1", "pause l0", "pause loop a 1 b", "pause example"} {
+		for _, key := range keys {
+			if cat.Saying(said).namesLoop(key) {
+				t.Errorf("%q named the loop %s", said, key)
+			}
+		}
+	}
+}
+
 func TestANameThatFitsTwoTargetsNamesNeither(t *testing.T) {
 	snapshot := `{"loops":[
 		{"key":"k1","name":"example docs","can":["pause","stop"]},
