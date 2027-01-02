@@ -122,7 +122,11 @@ a line and write it back, losing the other's line.
 
 - `add` appends one line. It must link at least one note inside the memory,
   every linked note must exist (`target_missing`), and no other index line may
-  already link it (`duplicate_target`).
+  already link it (`duplicate_target`). A note that a marked
+  [index note](cortex-index.md#a-second-index) lists already counts as indexed,
+  so a line for it is refused with `listed_in_an_index_note`; `replace` refuses
+  a new line for such a note the same way. To move the note back, remove its
+  line from the index note first.
 - `replace` is compare-and-swap. `--expect` is the digest `digest` printed
   when you read the index. If the index changed since, it is refused with
   `index_changed` and nothing is written. `--old` must match exactly one line;
@@ -148,6 +152,8 @@ operation, writes the note that carries it:
   An existing note that no index line links also gets its index line, and
   also needs `--description`; without it the decision is refused
   (`description_required`) and nothing is written.
+  A note that a marked [index note](cortex-index.md#a-second-index) lists
+  counts as indexed, so it gets no `MEMORY.md` line and needs no description.
 - `--one-off` records a decision that covered a single action and needs no
   note. The row says `Memory: one-off`.
 
@@ -268,7 +274,7 @@ Other warnings leave a successful check at exit 0.
 | Gap | When |
 | --- | --- |
 | `decision_note_missing` | A decision record names a note that does not exist |
-| `note_not_indexed` | A top-level note with a description that no index line links (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`), unless the note has an accepted [`left_out_of_index` mark](cortex-index.md#leaving-a-note-out-on-purpose). A marked rule, hold, decision or obligation, a mark that cannot be read, and a mark in a note over 256 KiB still count. One difference remains for unmarked notes: a note whose Cortex records are all superseded is listed here and skipped by `cortex index check` |
+| `note_not_indexed` | A top-level note with a description that no index line links and no [index note](cortex-index.md#a-second-index) lists (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`), unless the note has an accepted [`left_out_of_index` mark](cortex-index.md#leaving-a-note-out-on-purpose). A marked rule, hold, decision or obligation, a mark that cannot be read, and a mark in a note over 256 KiB still count. One difference remains for unmarked notes: a note whose Cortex records are all superseded is listed here and skipped by `cortex index check` |
 | `index_target_missing` | An index line links a file inside the memory that does not exist (`cortex index check`'s `missing_target`) |
 | `note_empty` | A Markdown file with nothing but white space |
 
