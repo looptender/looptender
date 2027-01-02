@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- Design accepted, nothing built: [an agent can bring the menu up, and the menu can start at login](docs/design/menu-agent-launch.md). AGENTS.md's rule on what installs or starts looptender gains two exceptions for it: a person may turn on Start at login for the macOS menu app, and an agent's session may ask Looptender to open the menu app of its own install, which then says so and carries no person authority until a person confirms. No build has either yet.
-
 ## 0.6.0 (2026-12-27)
 
 - Known limit: clearing a provider-wide restriction does not last the first time. After `accounts clear-restriction` and `resume`, the refused loop's next check records the restriction again from its old refused turn, and the provider's loops hold again. Clear it a second time once that loop's re-prompted turn has finished ([restrictions](docs/operations.md#a-restriction-holds-the-whole-provider)). Nothing is sent that should not be. Found with stand-in agents; a fix follows v0.6.0.
