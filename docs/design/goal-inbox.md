@@ -74,7 +74,8 @@ One rule for every source, a note or a file, so a person learns it once. The sig
 
 ```text
 offered -> reviewing -> confirmed -> started
-                |            \-> outcome unknown (held for a person, never retried)
+                |            |-> outcome unknown (held for a person, never retried)
+                |            \-> failed (a structured, definite "nothing started")
                 |-> declined
                 |-> expired
                 \-> void (changed, removed, source off)
@@ -83,9 +84,9 @@ offered -> reviewing -> confirmed -> started
 - **Offered.** A source offers a goal when it is [ready](#when-a-goal-is-ready). The core checks the offer: the source is on, the project is enabled for it, the text is valid UTF-8, not empty and within the size cap, and the day's cap on reviews is not used up. A refused offer is recorded with its reason and shown nowhere else.
 - **Reviewing.** The core prepares the launch review as Studio does today: preparing writes nothing to the project and starts nothing. It fixes the review's id and a digest over everything the review shows (goal text, project, route, preset, limits, device). Offers that arrive while a review is open wait in order.
 - **Confirmed.** The confirmation names the id. The core checks it is unused and unexpired, asks the source whether the offer still stands, builds the review again and compares the digest. If the route, the project's settings or the goal changed, nothing starts and a new review follows.
-- **Started, or outcome unknown.** The launch is the existing one. An unknown outcome holds the loop for a person, counts against the day's launches, and is never retried. The offer is closed and never offered again.
+- **Started, outcome unknown, or failed.** The launch is the existing one. An unknown outcome holds the loop for a person, counts against the day's launches, and is never retried. The offer is closed and never offered again. An offer is **failed** only when a structured result says definitely that nothing started; anything else that is not a confirmed start is an unknown outcome. A failed offer is closed, its goal text is deleted, and it is not offered again.
 
-An offer is kept in Looptender's own folder, never in the project and never in the inbox folder. The goal text is deleted when the offer is declined, expires or is voided. A started offer's text is kept as that loop's goal.
+An offer is kept in Looptender's own folder, never in the project and never in the inbox folder. The goal text is deleted when the offer is declined, expires, is voided or failed. A started offer's text is kept as that loop's goal.
 
 ### The goal is a copy
 
@@ -123,10 +124,10 @@ The review is the coordinator launch review, produced as plain text so every sur
 - the source, the device, and for a file its name and age ("saved 3 hours ago");
 - the project, by the name the person gave it;
 - the route, the permissions and writable folders of the standard preset, and the limits;
-- the goal: **whole** when it is short (up to 1,500 characters), otherwise its first lines, its length in lines and characters, and a way to read the rest before confirming;
+- the goal: **whole** when it is short (up to 1,500 characters), otherwise its first lines (at most 12 whole lines within 1,500 characters), its length in lines and characters, and a way to read the rest before confirming;
 - the caps, and that an unknown outcome holds.
 
-Goal text is always shown as plain text, never as markup, links or buttons. Control characters are removed for display and the review says how many were.
+Goal text is always shown as plain text, never as markup, links or buttons. Control characters, and the hidden marks that change the direction text is shown in, are removed for display, and the review says how many were.
 
 | Surface | How the review appears | How it is confirmed | Reading the rest of a long goal |
 | --- | --- | --- | --- |
@@ -144,7 +145,7 @@ Every surface confirms the same offer with the same id, and the first valid conf
 | --- | --- | --- |
 | Open reviews per device | 1 | One thing to decide at a time; a tap can never be for the wrong goal |
 | Reviews per day per device | 12 | A folder others can write must not be able to flood the chat |
-| Reviews per goal | 3 with the phrase, 1 without | A goal that is declined or expires three times is left alone until a person starts it by hand. A goal without the phrase is asked about once |
+| Reviews per goal | 3 with the phrase, 1 without, counted apart, so at most 4 in all | A goal that is declined or expires three times is left alone until a person starts it by hand. A goal without the phrase is asked about once |
 | Launches | The existing coordinator launch caps: one at a time per device, capped per day | One set of caps for every way a coordinator starts |
 | Goal size | 64 KiB | Matches Notes; a goal is a page, not a document |
 
