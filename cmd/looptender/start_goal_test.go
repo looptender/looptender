@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -415,8 +416,8 @@ func TestInitGoalFileRefersToTheFileWhereItIs(t *testing.T) {
 		if code != exitOK {
 			t.Fatalf("%d %s", code, errOut)
 		}
-		if args := strings.Join(loadSetup(t, f).Loop.Claude.ExtraArgs, " "); !strings.Contains(args, claudeReadRule(goal)) {
-			t.Errorf("no read rule for the goal file: %s", args)
+		if args := strings.Join(loadSetup(t, f).Loop.Claude.ExtraArgs, " "); strings.Contains(args, claudeReadRule(goal)) == (runtime.GOOS == "windows") {
+			t.Errorf("read rule for the goal file on %s: %s", runtime.GOOS, args)
 		}
 		g := newSetupFixture(t)
 		other := filepath.Join(g.root, "plan.txt")
