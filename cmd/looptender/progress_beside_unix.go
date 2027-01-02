@@ -32,12 +32,30 @@ func createProgressBeside(path string, text []byte) (device, inode uint64, made 
 		}
 	}
 	if err == nil {
-		_, err = f.Write(text)
+		_, err = progressBesideWrite(f, text)
 	}
 	if closed := f.Close(); err == nil {
 		err = closed
 	}
 	return device, inode, true, err
+}
+
+func progressBesideIsFile(path string, device, inode uint64, owned func([]byte) bool) bool {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > progressBesideMaxBytes {
+		return false
+	}
+	dev, ino, links, ok := besideIdentity(info)
+	if !ok || links != 1 || dev != device || ino != inode {
+		return false
+	}
+	old, err := io.ReadAll(io.LimitReader(f, progressBesideMaxBytes))
+	return err == nil && owned(old)
 }
 
 func rewriteProgressBeside(path string, device, inode uint64, owned func(old []byte) bool, text []byte) string {

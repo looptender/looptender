@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -27,6 +28,7 @@ const (
 	besideNotWritable  = "not_writable"
 	besideAnotherFile  = "another_file"
 	besideNotPlain     = "not_a_plain_file"
+	besideManyNames    = "several_names"
 )
 
 var progressBesideWords = map[string]string{
@@ -37,6 +39,7 @@ var progressBesideWords = map[string]string{
 	besideNotWritable:  "it cannot be written",
 	besideAnotherFile:  "another file has taken its name, so it is left alone",
 	besideNotPlain:     "it is not a plain file with one name, or it has grown too large, so it is left alone",
+	besideManyNames:    "Git lists it under more than one name, so it is still written but its changes are not left out of the agent's progress in Git",
 }
 
 type progressBeside struct {
@@ -44,6 +47,7 @@ type progressBeside struct {
 	Device  uint64 `json:"device,omitempty"`
 	Inode   uint64 `json:"inode,omitempty"`
 	Mark    string `json:"mark,omitempty"`
+	Empty   bool   `json:"empty,omitempty"`
 	Problem string `json:"problem,omitempty"`
 }
 
@@ -66,9 +70,9 @@ func folderIsItself(folder string) bool {
 	return err == nil && real == folder
 }
 
-func progressBesideStarted(loop, mark string) func([]byte) bool {
+func progressBesideStarted(loop, mark string, empty bool) func([]byte) bool {
 	start := progressBesideStart(loop, mark)
-	return func(old []byte) bool { return len(old) == 0 || strings.HasPrefix(string(old), start) }
+	return func(old []byte) bool { return empty && len(old) == 0 || strings.HasPrefix(string(old), start) }
 }
 
 func progressHomeCommand(configPath string) (string, bool) {
@@ -110,14 +114,21 @@ func refreshProgressBeside(rec *progressRecord, f progressFacts) bool {
 	if !progressBesideOurs(rec) || !rec.Beside.created() {
 		return false
 	}
-	problem := besideLink
-	if folderIsItself(filepath.Dir(rec.Beside.Path)) {
-		problem = rewriteProgressBeside(rec.Beside.Path, rec.Beside.Device, rec.Beside.Inode, progressBesideStarted(rec.Loop, rec.Beside.Mark), []byte(progressBesideText(f, rec.Beside.Mark)))
+	b := rec.Beside
+	problem, empty := besideLink, b.Empty
+	if folderIsItself(filepath.Dir(b.Path)) {
+		problem = rewriteProgressBeside(b.Path, b.Device, b.Inode, progressBesideStarted(rec.Loop, b.Mark, b.Empty), []byte(progressBesideText(f, b.Mark)))
+		if problem == "" {
+			empty = false
+			if b.Problem == besideManyNames {
+				problem = besideManyNames
+			}
+		}
 	}
-	if problem == rec.Beside.Problem {
+	if problem == b.Problem && empty == b.Empty {
 		return false
 	}
-	rec.Beside.Problem = problem
+	b.Problem, b.Empty = problem, empty
 	return true
 }
 
@@ -143,7 +154,8 @@ func startProgressBeside(cfg *config.Config, now time.Time) (string, error) {
 		return path, err
 	}
 	rec.Beside = &progressBeside{Path: path, Mark: hex.EncodeToString(mark[:]), Problem: besideNotCreated}
-	if err := saveProgressRecord(cfg.Loop.StateDir, *rec); err != nil {
+	if err := progressRecordSave(cfg.Loop.StateDir, *rec); err != nil {
+		rec.Beside = nil
 		return path, err
 	}
 	if !folderIsItself(filepath.Dir(path)) {
@@ -159,26 +171,46 @@ func startProgressBeside(cfg *config.Config, now time.Time) (string, error) {
 	}
 	rec.Beside.Device, rec.Beside.Inode, rec.Beside.Problem = device, inode, ""
 	if err != nil {
-		rec.Beside.Problem = besideNotWritable
+		rec.Beside.Problem, rec.Beside.Empty = besideNotWritable, true
 	}
-	if saveProgressRecord(cfg.Loop.StateDir, *rec) != nil {
+	if progressRecordSave(cfg.Loop.StateDir, *rec) != nil {
 		return path, errProgressBesideUnnamed
 	}
 	return path, err
 }
 
-func progressBesideExcept(cfg *config.Config) []string {
+var progressRecordSave = saveProgressRecord
+
+var progressBesideWrite = func(f *os.File, text []byte) (int, error) { return f.Write(text) }
+
+func progressBesideExcept(cfg *config.Config) func([]string, state.ReadPlan) (state.ProgressRead, error) {
 	rec := loadProgressRecord(cfg.Loop.StateDir)
-	if !progressRecordOurs(cfg, rec) || !progressBesideOurs(rec) || !rec.Beside.created() {
+	if !progressRecordOurs(cfg, rec) || !progressBesideOurs(rec) || !rec.Beside.created() || rec.Beside.Problem != "" && rec.Beside.Problem != besideManyNames {
 		return nil
 	}
-	return []string{rec.Beside.Path}
-}
-
-func readProgressExcept(except []string) func([]string, state.ReadPlan) (state.ProgressRead, error) {
+	b := *rec.Beside
 	return func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error) {
-		plan.Except = except
-		return state.ReadProgress(context.Background(), repositories, plan)
+		var mu sync.Mutex
+		names := map[string]bool{}
+		plan.Except = func(path string) bool {
+			if !progressBesideIsFile(path, b.Device, b.Inode, progressBesideStarted(rec.Loop, b.Mark, b.Empty)) {
+				return false
+			}
+			mu.Lock()
+			names[path] = true
+			mu.Unlock()
+			return true
+		}
+		read, err := state.ReadProgress(context.Background(), repositories, plan)
+		problem := ""
+		if len(names) > 1 {
+			problem = besideManyNames
+		}
+		if now := loadProgressRecord(cfg.Loop.StateDir); progressRecordOurs(cfg, now) && progressBesideOurs(now) && now.Beside.Mark == b.Mark && now.Beside.Problem != problem && (now.Beside.Problem == "" || now.Beside.Problem == besideManyNames) {
+			now.Beside.Problem = problem
+			_ = saveProgressRecord(cfg.Loop.StateDir, *now)
+		}
+		return read, err
 	}
 }
 

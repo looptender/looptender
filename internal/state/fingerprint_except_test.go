@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -29,7 +30,16 @@ func TestReadProgressLeavesOutOnlyTheNamedPath(t *testing.T) {
 	run(repo, nil, "commit", "-q", "-m", "more")
 	read := func(except ...string) string {
 		t.Helper()
-		r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{Except: except})
+		var is func(string) bool
+		if len(except) > 0 {
+			is = func(path string) bool {
+				if folder, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+					path = filepath.Join(folder, filepath.Base(path))
+				}
+				return slices.Contains(except, path)
+			}
+		}
+		r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{Except: is})
 		if err != nil || len(r.Unread) > 0 {
 			t.Fatalf("%v %+v", err, r.Unread)
 		}
@@ -57,5 +67,46 @@ func TestReadProgressLeavesOutOnlyTheNamedPath(t *testing.T) {
 	write(filepath.Join(real, "b.txt"), "two, changed\n")
 	if with := read(named); SameProgress(clean, with) {
 		t.Fatal("a file of the same name in another folder was left out too")
+	}
+	both := read(named, filepath.Join(real, "b.txt"))
+	if neither := read(); !SameProgress(neither, both) {
+		t.Fatalf("two matching names were left out, where nothing should be:\n%s\n%s", neither, both)
+	}
+	run(repo, nil, "commit", "-q", "-m", "keep both changes")
+	run(repo, nil, "rm", "-q", "notes/b.txt")
+	run(repo, nil, "commit", "-q", "-m", "remove the named file")
+	if err := os.Remove(filepath.Dir(named)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(named, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(named, "work.txt")
+	write(inside, "one\n")
+	run(repo, nil, "add", "notes/b.txt/work.txt")
+	run(repo, nil, "commit", "-q", "-m", "a folder takes the name")
+	base := read(named)
+	write(inside, "two, changed\n")
+	if with := read(named); SameProgress(base, with) {
+		t.Fatal("a folder that took the name hid the files under it")
+	}
+}
+
+func TestReadProgressCarriesTheExceptionThroughTheDigestSeam(t *testing.T) {
+	repo, _ := gitRepo(t)
+	var carried, plain bool
+	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
+		if exceptOf(ctx) != nil {
+			carried = true
+		} else {
+			plain = true
+		}
+		return treeDigest(ctx, tree)
+	})
+	if _, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{Except: func(string) bool { return false }}); err != nil || !carried || plain {
+		t.Fatalf("%v carried=%v plain=%v", err, carried, plain)
+	}
+	if _, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{}); err != nil || !plain {
+		t.Fatalf("%v plain=%v", err, plain)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -202,8 +203,57 @@ func TestProgressBesideRefreshesOnlyTheFileLooptenderMade(t *testing.T) {
 	if err := os.Truncate(f.beside, 0); err != nil {
 		t.Fatal(err)
 	}
-	if problem := f.check(t); problem != "" || !strings.HasPrefix(f.text(t), start) {
-		t.Fatalf("an emptied file was not written again: %s\n%s", problem, f.text(t))
+	if problem := f.check(t); problem != besideLinesChanged || f.text(t) != "" {
+		t.Fatalf("a file a person emptied was written: %s\n%s", problem, f.text(t))
+	}
+	if err := os.WriteFile(f.beside, []byte(start), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if problem := f.check(t); problem != "" || !strings.HasPrefix(f.text(t), start) || f.text(t) == start {
+		t.Fatalf("the file with its two lines back was not written again: %s\n%s", problem, f.text(t))
+	}
+
+	own := progressFilePath(f.cfgPath)
+	ownText, err := os.ReadFile(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere.md")
+	if err := os.WriteFile(elsewhere, ownText, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(own); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, own); err != nil {
+		t.Fatal(err)
+	}
+	was := f.text(t)
+	if problem := f.check(t); problem != "" || f.text(t) == was {
+		t.Fatalf("a problem with looptender's own-folder file stopped the one beside the goal: %s", problem)
+	}
+	if b, _ := os.ReadFile(elsewhere); !bytes.Equal(b, ownText) {
+		t.Fatal("the own-folder file was written through a link")
+	}
+	if err := os.Remove(own); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(f.cfg.Loop.StateDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		was := f.text(t)
+		f.at = f.at.Add(5 * time.Minute)
+		unsaved := refreshProgressFile(f.cfg, supervise.Result{State: "error", Action: "reprompt"}, nil, f.at)
+		if err := os.Chmod(f.cfg.Loop.StateDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if unsaved == nil || f.text(t) == was || !strings.Contains(f.text(t), "ended with an error") {
+			t.Fatalf("a record that could not be saved: %v\n%s", unsaved, f.text(t))
+		}
+		if !progressUnsavedOnce(f.cfg.Loop.StateDir) || progressUnsavedOnce(f.cfg.Loop.StateDir) {
+			t.Fatal("an unsaved record is not reported exactly once")
+		}
 	}
 	if os.Geteuid() != 0 {
 		if err := os.Chmod(f.beside, 0o400); err != nil {
@@ -440,18 +490,207 @@ func TestProgressBesideCommittedCopyIsNoProgress(t *testing.T) {
 func TestProgressRecordSavedShape(t *testing.T) {
 	at := time.Date(2027, 1, 2, 9, 30, 0, 0, time.UTC)
 	rec := progressRecord{Version: 1, Loop: "example-loop", Path: "/example/loops/example-loop/progress.md", GoalFile: "/example/project/plan.txt", CreatedAt: at, MessageDiffered: true,
-		Beside: &progressBeside{Path: "/example/project/plan.progress.md", Device: 7, Inode: 9, Mark: "0011223344556677", Problem: besideNotFound},
+		Beside: &progressBeside{Path: "/example/project/plan.progress.md", Device: 7, Inode: 9, Mark: "0011223344556677", Empty: true, Problem: besideNotFound},
 		Checks: []progressCheck{{At: at, State: "active", Action: "wake", Failed: true}}}
 	got, err := json.Marshal(rec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"version":1,"loop":"example-loop","path":"/example/loops/example-loop/progress.md","goalFile":"/example/project/plan.txt","createdAt":"2027-01-02T09:30:00Z","messageDiffered":true,"beside":{"path":"/example/project/plan.progress.md","device":7,"inode":9,"mark":"0011223344556677","problem":"not_found"},"checks":[{"at":"2027-01-02T09:30:00Z","state":"active","action":"wake","failed":true}]}`
+	want := `{"version":1,"loop":"example-loop","path":"/example/loops/example-loop/progress.md","goalFile":"/example/project/plan.txt","createdAt":"2027-01-02T09:30:00Z","messageDiffered":true,"beside":{"path":"/example/project/plan.progress.md","device":7,"inode":9,"mark":"0011223344556677","empty":true,"problem":"not_found"},"checks":[{"at":"2027-01-02T09:30:00Z","state":"active","action":"wake","failed":true}]}`
 	if string(got) != want {
 		t.Fatalf("the saved shape of %s changed; update docs/design/saved-state-policy.md with it:\n%s", progressRecordName, got)
 	}
 	plain, _ := json.Marshal(progressRecord{Version: 1, Loop: "example-loop", Path: "/example/loops/example-loop/progress.md", GoalFile: "/example/project/plan.txt", CreatedAt: at})
 	if want := `{"version":1,"loop":"example-loop","path":"/example/loops/example-loop/progress.md","goalFile":"/example/project/plan.txt","createdAt":"2027-01-02T09:30:00Z"}`; string(plain) != want {
 		t.Fatalf("%s", plain)
+	}
+}
+
+func (f *besideFixture) plainStart(t *testing.T) {
+	t.Helper()
+	if code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n"); code != exitOK {
+		t.Fatalf("%d %s %s", code, out, errOut)
+	}
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.cfg = cfg
+}
+
+func TestProgressBesideAfterAWriteThatFailed(t *testing.T) {
+	f := newBesideFixture(t, "example-goal-unwritten")
+	f.plainStart(t)
+	old := progressBesideWrite
+	progressBesideWrite = func(*os.File, []byte) (int, error) { return 0, errors.New("fictional write failure") }
+	path, err := startProgressBeside(f.cfg, progressTestNow)
+	progressBesideWrite = old
+	if err == nil || path != f.beside || f.text(t) != "" {
+		t.Fatalf("%s %v %q", path, err, f.text(t))
+	}
+	rec := loadProgressRecord(f.cfg.Loop.StateDir)
+	if rec == nil || rec.Beside == nil || !rec.Beside.created() || !rec.Beside.Empty || rec.Beside.Problem != besideNotWritable {
+		t.Fatalf("record: %+v", rec.Beside)
+	}
+	if line := progressBesideStatus(f.cfg).line(); !strings.Contains(line, "it cannot be written") {
+		t.Fatal(line)
+	}
+	if progressBesideExcept(f.cfg) != nil {
+		t.Fatal("a file that is not being written is left out of the Git reading")
+	}
+	if problem := f.check(t); problem != "" || !strings.HasPrefix(f.text(t), progressBesideStart("example-goal-unwritten", rec.Beside.Mark)) {
+		t.Fatalf("%s\n%s", problem, f.text(t))
+	}
+	if rec := loadProgressRecord(f.cfg.Loop.StateDir); rec.Beside.Empty {
+		t.Fatal("the record still says the file is empty")
+	}
+	if err := os.Truncate(f.beside, 0); err != nil {
+		t.Fatal(err)
+	}
+	if problem := f.check(t); problem != besideLinesChanged || f.text(t) != "" {
+		t.Fatalf("an emptied file was written again without the record saying it was empty: %s", problem)
+	}
+}
+
+func TestProgressBesideAfterARecordThatCouldNotBeSaved(t *testing.T) {
+	f := newBesideFixture(t, "example-goal-unnamed")
+	f.plainStart(t)
+	old, saves := progressRecordSave, 0
+	progressRecordSave = func(dir string, rec progressRecord) error {
+		if saves++; saves == 2 {
+			return errors.New("fictional save failure")
+		}
+		return old(dir, rec)
+	}
+	path, err := startProgressBeside(f.cfg, progressTestNow)
+	progressRecordSave = old
+	if err != errProgressBesideUnnamed || path != f.beside {
+		t.Fatalf("%s %v", path, err)
+	}
+	made := f.text(t)
+	if !strings.HasPrefix(made, "Progress of example-goal-unnamed\n") {
+		t.Fatal(made)
+	}
+	rec := loadProgressRecord(f.cfg.Loop.StateDir)
+	if rec == nil || rec.Beside == nil || rec.Beside.created() || rec.Beside.Problem != besideNotCreated {
+		t.Fatalf("record: %+v", rec.Beside)
+	}
+	if problem := f.check(t); problem != besideNotCreated || f.text(t) != made {
+		t.Fatalf("%s\n%s", problem, f.text(t))
+	}
+	if progressBesideExcept(f.cfg) != nil {
+		t.Fatal("a file the record does not name is left out of the Git reading")
+	}
+}
+
+func TestProgressBesideLeftOutOnlyWhileItIsLooptendersFile(t *testing.T) {
+	f := newBesideFixture(t, "example-goal-replaced")
+	f.started(t)
+	f.git(t, "add", "plan.progress.md")
+	f.git(t, "commit", "-q", "-m", "test: add the progress file")
+	repos := []string{f.project}
+	read := func() string {
+		t.Helper()
+		opts := tickOptions(env{ctx: context.Background(), stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}, f.cfg, false)
+		plan := opts.ReadProgress
+		if plan == nil {
+			plan = func(repositories []string, p state.ReadPlan) (state.ProgressRead, error) {
+				return state.ReadProgress(context.Background(), repositories, p)
+			}
+		}
+		r, err := plan(repos, state.ReadPlan{})
+		if err != nil || len(r.Unread) > 0 {
+			t.Fatalf("%v %+v", err, r.Unread)
+		}
+		return r.Fingerprint
+	}
+	clean := read()
+	mark := loadProgressRecord(f.cfg.Loop.StateDir).Beside.Mark
+	if err := os.WriteFile(f.beside, []byte(progressBesideStart("example-goal-replaced", "")+"\nMy own fictional notes.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed := read(); state.SameProgress(clean, changed) {
+		t.Fatal("a file without the recorded file id was left out of the Git reading")
+	}
+	if err := os.WriteFile(f.beside, []byte(progressBesideStart("example-goal-replaced", mark)+"\nfictional\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if own := read(); !state.SameProgress(clean, own) {
+		t.Fatal("looptender's own file was not left out")
+	}
+	if err := os.Chmod(f.beside, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != 0 {
+		if problem := f.check(t); problem != besideNotWritable {
+			t.Fatal(problem)
+		}
+		if progressBesideExcept(f.cfg) != nil {
+			t.Fatal("a file looptender no longer writes is still left out")
+		}
+		if changed := read(); state.SameProgress(clean, changed) {
+			t.Fatal("a file looptender no longer writes is still left out of the Git reading")
+		}
+	}
+	if err := os.Remove(f.beside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(f.beside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(f.beside, "work.txt")
+	if err := os.WriteFile(work, []byte("one\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.git(t, "add", "-A", "plan.progress.md")
+	f.git(t, "commit", "-q", "-m", "test: a folder takes the name")
+	base := read()
+	if err := os.WriteFile(work, []byte("two, changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed := read(); state.SameProgress(base, changed) {
+		t.Fatal("a folder that took the name hid the files under it")
+	}
+}
+
+func TestProgressBesideLeftOutWhateverTheLetterCase(t *testing.T) {
+	f := newBesideFixture(t, "example-goal-cased")
+	notes := filepath.Join(f.project, "notes")
+	if err := os.Mkdir(notes, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	typed := filepath.Join(f.project, "NOTES")
+	if _, err := os.Stat(typed); err != nil {
+		t.Skip("this filesystem tells letter case apart")
+	}
+	if err := os.WriteFile(filepath.Join(notes, "plan.txt"), []byte(goalFixtureText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := f.start(t, startGoalOptions{goal: filepath.Join(typed, "plan.txt"), agent: "codex", project: f.project, progressBeside: true}, "yes\n")
+	if code != exitOK || strings.Contains(errOut, "beside the goal") {
+		t.Fatalf("%d %s %s", code, out, errOut)
+	}
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.cfg, f.beside = cfg, filepath.Join(notes, "plan.progress.md")
+	f.git(t, "add", "notes/plan.progress.md")
+	f.git(t, "commit", "-q", "-m", "test: add the progress file")
+	read := tickOptions(env{ctx: context.Background(), stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}, f.cfg, false).ReadProgress
+	if read == nil {
+		t.Fatal("a check reads Git without leaving the progress file out")
+	}
+	clean, err := read([]string{f.project}, state.ReadPlan{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := f.text(t)
+	if problem := f.check(t); problem != "" || f.text(t) == was {
+		t.Fatalf("%s\n%s", problem, f.text(t))
+	}
+	refreshed, err := read([]string{f.project}, state.ReadPlan{})
+	if err != nil || !state.SameProgress(clean.Fingerprint, refreshed.Fingerprint) {
+		t.Fatalf("a path typed in another letter case is not left out: %v\n%s\n%s", err, clean.Fingerprint, refreshed.Fingerprint)
 	}
 }
