@@ -57,7 +57,7 @@ var menuOriginRefused = []string{
 	"control", "hint", "local", "legacy-retire", "memory", "cortex", "project", "ask-tools", "inbox", "cloud", "messages", "names", "migrate",
 	"routes", "limits", "successor", "handoff-request", "decisions", "memory-dir", "shared-rules", "review-level", "reply", "records", "claim",
 	"afk", "back", "away", "feedback-records", "transfer", "open", "lanes", "assignment", "goal", "prompt-policy", "config", "service", "schedule",
-	"router", "__router-run", "__router-front", "__service-daemon", "daemon-shutdown", "start", "__start-background", "model-step", "model-switch",
+	"router", "__router-run", "__router-front", "__service-daemon", "daemon-shutdown", "start", "__start-background", "finish", "model-step", "model-switch",
 	"route-account", "usage-rank", "usage-overhead", "usage-watch", "timing", "effort-ceiling", "metered", "timeline", "runs", "adapter", "dock",
 	"studio", "build", "telegram", "doctor", "init", "version", "--version", "pr-backlog", "delivery", "pr-ready", "outcome", "ci-wait", "admission",
 	"net-retry", "fallbacks", "report", "session", adoptCommandName, "resume", "await-user", "complete", "enable",
