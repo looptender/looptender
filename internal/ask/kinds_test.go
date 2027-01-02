@@ -25,7 +25,7 @@ var kindsFixtureRecords = Records{
 }
 
 func kindsCatalog() Catalog {
-	return ParseCatalog(json.RawMessage(kindsFixtureSnapshot)).WithRecords(kindsFixtureRecords)
+	return ParseCatalog(json.RawMessage(kindsFixtureSnapshot)).WithRecords(kindsFixtureRecords).Saying("disable nightly triage, the six-hour audit, example sweep, sch-sweep-b and bad id")
 }
 
 func TestValidateProposalAcceptsTheNewKinds(t *testing.T) {
@@ -84,10 +84,10 @@ func TestValidateProposalAcceptsTheNewKinds(t *testing.T) {
 
 func TestValidateProposalRefusesTheNewKindsOutsideTheirOneChange(t *testing.T) {
 	full := kindsCatalog()
-	notAway := ParseCatalog(json.RawMessage(`{"loops":[],"accounts":{"state":"available","items":[]},"away":{"active":false}}`)).WithRecords(kindsFixtureRecords)
+	notAway := ParseCatalog(json.RawMessage(`{"loops":[],"accounts":{"state":"available","items":[]},"away":{"active":false}}`)).WithRecords(kindsFixtureRecords).Saying("disable nightly triage, the six-hour audit, example sweep, sch-sweep-b and bad id")
 	awayUnread := ParseCatalog(json.RawMessage(`{"loops":[],"accounts":{"state":"available","items":[]},"away":{"active":true,"unreadable":true}}`))
-	noRecords := ParseCatalog(json.RawMessage(kindsFixtureSnapshot))
-	loginOff := ParseCatalog(json.RawMessage(kindsFixtureSnapshot)).WithRecords(Records{Schedules: kindsFixtureRecords.Schedules})
+	noRecords := ParseCatalog(json.RawMessage(kindsFixtureSnapshot)).Saying("disable nightly triage, the six-hour audit, example sweep, sch-sweep-b and bad id")
+	loginOff := ParseCatalog(json.RawMessage(kindsFixtureSnapshot)).WithRecords(Records{Schedules: kindsFixtureRecords.Schedules}).Saying("disable nightly triage, the six-hour audit, example sweep, sch-sweep-b and bad id")
 	cases := []struct {
 		name, raw string
 		cat       Catalog
@@ -114,6 +114,9 @@ func TestValidateProposalRefusesTheNewKindsOutsideTheirOneChange(t *testing.T) {
 		{"disable with a switch", `{"kind":"schedule","action":"disable","name":"Nightly triage","enabled":true}`, full},
 		{"disable every schedule", `{"kind":"schedule","action":"disable","name":"all"}`, full},
 		{"disable when the schedules were not read", `{"kind":"schedule","action":"disable","name":"Nightly triage"}`, noRecords},
+		{"disable a schedule the person did not name", `{"kind":"schedule","action":"disable","name":"Nightly triage"}`, ParseCatalog(json.RawMessage(kindsFixtureSnapshot)).WithRecords(kindsFixtureRecords).Saying("what runs tonight?")},
+		{"disable another schedule than the one they named", `{"kind":"schedule","action":"disable","name":"Nightly triage"}`, ParseCatalog(json.RawMessage(kindsFixtureSnapshot)).WithRecords(kindsFixtureRecords).Saying("disable the six-hour audit")},
+		{"disable a schedule named only in no message at all", `{"kind":"schedule","action":"disable","name":"Nightly triage"}`, ParseCatalog(json.RawMessage(kindsFixtureSnapshot)).WithRecords(kindsFixtureRecords)},
 		{"start at login on", `{"kind":"settings","action":"set_menu_start_at_login","enabled":true}`, full},
 		{"start at login with no direction", `{"kind":"settings","action":"set_menu_start_at_login"}`, full},
 		{"start at login off when it is not on", `{"kind":"settings","action":"set_menu_start_at_login","enabled":false}`, loginOff},
@@ -155,16 +158,19 @@ func TestAnAnswerCarriesARequestCheckedAgainstTheDevicesRecords(t *testing.T) {
 	const loginOff = `{"parts":[{"t":"example"}],"prepare":{"kind":"settings","action":"set_menu_start_at_login","enabled":false}}`
 	cases := []struct {
 		name, text string
+		question   string
 		records    Records
 		readOnly   bool
 		wantID     string
 		want       bool
 	}{
-		{"a schedule the device has", disable, kindsFixtureRecords, false, "sch-nightly", true},
-		{"a schedule the device does not have", disable, Records{}, false, "", false},
-		{"start at login that is on", loginOff, kindsFixtureRecords, false, "", true},
-		{"start at login that is off", loginOff, Records{}, false, "", false},
-		{"a Studio that prepares nothing", disable, kindsFixtureRecords, true, "", false},
+		{"a schedule the device has", disable, "disable nightly triage", kindsFixtureRecords, false, "sch-nightly", true},
+		{"a schedule the person did not name", disable, "summarise the record about the fictional deploy", kindsFixtureRecords, false, "", false},
+		{"a schedule named only in a loop title or a record", disable, "what is example-api doing?", kindsFixtureRecords, false, "", false},
+		{"a schedule the device does not have", disable, "disable nightly triage", Records{}, false, "", false},
+		{"start at login that is on", loginOff, "stop starting the menu at login", kindsFixtureRecords, false, "", true},
+		{"start at login that is off", loginOff, "stop starting the menu at login", Records{}, false, "", false},
+		{"a Studio that prepares nothing", disable, "disable nightly triage", kindsFixtureRecords, true, "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -173,7 +179,7 @@ func TestAnAnswerCarriesARequestCheckedAgainstTheDevicesRecords(t *testing.T) {
 			if tc.readOnly {
 				f.svc.WithoutProposals()
 			}
-			ex := f.ask(t, "a fictional question", "", "")
+			ex := f.ask(t, tc.question, "", "")
 			if ex.Outcome != Answered || (ex.Answer.Prepare != nil) != tc.want {
 				t.Fatalf("%+v", ex.Answer)
 			}

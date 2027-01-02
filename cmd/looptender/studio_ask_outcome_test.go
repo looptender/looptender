@@ -22,7 +22,7 @@ func TestStudioAskKeepsTheOutcomeOfAPreparedChange(t *testing.T) {
 		t.Fatalf("snapshot: %d %s", rec.Code, rec.Body)
 	}
 	stub.text = fmt.Sprintf(`{"parts":[{"t":"Ready to pause."}],"cites":[],"prepare":{"kind":"loop","action":"pause","key":%q}}`, snap.Loops[0].Key)
-	rec := w.request(http.MethodPost, studioAskPath, `{"question":"pause the example loop"}`, withForm(info.Form))
+	rec := w.request(http.MethodPost, studioAskPath, fmt.Sprintf(`{"question":"pause the loop %s"}`, snap.Loops[0].Key), withForm(info.Form))
 	var started struct{ Conversation, Exchange string }
 	if rec.Code != http.StatusAccepted || json.Unmarshal(rec.Body.Bytes(), &started) != nil {
 		t.Fatalf("ask: %d %s", rec.Code, rec.Body)

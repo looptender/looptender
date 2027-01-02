@@ -106,12 +106,19 @@ and Start at login setting:
 | `account` | `set_account_reserve` (alias `set_reserve`) | live accounts catalog available; known account `id`; `reservePercent` 0–50 in 5% steps | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
 | `account` | `set_default_route_order` | live accounts catalog available; explicit boolean `enabled` | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
 | `loop` | `set_send_allowance` | live non-archived loop `key` whose send allowance was read; `allowance` is a whole number above zero and below the current allowance, or any such number when the loop has none | `POST api/v2/routes/prepare` with `lowerOnly` → `confirm` (`--allow-changes`) |
+| `loops` | `pause` | `keys` holds 2 to 16 different live non-archived loops, each with `pause` in its live `can`; the person named each one, or said all, every, each or everything and the list is every loop that can be paused; no other field | `POST api/v2/loops/all/prepare` with `only` → `confirm` |
 | `away` | `end` | the snapshot shows an away state that is active and readable; no other field | `POST api/v2/away/prepare` → `confirm` |
 | `schedule` | `disable` | `name` holds the person's words; exactly one schedule has that name or id, ignoring case, and it is enabled | `POST api/v2/schedules/prepare` → `confirm` |
 | `settings` | `set_menu_start_at_login` | `enabled` is `false`; the setting is readable and on | `POST api/v2/settings/prepare` → `confirm` |
 
-A schedule is named in the person's words, and the core finds it: Ask has no
-tool that lists schedules, so no id can come from a tool result. Two schedules
+A schedule is named in the person's words, and the core finds it. The core
+then checks, as for a loop, that the person typed that schedule's name or id in
+their own messages: a name that came only from a tool result, such as a loop
+title or a memory record, gives no card. The schedules and the Start at login
+setting are read only when an answer carries a request, not for an answer that
+only links to a page. A review that ends away mode ends only the away state it
+showed: if away mode was ended and started again before the confirm, the
+review is refused. Two schedules
 with the same name, a part of a name, or a schedule that is already off give no
 card. Ask never enables or runs a schedule, never starts or raises an away
 state, and never turns Start at login on or answers its question. Each confirm
@@ -119,7 +126,11 @@ is the page's own: ending away mode, disabling a schedule and turning Start at
 login off go through the same review and the same refusals as on the Overview,
 Schedules and Settings pages.
 
-A send allowance only goes down. The core drops a request that would raise it
+Several loops go into one pause and nothing else: stopping, resuming and route
+changes stay one loop to a card. More than sixteen loops are not one card.
+
+A send allowance only goes down, to a number the person typed: the core drops
+a request whose number is not in the person's own messages. The core drops a request that would raise it
 or leave it as it is, and the body it writes carries `lowerOnly`, so the Routes
 review is refused if the allowance was lowered below that number after the
 answer. Ask never renews an allowance; a person does both on the Routes page.
@@ -129,11 +140,30 @@ The core generates the card's `title`, `summary`, `preparePath`, `confirmPath`,
 never used as the confirm payload. Proposals with unknown fields, batches,
 unknown or archived targets, ineligible actions, unavailable snapshots, or any
 disallowed kind (authority, grants, lane caps, send allowances, predecessor
-overrides, review level, shared rules, decisions, settings, builds/installs, or
+overrides, review level, shared rules, decisions, any setting but turning Start
+at login off, builds/installs, or
 Ask's own routes and caps) are dropped before the answer is stored or returned.
 
 On Windows, Studio refuses these changes, so an answer there never carries a
 proposal.
+
+The core keeps a request, and the loop of a link, only for a target the person
+named in their own messages in that conversation. A loop is named by its name
+or its key, an account by its label or its id. The whole name counts, in any
+case and spacing; when more than one whole name was typed, the longest one that
+fits decides, so a loop whose longer title repeats another loop's name is not
+named by it. A part of a name counts only when no whole name was typed, it has
+a word of at least three letters that is not a general word such as "loop" or
+"account", and no other loop or account has that part. A name two targets
+share names neither. A name the model found only in a tool result, such as a
+loop title or a memory record, is never enough: the request is dropped, and the
+answer ends with one fixed sentence that asks the person to name the target.
+A request with no target, such as the default route order, needs no name.
+
+Every request Ask takes is on one list in the core, and a request that is not
+on it is dropped before anything else is looked at. A test holds a row for
+each entry with the excluded class it comes nearest to and why it is allowed,
+and fails when an entry has no row.
 
 Each class of change Ask never prepares has a test that a request of that
 class is dropped: one that creates a conversation, loosens a permission, raises
@@ -151,7 +181,9 @@ page tells Ask one word about it: `confirmed`, `cancelled`, `refused`,
 so the card still says it after the page is reloaded. No text is stored, only
 one of those five words. It is what the page reported, for the person's own
 history: the change itself is recorded where it always is, and nothing reads
-this word to decide anything. `confirmed` is not replaced by a later word.
+this word to decide anything. A word only moves forward: `confirmed` is not
+replaced by a later word, and `uncertain`, which means a confirm was sent and
+its result is not known, is replaced only by `confirmed`.
 
 ## A link to the right page
 

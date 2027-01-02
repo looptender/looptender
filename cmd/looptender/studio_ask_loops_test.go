@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/looptender/looptender/internal/ask"
@@ -41,7 +42,7 @@ func TestStudioAskPausesOnlyTheLoopsARequestNames(t *testing.T) {
 	answer := func(request string) *ask.Proposal {
 		t.Helper()
 		stub.text = `{"parts":[{"t":"example"}],"cites":[],"prepare":` + request + `}`
-		return runStudioAsk(t, w, info.Form, "a fictional question").Answer.Prepare
+		return runStudioAsk(t, w, info.Form, "pause "+strings.Join(named, " and ")+" and l0000000000ff").Answer.Prepare
 	}
 	post := func(path, body, form string) (int, panelChangeReply) {
 		t.Helper()
@@ -81,6 +82,12 @@ func TestStudioAskPausesOnlyTheLoopsARequestNames(t *testing.T) {
 	} {
 		if p := answer(refused); p != nil {
 			t.Fatalf("%s became a card: %+v", refused, p)
+		}
+	}
+	for _, question := range []string{"a fictional question", "pause every loop", "pause " + named[0]} {
+		stub.text = `{"parts":[{"t":"example"}],"cites":[],"prepare":{"kind":"loops","action":"pause","keys":` + list(named...) + `}}`
+		if p := runStudioAsk(t, w, info.Form, question).Answer.Prepare; p != nil {
+			t.Fatalf("%q does not name the two loops and became a card: %+v", question, p)
 		}
 	}
 	if got := pausable(); !slices.Equal(got, open) {

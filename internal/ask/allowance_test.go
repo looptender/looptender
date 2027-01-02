@@ -11,7 +11,7 @@ func TestASendAllowanceRequestOnlyLowers(t *testing.T) {
 		"l000000000002": 0,
 		"l000000000003": 100,
 		"l000000000009": 100,
-	}})
+	}}).Saying("example-api, example-docs, example-gone and l000000000009 to 40, 99, 500, 101, 5000, 100, 0, 1000001 sends")
 	const capped, unlimited, archived = "l000000000001", "l000000000002", "l000000000003"
 	request := func(key, rest string) string {
 		return `{"kind":"loop","action":"set_send_allowance","key":"` + key + `"` + rest + `}`
@@ -37,7 +37,7 @@ func TestASendAllowanceRequestOnlyLowers(t *testing.T) {
 			}
 		})
 	}
-	noRecords := ParseCatalog(json.RawMessage(proposalFixtureSnapshot))
+	noRecords := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("example-api, example-docs, example-gone and l000000000009 to 40, 99, 500, 101, 5000, 100, 0, 1000001 sends")
 	refused := []struct {
 		name, raw string
 		cat       Catalog
@@ -62,6 +62,11 @@ func TestASendAllowanceRequestOnlyLowers(t *testing.T) {
 		{"an allowance on an account request", `{"kind":"account","action":"set_default_route_order","enabled":true,"allowance":40}`, cat},
 		{"an allowance kind", `{"kind":"allowance","action":"set_send_allowance","key":"` + capped + `","allowance":40}`, cat},
 		{"a renewal", `{"kind":"loop","action":"renew_send_allowance","key":"` + capped + `"}`, cat},
+		{"a number the person did not give", request(capped, `,"allowance":40`), cat.Saying("lower the send allowance of example-api")},
+		{"another number than the one they gave", request(capped, `,"allowance":40`), cat.Saying("lower the send allowance of example-api to 60")},
+		{"a number inside another number", request(capped, `,"allowance":40`), cat.Saying("lower the send allowance of example-api to 400")},
+		{"a loop the person did not name", request(capped, `,"allowance":40`), cat.Saying("lower the send allowance to 40")},
+		{"another loop than the one they named", request(capped, `,"allowance":40`), cat.Saying("lower the send allowance of example-docs to 40")},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {

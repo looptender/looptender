@@ -274,7 +274,7 @@ func TestStudioAskProposalEndToEndPrepareAndConfirm(t *testing.T) {
 	stateDir := cfg.Loop.StateDir
 
 	stub.text = fmt.Sprintf(`{"parts":[{"t":"Ready to pause."}],"cites":[],"prepare":{"kind":"loop","action":"pause","key":%q}}`, loopKey)
-	ex := runStudioAsk(t, w, info.Form, "pause the loop")
+	ex := runStudioAsk(t, w, info.Form, "pause the loop "+loopKey)
 	if ex.Answer == nil || ex.Answer.Prepare == nil {
 		t.Fatalf("expected pause proposal, got %+v", ex.Answer)
 	}
@@ -323,7 +323,7 @@ func TestStudioAskProposalEndToEndPrepareAndConfirm(t *testing.T) {
 	w.h.studio.mu.Unlock()
 
 	stub.text = fmt.Sprintf(`{"parts":[{"t":"Ready to resume."}],"cites":[],"prepare":{"kind":"loop","action":"resume","key":%q}}`, loopKey)
-	ex = runStudioAsk(t, w, info.Form, "resume the loop")
+	ex = runStudioAsk(t, w, info.Form, "resume the loop "+loopKey)
 	if ex.Answer == nil || ex.Answer.Prepare == nil || ex.Answer.Prepare.Action != "resume" {
 		t.Fatalf("expected resume proposal, got %+v", ex.Answer)
 	}
@@ -344,7 +344,7 @@ func TestStudioAskProposalEndToEndPrepareAndConfirm(t *testing.T) {
 	}
 
 	stub.text = fmt.Sprintf(`{"parts":[{"t":"Ready to set reserve."}],"cites":[],"prepare":{"kind":"account","action":"set_reserve","account":%q,"reservePercent":20}}`, hA)
-	ex = runStudioAsk(t, w, info.Form, "set reserve to 20")
+	ex = runStudioAsk(t, w, info.Form, "set the reserve of "+hA+" to 20")
 	if ex.Answer == nil || ex.Answer.Prepare == nil || ex.Answer.Prepare.Action != "set_account_reserve" {
 		t.Fatalf("expected reserve proposal, got %+v", ex.Answer)
 	}
@@ -389,7 +389,7 @@ func TestStudioAskProposalEndToEndPrepareAndConfirm(t *testing.T) {
 	}
 
 	stub.text = fmt.Sprintf(`{"parts":[{"t":"Ready to pin loop to own routes."}],"cites":[],"prepare":{"kind":"loop","action":"set_route_pin","key":%q,"mode":"own"}}`, loopKey)
-	ex = runStudioAsk(t, w, info.Form, "pin loop to own routes")
+	ex = runStudioAsk(t, w, info.Form, "pin the loop "+loopKey+" to its own routes")
 	if ex.Answer == nil || ex.Answer.Prepare == nil || ex.Answer.Prepare.Action != "own" {
 		t.Fatalf("expected own route-pin proposal, got %+v", ex.Answer)
 	}

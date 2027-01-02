@@ -27,6 +27,11 @@ func keysJSON(keys ...string) string {
 
 func TestARequestForSeveralLoopsIsOnePauseOfUpToSixteen(t *testing.T) {
 	cat := severalLoopsCatalog()
+	said := "pause bare, example-held, example-gone"
+	for i := 1; i <= 18; i++ {
+		said += fmt.Sprintf(", example-%02d", i)
+	}
+	cat = cat.Saying(said)
 	var sixteen, seventeen []string
 	for i := 1; i <= 17; i++ {
 		key := fmt.Sprintf("k%02d", i)
@@ -66,6 +71,33 @@ func TestARequestForSeveralLoopsIsOnePauseOfUpToSixteen(t *testing.T) {
 				if l.Key != tc.keys[i] || l.Name != name {
 					t.Fatalf("loop %d is %+v", i, l)
 				}
+			}
+		})
+	}
+	few := ParseCatalog(json.RawMessage(`{"loops":[{"key":"k01","name":"example-api","can":["pause"]},{"key":"k02","name":"example-docs","can":["pause"]},{"key":"k03","name":"example-site","can":["pause"]},{"key":"k04","name":"example-held","can":["resume"]}],"accounts":{"state":"available","items":[]}}`))
+	naming := []struct {
+		name string
+		said string
+		keys []string
+		want bool
+	}{
+		{"each loop named", "pause example-api and example-docs", []string{"k01", "k02"}, true},
+		{"all of them, and the list is every loop that can be paused", "pause all my loops", []string{"k01", "k02", "k03"}, true},
+		{"everything", "pause everything", []string{"k03", "k02", "k01"}, true},
+		{"all of them, but the list leaves one out", "pause all my loops", []string{"k01", "k02"}, false},
+		{"one named and one not", "pause example-api", []string{"k01", "k02"}, false},
+		{"none named", "pause the loops", []string{"k01", "k02"}, false},
+		{"other loops than the ones named", "pause example-api and example-docs", []string{"k02", "k03"}, false},
+		{"a question that names nothing", "what needs me?", []string{"k01", "k02", "k03"}, false},
+	}
+	for _, tc := range naming {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := json.RawMessage(request("pause", keysJSON(tc.keys...), ""))
+			if p := ValidateProposal(raw, few.Saying(tc.said)); (p != nil) != tc.want {
+				t.Fatalf("%q with %v: card %v, want %v", tc.said, tc.keys, p != nil, tc.want)
+			}
+			if !tc.want && !unnamedOnly(raw, few.Saying(tc.said)) {
+				t.Fatalf("%q with %v was not dropped only for its naming", tc.said, tc.keys)
 			}
 		})
 	}
