@@ -107,6 +107,7 @@ public struct PanelList: Decodable, Equatable {
     public var installedBuild: String? = nil
     public var notices: [PanelNotice]? = nil
     public var notify: PanelNotify? = nil
+    public var menuLogin: MenuLogin? = nil
     public var buildFreshness: PanelFreshnessSummary? = nil
     public var inactive: Int? = nil
 }
@@ -184,6 +185,8 @@ public enum MenuCommand: Equatable {
     case notifyHeartbeat(notifying: Bool, pid: Int32)
     case relaunchMenu
     case toggleAutoUpdate
+    case loginStart(LoginChoice)
+    case loginReport(LoginReport)
     case review(LoopAction, key: String)
     case apply(LoopAction, key: String, expect: String, lanes: Bool, immediately: Bool, dropQueued: Bool = false)
     case reviewAll(LoopAction)
@@ -330,7 +333,7 @@ public enum MenuBuilder {
         var rows: [MenuRow] = []
         if let label = update.availableLabel.map(Contract.text) {
             rows.append(action("Update available: relaunch to use \(label)", .relaunchMenu, symbol: "arrow.down.circle",
-                               help: "Starts the installed build of this menu and quits this one. Your loops and Open at Login are not affected."))
+                               help: "Starts the installed build of this menu and quits this one. Your loops are not affected, and Start at login moves to the new build."))
             if let why = update.failure.map(Contract.text), !why.isEmpty { rows.append(status("The last automatic relaunch did not happen: " + why + ".")) }
         }
         if let label = update.noMenuLabel.map(Contract.text), !label.isEmpty, update.availableLabel == nil {
@@ -358,9 +361,10 @@ public enum MenuBuilder {
         return nil
     }
 
-    public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil, launchWarning: String? = nil) -> MenuModel {
+    public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil, launchWarning: String? = nil, login: LoginView? = nil) -> MenuModel {
         var rows = [action("Open Studio", .openStudio, symbol: "macwindow", help: "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts, with full management. Asks before it replaces a running panel with less access. Each change goes through its own review.")]
         if let launchWarning, !launchWarning.isEmpty { rows.append(status(launchWarning)) }
+        if let login { rows.append(contentsOf: LoginStart.setupRows(login)) }
         if let buildStamp { rows.append(contentsOf: identityRows(buildStamp, reading: reading, update: update)) }
         var badge = ""
         var iconLabel = "looptender"
@@ -451,6 +455,7 @@ public enum MenuBuilder {
             rows.append(action("Stop the Panel Page", .stopPanel, symbol: "xmark.circle", help: "Stops the panel's background process. Your loops keep running.", detail: stopsIn(panel.idleRemainingSeconds)))
         }
         if let notices { rows.append(contentsOf: noticeRows(notices, now: now)) }
+        if let login { rows.append(contentsOf: LoginStart.switchRows(login)) }
         if let update { rows.append(contentsOf: updateRows(update)) }
         rows.append(action("Quit looptender Menu", .quit, symbol: "power", help: "Quits this menu. Supervision keeps running."))
         rows.append(separator)
@@ -551,6 +556,8 @@ public enum MenuBuilder {
         case .notifySet(let kind, let on):
             return NoticeKinds.all.contains { $0.kind == kind } ? ["panel", "notify", "set", "--kind", kind, on ? "--on" : "--off"] : nil
         case .notifyHeartbeat(let notifying, let pid): return pid > 0 ? ["panel", "notify", "heartbeat", "--notifying=" + (notifying ? "true" : "false"), "--pid=" + String(pid)] : nil
+        case .loginStart(let choice): return LoginStart.arguments(choice)
+        case .loginReport(let report): return LoginStart.arguments(report)
         case .quit, .relaunchMenu, .toggleAutoUpdate, .toggleNoticeKind: return nil
         }
     }

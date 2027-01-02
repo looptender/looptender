@@ -79,17 +79,11 @@ func TestRealProgramSessionThatEndsAndStartsAgain(t *testing.T) {
 	session("ok", "reads between turns now")
 
 	lab.Step("SessionEnd", map[string]any{"reason": "other"}, "session.ended", 1)
-	session("warning", "The next check holds the loop")
-	check(`"action":"await_user"`)
-	summary("awaiting user")
-	session("warning", "has ended and has not started again, and the loop is held")
+	session("warning", "The chat is closed. The loop is not held")
+	check("chat closed; carries on when it is opened again")
+	summary("enabled; chat closed")
 
 	lab.Step("SessionStart", map[string]any{"source": "resume"}, "session.started", 2)
-	check(`"state":"not observed"`)
-	summary("awaiting user")
-	session("warning", "reads between turns now, but the loop is held for a person")
-
-	command("resume")
 	check(`"state":"idle"`)
 	summary("enabled; between turns")
 	lab.Step("UserPromptSubmit", map[string]any{"prompt": testsessionpipe.Prompt, "permission_mode": "default"}, "turn.started", 1)

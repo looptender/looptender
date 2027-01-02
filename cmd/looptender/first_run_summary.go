@@ -8,7 +8,9 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/diskspace"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -18,6 +20,9 @@ func printStatusSummary(w io.Writer, out statusOut, st state.File) {
 	reason := out.Runtime.Reason
 	if out.ControlState == "awaiting user" && observedSessionEnded(&out) {
 		reason = "the observed session ended; " + reason
+	}
+	if observedChatClosed(&out) {
+		reason = decide.ChatClosedReason
 	}
 	disk := ""
 	if out.DiskSpace.Level == diskspace.Critical {
@@ -52,6 +57,25 @@ func observedSessionEnded(out *statusOut) bool {
 	return c != nil && c.Action == "await_user" && strings.HasPrefix(c.Reason, targetGonePrefix)
 }
 
+func observedChatClosed(out *statusOut) bool {
+	return out.TargetAgent.Observed && out.ControlState == "enabled" && out.lastCheckCause == incident.ChatClosedCause
+}
+
+func lastCheckCause(j incident.Journal, last *state.Check) string {
+	if last == nil {
+		return ""
+	}
+	for i := len(j.Records) - 1; i >= 0; i-- {
+		if r := j.Records[i]; r.Kind == "tick" {
+			if r.CheckStartedAt.Equal(last.At) && r.Action == last.Action {
+				return r.Cause
+			}
+			return ""
+		}
+	}
+	return ""
+}
+
 func statusNextStep(out statusOut) string {
 	if out.Archived != nil {
 		return "none; the loop is archived (unarchive lists it normally again)"
@@ -76,7 +100,7 @@ func statusNextStep(out statusOut) string {
 		return "resume when you want it to continue"
 	case "awaiting user":
 		if observedSessionEnded(&out) {
-			return "open the session again in its own program, then resume (a resume before that is held again at the next check), or stop the loop if its work is finished"
+			return "open the session again in its own program, then resume (if you resume first, the loop waits for the same session), or stop the loop if its work is finished"
 		}
 		if out.holdStep != "" {
 			return out.holdStep
@@ -88,11 +112,19 @@ func statusNextStep(out statusOut) string {
 		if out.Daemon.State != "responsive" {
 			return "no supervisor answers; run start, or check the service or scheduler that runs this loop's checks"
 		}
-		if out.CarryOn != nil {
+		closed := observedChatClosed(&out)
+		if !closed && out.CarryOn != nil {
 			return out.CarryOn.line()
 		}
 		if pw := out.SessionpipeWake; pw != nil && (pw.Held || pw.Outcome == sessionpipe.WakeNotSent) {
-			return sessionpipeWakeStep(pw.Outcome, pw.Code)
+			step := sessionpipeWakeStep(pw.Outcome, pw.Code)
+			if closed {
+				return "open the same chat again, then " + step
+			}
+			return step
+		}
+		if closed {
+			return "open the chat again in its own program and the loop carries on by itself, or stop the loop if its work is finished"
 		}
 	}
 	return ""

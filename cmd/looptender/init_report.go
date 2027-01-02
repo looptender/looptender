@@ -89,6 +89,7 @@ type initReport struct {
 	Role                   string                  `json:"role"`
 	CoordinatorProfile     *initCoordinatorProfile `json:"coordinatorProfile,omitempty"`
 	WorkingAgreement       string                  `json:"workingAgreement,omitempty"`
+	MenuLogin              *initMenuLoginReport    `json:"menuLogin,omitempty"`
 	WorkingAgreementPreset string                  `json:"workingAgreementPreset,omitempty"`
 	WorkingAgreementReason string                  `json:"workingAgreementReason,omitempty"`
 	AgentPermissions       *initAgentPermissions   `json:"agentPermissions,omitempty"`
@@ -182,6 +183,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 			"Existing provider permissions are inherited; setup does not change models or logins on BB threads.",
 			"Review the task, target, and configuration before explicitly starting supervision. Other timers are not detected or changed.",
 		},
+	}
+	if !o.dryRun {
+		r.MenuLogin = initMenuLoginJSON()
 	}
 	if o.memory != nil {
 		r.Limitations[1] = "This invocation does not enable or start supervision; current destination state is not a continuing guarantee."

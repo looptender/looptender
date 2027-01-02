@@ -39,8 +39,8 @@ VS Code extension; hours of waiting were not tried.
 | Minute 12 | Asks the chat to keep `sessionpipe wait` running | Wakes in the chat | No guide says so | Setup prints the words; a wake is sent only to a chat that listens | |
 | Hour 1 | Asks for parallel work | Lanes; results through `lanes wait` | After editing `lane_routes` and `lanes enable`, and telling the chat its loop | The chat finds its loop and the lane commands | A lane route from setup |
 | Hour 3 | Hits a limit | The limit and its reset in `status` | With a second, tier-1 file | | One wake after the reset; carrying on elsewhere |
-| Evening | Closes the chat's tab or quits the editor | The loop is held: the session ended | Yes | | |
-| Day 2 | Reopens that chat, sends a message, resumes the loop | `between turns` | Yes | | |
+| Evening | Closes the chat's tab or quits the editor | The loop [waits](../sessionpipe.md#a-closed-chat-waits): the session ended | Yes | | |
+| Day 2 | Reopens that chat, sends a message | `between turns`, with no resume | Yes | | |
 
 **A plain terminal** is the same. **Codex is watched only:** its hooks must be
 trusted first, an open Codex chat is not known to answer a wake, and lanes

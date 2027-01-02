@@ -984,6 +984,10 @@ session. Looptender sends nothing.
   started. With IDs, the first of those lanes to end; a named lane that has
   already ended is printed at once. A lane has ended when the lanes record
   says `settled`, `no_handoff`, `error` or `unknown`.
+- **A closed chat.** When the [chat a loop observes](sessionpipe.md#a-closed-chat-waits)
+  is closed, running lanes finish and no requested lane is started. You can
+  read an ended lane's result by ID even while the chat is closed. Without
+  IDs, the command skips lanes that ended before you started waiting.
 - **What it prints.** One fixed line per ended lane, the same pointer the
   finished-lane wake carries, never the lane's output:
 

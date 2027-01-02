@@ -1036,6 +1036,7 @@ type panelList struct {
 	Host              *hostStatus             `json:"host,omitempty"`
 	Notices           []panelNotice           `json:"notices"`
 	Notify            *notifyState            `json:"notify,omitempty"`
+	MenuLogin         *menuLoginState         `json:"menuLogin,omitempty"`
 	CanAll            []string                `json:"canAll"`
 	InstalledBuild    string                  `json:"installedBuild,omitempty"`
 	BuildFreshness    *buildFreshnessSummary  `json:"buildFreshness,omitempty"`
@@ -1092,6 +1093,7 @@ func buildPanelList(r dockReport) panelList {
 	out.Volumes = r.Volumes
 	out.Notices = r.Notices
 	out.Notify = r.Notify
+	out.MenuLogin = r.MenuLogin
 	out.Host = r.Host
 	if out.Notices == nil {
 		out.Notices = []panelNotice{}
