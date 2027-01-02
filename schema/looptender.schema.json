@@ -242,6 +242,10 @@
           "type": "boolean",
           "description": "With prompt_goal, send the goal in full only when the conversation may not have it (first send, revision, target change, new conversation, failed full send, 12 short sends or 4 hours) and otherwise one fixed line naming the unchanged goal ID and revision. Requires prompt_goal."
         },
+        "goal_text_file": {
+          "type": "string",
+          "description": "The goal's text as a person confirmed it, stored as goal.md in the loop's own state folder with its digest in goal-text.json. With prompt_goal, every full copy of the goal carries this text as plain text under a fixed heading; the short form does not. A missing or changed file sends nothing and holds the loop for a person. Requires prompt_goal."
+        },
         "handoff_file": {
           "type": "string"
         },
@@ -1357,6 +1361,11 @@
         "stale_after": {
           "$ref": "#/$defs/duration",
           "default": "10m"
+        },
+        "closed_hold_after": {
+          "$ref": "#/$defs/duration",
+          "default": "24h",
+          "description": "how long the observed chat may stay closed before the loop holds for a person; between 1h and 720h"
         },
         "cli": {
           "type": "string",

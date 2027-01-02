@@ -13,11 +13,7 @@ const sessionpipeLimitsNotice = "Because this loop opted in with sessionpipe.lim
 
 const sessionpipeLimitsOffMessage = "sessionpipe reports usage limits and error classes only at tier 1, which also carries words and paths, so this target reads neither: an errored turn is of class unknown and no usage is read. A person can opt in for this loop with a second, separate tier-1 file sink and sessionpipe.limits_file."
 
-func sessionpipeLimitsSinkCommand() string {
-	return "sessionpipe sink add file:PATH --tier 1 --name looptender-limits"
-}
-
-const sessionpipeLimitsCreateFix = "Create the file yourself first, private to your account (install -m 600 /dev/null PATH), then add the sink once at this computer's terminal: "
+const checkLimitsSink = "Run sessionpipe sink list. Stop if the list is unavailable or writers conflict. Reuse an active tier-1 sink only with a separate private file. For a new sink, use --tier 1 with an unused name and a new private file. Reusing a name replaces its sink."
 
 func doctorSessionpipeLimitsSink(r *doctorReport, id string, sinks []sessionpipeSink, limitsFile string) {
 	found := false
@@ -28,9 +24,9 @@ func doctorSessionpipeLimitsSink(r *doctorReport, id string, sinks []sessionpipe
 		found = true
 		switch tier := s.tier(); {
 		case tier > 1:
-			r.add(id, "error", "The file sink writing the limits file sends tier "+strconv.Itoa(tier)+", which carries prompts and replies. This target reads limits only from a tier-1 file and refuses this one.", "Add it again at tier 1: "+sessionpipeLimitsSinkCommand()+", and remove the old file.")
+			r.add(id, "error", "The file sink writing the limits file sends tier "+strconv.Itoa(tier)+", which carries prompts and replies. This target reads limits only from a tier-1 file and refuses this one.", checkLimitsSink)
 		case tier < 1:
-			r.add(id, "error", "The file sink writing the limits file sends tier 0, which carries no usage windows and no error class, so no limit is read.", "Add it again at tier 1: "+sessionpipeLimitsSinkCommand()+", with PATH the absolute path in sessionpipe.limits_file.")
+			r.add(id, "error", "The file sink writing the limits file sends tier 0, which carries no usage windows and no error class, so no limit is read.", checkLimitsSink)
 		case s.paused():
 			r.add(id, "warning", "The file sink writing the limits file is paused, so no limit is read and every errored turn is of class unknown.", "Resume the sink in sessionpipe; doctor changes nothing there.")
 		default:
@@ -38,7 +34,7 @@ func doctorSessionpipeLimitsSink(r *doctorReport, id string, sinks []sessionpipe
 		}
 	}
 	if !found {
-		r.add(id, "error", "No sessionpipe file sink writes the limits file, so no limit is read and every errored turn is of class unknown.", sessionpipeLimitsCreateFix+sessionpipeLimitsSinkCommand()+", with PATH the absolute path in sessionpipe.limits_file.")
+		r.add(id, "error", "No sessionpipe file sink writes the limits file, so no limit is read and every errored turn is of class unknown.", checkLimitsSink)
 	}
 }
 
@@ -57,9 +53,9 @@ func doctorSessionpipeLimits(r *doctorReport, prefix, path string) {
 	info, err := sessionpipe.CheckLimitsFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist) && sinkReady:
-		r.add(id, "warning", "The tier-1 file sink is set up, but the limits file does not exist yet. sessionpipe would create it readable by other users, and looptender does not read it then unless its folder is open to its owner only.", "Create it yourself, private to your account (install -m 600 /dev/null PATH, with PATH the path in sessionpipe.limits_file), then run doctor again.")
+		r.add(id, "warning", "The tier-1 file sink is set up, but the limits file does not exist yet. sessionpipe would create it readable by other users, and looptender does not read it then unless its folder is open to its owner only.", "Create the missing file exclusively with owner-only access in a private folder. Never overwrite an existing file. Then run doctor again.")
 	case errors.Is(err, os.ErrNotExist):
-		r.add(id, "error", "The sessionpipe limits file does not exist yet, so no limit is read.", sessionpipeLimitsCreateFix+sessionpipeLimitsSinkCommand()+", with PATH the absolute path in sessionpipe.limits_file.")
+		r.add(id, "error", "The sessionpipe limits file does not exist yet, so no limit is read.", checkLimitsSink)
 	case errors.Is(err, sessionpipe.ErrLimitsNotRegular):
 		r.add(id, "error", "The sessionpipe limits file is not a regular file.", "Point sessionpipe.limits_file at the tier-1 file sink's file.")
 	case errors.Is(err, sessionpipe.ErrLimitsOpenToOthers):

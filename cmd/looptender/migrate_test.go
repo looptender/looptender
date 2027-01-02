@@ -707,7 +707,7 @@ func TestMigrateRefusesALockThatCannotBeTriedInTime(t *testing.T) {
 }
 
 func TestMigrateListsEveryPanelDirectoryLock(t *testing.T) {
-	for _, n := range []string{panelOpenLock, panelServerLock, notifyMenuLock, clientsLock} {
+	for _, n := range []string{panelOpenLock, panelServerLock, notifyMenuLock, menuLoginLock, menuOpenLock, clientsLock} {
 		if !migrateIsLock(n + ".lock") {
 			t.Errorf("%s.lock is a lock file in the panel directory and is not in migrateLockNames", n)
 		}

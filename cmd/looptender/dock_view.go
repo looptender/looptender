@@ -67,6 +67,7 @@ type dockReport struct {
 	Volumes                    []dockVolume             `json:"volumes,omitempty"`
 	Notices                    []panelNotice            `json:"notices"`
 	Notify                     *notifyState             `json:"notify,omitempty"`
+	MenuLogin                  *menuLoginState          `json:"menuLogin,omitempty"`
 	Host                       *hostStatus              `json:"host,omitempty"`
 	Loops                      []dockLoop               `json:"loops"`
 	Archived                   int                      `json:"archived"`

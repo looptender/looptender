@@ -155,13 +155,9 @@ func TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded(t *testing.T) {
 			t.Fatalf("a minute after the stand-in agent answered, status still has a wake line:\n%s", out.String())
 		}
 	}
-	check("the woken turn over", `"action":"await_user"`, "target gone")
+	check("the woken turn over", `"action":"none"`, "chat closed")
 	turns("the check after the woken turn", 1)
 
-	out.Reset()
-	if code := run(context.Background(), []string{"resume", "-c", cfg}, &out, &errOut); code != exitOK {
-		t.Fatalf("resume exit %d: %s %s", code, out.String(), errOut.String())
-	}
-	check("a person resumed and the session has not started again", `"action":"await_user"`, "target gone")
-	turns("the check after a person's resume", 1)
+	check("the session still closed", `"action":"none"`, "chat closed")
+	turns("a later check of the closed session", 1)
 }

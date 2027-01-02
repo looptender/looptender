@@ -1,5 +1,6 @@
 import AppKit
 import KeepgoingMenuCore
+import ServiceManagement
 
 let usage = "Usage: KeepgoingMenu --executable /absolute/path/to/keepgoing [--registry-directory /absolute/path] [--panel-directory /absolute/path] [--no-notifications]\n       KeepgoingMenu ... --render-menu /absolute/path.png [--dark]   draw the menu's rows to a picture and quit\n       KeepgoingMenu   with no arguments, from an installed builds/<id>/ folder: use the looptender program beside the app\n"
 let argv0 = CommandLine.arguments[0]
@@ -22,16 +23,19 @@ func refuseToStart(_ alert: MenuLaunch.Alert) -> Never {
 
 let args: [String]
 let startedFromInstall: Bool
+let installedBundlePath: String?
 switch MenuLaunch.decide(arguments: Array(CommandLine.arguments.dropFirst()), realProgramPath: realProgramPath) {
 case .arguments(let given):
     args = given
     startedFromInstall = false
+    installedBundlePath = nil
 case .installed(let found):
     if let why = MenuLaunch.verify(found, verifySignature: MenuApp.signatureProblem) {
         refuseToStart(MenuLaunch.checksFailed(why, realProgramPath: realProgramPath))
     }
     args = ["--executable", found.executable]
     startedFromInstall = true
+    installedBundlePath = found.bundle
 case .explain(let alert):
     refuseToStart(alert)
 }
@@ -157,6 +161,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let updater: MenuUpdater?
     var tracker = NoticeTracker()
     var heartbeatSaid = SaidOnce()
+    let loginItem: LoginRegistrar = SystemLoginItem()
+    var loginStatus: LoginItemStatus = .unknown
+    var loginTried: Set<LoginStart.Step> = []
+    var loginWorking = false
+    var menuLogin: MenuLogin? { if case .read(let list, _) = reading { return list.menuLogin }; return nil }
     var notify: PanelNotify? { if case .read(let list, _) = reading { return list.notify }; return nil }
     var busy: BusyCounter { flow?.busy ?? spareBusy }
     private let spareBusy = BusyCounter()
@@ -289,7 +298,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func render() {
         let offer = updater.map { UpdateOffer(availableLabel: flow?.installed?.label, automatic: $0.automatic, failure: $0.lastFailure, noMenuLabel: flow?.noMenuLabel) }
         let model = MenuBuilder.build(reading, now: Date(), notice: notice, refreshing: loading, panel: panel, update: renderPath == nil ? offer : nil,
-                                       notices: renderPath == nil ? NoticeView(recent: tracker.recent, on: NoticeSettings.map(notify)) : nil, buildStamp: buildStamp, launchWarning: launchWarning)
+                                       notices: renderPath == nil ? NoticeView(recent: tracker.recent, on: NoticeSettings.map(notify)) : nil, buildStamp: buildStamp, launchWarning: launchWarning,
+                                       login: renderPath == nil ? LoginView(setting: menuLogin, status: loginStatus, limited: launchWarning != nil, installed: installedBundlePath != nil) : nil)
         if let button = item.button {
             let mark = flow?.installed != nil && renderPath == nil ? "\u{2022}" : ""
             let title = [model.badge, mark].filter { !$0.isEmpty }.joined(separator: " ")
@@ -373,6 +383,16 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .toggleAutoUpdate:
             if let updater { updater.automatic.toggle() }
             render()
+            return
+        case .loginStart:
+            loginTried = []
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                let failed = (try? client.open(command)) == nil
+                DispatchQueue.main.async { [self] in
+                    if failed { notice = "Start at login could not be changed. Run looptender menu login status in a terminal to see why." }
+                    refresh()
+                }
+            }
             return
         case .review(let action, let key):
             review(action, key: key)
@@ -626,9 +646,77 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     for posted in tracker.next(result, now: Date(), isOn: { NoticeSettings.isOn($0, settings) }) { notifier.post(notice: posted) }
                     render()
                     if !failed { sendHeartbeat(true) }
+                    if !failed { reconcileLoginStart() }
                 }
                 checkForUpdate()
                 if let path = renderPath { renderMenu(to: path) }
+            }
+        }
+    }
+}
+
+struct SystemLoginItem: LoginRegistrar {
+    var status: LoginItemStatus {
+        switch SMAppService.mainApp.status {
+        case .enabled: return .enabled
+        case .notRegistered: return .notRegistered
+        case .requiresApproval: return .requiresApproval
+        case .notFound: return .notFound
+        @unknown default: return .unknown
+        }
+    }
+    func register() throws { try SMAppService.mainApp.register() }
+    func unregister() throws { try SMAppService.mainApp.unregister() }
+}
+
+extension MenuApp {
+    func reconcileLoginStart() {
+        guard let bundle = installedBundlePath, !loginWorking else { return }
+        let setting = menuLogin
+        let tried = loginTried
+        loginWorking = true
+        DispatchQueue.global(qos: .utility).async { [self] in
+            let status = loginItem.status
+            let step = LoginStart.decide(LoginStart.Input(setting: setting, status: status, bundlePath: bundle, tried: tried))
+            var said: String? = nil
+            var reported = false
+            switch step {
+            case .nothing:
+                break
+            case .register:
+                var failure: (serviceManagement: Bool, code: Int)? = nil
+                do {
+                    try loginItem.register()
+                } catch {
+                    let problem = error as NSError
+                    failure = (problem.domain.contains("SMAppService"), problem.code)
+                }
+                let report = LoginStart.afterRegister(error: failure, status: loginItem.status)
+                reported = (try? client.open(.loginReport(report))) != nil
+                switch report {
+                case .registered: break
+                case .failed: said = LoginStart.couldNotRegister
+                case .unconfirmed: said = LoginStart.couldNotConfirm
+                }
+            case .confirm:
+                reported = (try? client.open(.loginReport(.registered))) != nil
+            case .unregister:
+                try? loginItem.unregister()
+            case .turnSettingOff:
+                reported = (try? client.open(.loginStart(.systemOff))) != nil
+                if reported { said = LoginStart.turnedOffBySystem }
+            }
+            let after = step == .nothing ? status : loginItem.status
+            DispatchQueue.main.async { [self] in
+                loginWorking = false
+                loginStatus = after
+                if step != .nothing { loginTried.insert(step) }
+                if let said { notice = said }
+                if reported {
+                    refresh()
+                } else {
+                    render()
+                }
             }
         }
     }

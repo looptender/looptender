@@ -326,19 +326,19 @@ func sharedLoopWarnings(cfg *config.Config, others []otherLoop) []string {
 	return out
 }
 
-func noteSupervisor(cfg *config.Config) {
+func noteSupervisor(cfg *config.Config) error {
 	id, ok := session.Of(cfg.Loop.Agent)
 	if !ok {
 		id, ok = session.Observed(cfg.Loop.Agent)
 	}
 	if !ok || cfg.Path() == "" {
-		return
+		return nil
 	}
 	dir, _, err := session.Dir(true)
 	if err != nil {
-		return
+		return err
 	}
-	_ = session.Note(dir, id, session.Supervisor{Loop: cfg.Loop.Name, Config: cfg.Path(), StateDir: cfg.Loop.StateDir, SeenAt: time.Now().UTC()}, 2*time.Second)
+	return session.Note(dir, id, session.Supervisor{Loop: cfg.Loop.Name, Config: cfg.Path(), StateDir: cfg.Loop.StateDir, SeenAt: time.Now().UTC()}, 2*time.Second)
 }
 
 func alreadyOnBeforeFolderClaims(cfg *config.Config) bool {

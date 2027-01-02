@@ -82,14 +82,14 @@ var Adapters = []Adapter{
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "Evidence", "Gone", "Queued", "State", "Unfamiliar"}},
 	{ID: "sessionpipe", Title: "Sessionpipe (observed)", Registered: true,
 		Files:  []string{"internal/adapter/sessionpipe/sessionpipe.go", "internal/adapter/sessionpipe/children.go", "internal/adapter/sessionpipe/limits.go"},
-		Inputs: []string{"ActiveChildren", "AwaitingInput", "Background", "ChildrenUnverified", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "IdleUsageLimit", "LimitWindow", "ResetUnknown", "ResetsAt", "State"}},
+		Inputs: []string{"ActiveChildren", "AwaitingInput", "Background", "ChildrenUnverified", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "GoneSince", "IdleUsageLimit", "LimitWindow", "ResetUnknown", "ResetsAt", "State"}},
 	{ID: "custom", Title: "Agent defined in configuration", Registered: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/definition.go", "internal/adapter/runner/spec.go"},
 		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
 }
 
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
-	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "MoveLoginBlocked", "MoveWindows", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "SignInTo", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}
+	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "GoneSince", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "MoveLoginBlocked", "MoveWindows", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "SignInTo", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}
 
 type ProviderEvidence struct {
 	ClaudeCode, Codex Evidence

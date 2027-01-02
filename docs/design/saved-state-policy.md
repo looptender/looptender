@@ -275,6 +275,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | `continued-from.json`, `succeeded-by.json`, `successor-thread.json` | 1 | V | |
 | `decisions-record.json`, `shared-rules-record.json`, `feedback-records.json`, `memory-dir.json`, `review-level.json`, `context-import.json` | 1 | V | |
 | `goal.json` | 1 | S | Follows the state format |
+| `goal-text.json`, with the text it describes in `goal.md` | 1 | S | Unreleased. Does not follow the state format. A record of another version, or with a field this build does not know, is not read or rewritten: nothing is sent and the loop holds for a person. `goal.md` is plain text with no version; it is sent only while it matches the record's digest and length |
 | `assignments.json` | 1 to 4 | S | |
 | `migration-review.json` | 1 | S | |
 | `replies.json` | 1 | V | |
@@ -361,6 +362,9 @@ what it reads) and its reader: **S**, **V** or **N** as
 | Files | Version | Reader |
 | --- | --- | --- |
 | `panel.json`, `takeover.json`, `notify-settings.json` | 1 | V |
+| `menu-login.json`; an unreadable or newer file reads as off and is never overwritten | 1 | V |
+| `menu-login-off.json`, a request to turn Start at login off made while `menu-login.json` could not be read; removed at the next saved change | 1 | V |
+| `menu-open.json`, the last request to open the menu; an unreadable or newer file is never overwritten and the menu is not opened | 1 | V |
 | `clients.json`, `handoff-requests.json`, `build-update.json` | 1 | S |
 | Move and model-switch grants | 1 | S |
 | `coordinator-launches/launches.json` | 1 | V |

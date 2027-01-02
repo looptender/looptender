@@ -620,6 +620,10 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		}
 	}
 	r.Notify = readNotifyState(panelClientsDir(d.panelDir), now)
+	if menuLoginOffered() {
+		settleMenuLoginOff(panelClientsDir(d.panelDir), time.Now())
+		r.MenuLogin = readMenuLoginState(panelClientsDir(d.panelDir))
+	}
 	h := readHost(ctx)
 	r.Host = &h
 	if rs, ok := readRouterSummary(ctx, d.routerDir, d.routerOffline); ok {

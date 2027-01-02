@@ -22,6 +22,9 @@ func (t *tick) turnWorked(obs decide.Observation) {
 	}
 	prev, prevTarget := rec.ErrorTurnSeen, rec.ErrorTurnTarget
 	turn := errorTurnKey(obs.ErrorTurn)
+	if t.observedOnly() && (turn == "" || prev != turn || prevTarget != t.res.Target) {
+		t.st.DeclineHeldTarget = ""
+	}
 	next := rec
 	next.ErrorTurnSeen, next.ErrorTurnTarget = turn, t.res.Target
 	if turn == "" {

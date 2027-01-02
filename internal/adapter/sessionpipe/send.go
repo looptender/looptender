@@ -152,6 +152,8 @@ func (a *Adapter) saveAsk(r askRecord) error {
 	return snapshot.WriteFileAtomic(a.askPath(), b, 0o600, false)
 }
 
+const MaxPromptBytes = 20000
+
 func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
 	if !a.wake {
 		return adapter.ErrUnsupported{Op: "sending to an observed sessionpipe session"}
@@ -162,7 +164,7 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	if strings.TrimSpace(prompt) == "" {
 		return adapter.ErrNotStarted{Reason: "the wake text is empty"}
 	}
-	if len(prompt) > 20000 {
+	if len(prompt) > MaxPromptBytes {
 		return adapter.ErrNotStarted{Reason: "the composed wake text exceeds looptender's 20,000-byte limit"}
 	}
 	if _, pending := PendingWake(a.dir, a.now()); pending {

@@ -255,13 +255,14 @@ func ValidACPOption(v string) bool {
 }
 
 type Sessionpipe struct {
-	Session    string   `yaml:"session"`
-	EventsFile string   `yaml:"events_file"`
-	LimitsFile string   `yaml:"limits_file,omitempty"`
-	StaleAfter Duration `yaml:"stale_after,omitempty"`
-	CLI        string   `yaml:"cli,omitempty"`
-	Send       string   `yaml:"send,omitempty"`
-	Children   string   `yaml:"children,omitempty"`
+	Session         string   `yaml:"session"`
+	EventsFile      string   `yaml:"events_file"`
+	LimitsFile      string   `yaml:"limits_file,omitempty"`
+	StaleAfter      Duration `yaml:"stale_after,omitempty"`
+	ClosedHoldAfter Duration `yaml:"closed_hold_after,omitempty"`
+	CLI             string   `yaml:"cli,omitempty"`
+	Send            string   `yaml:"send,omitempty"`
+	Children        string   `yaml:"children,omitempty"`
 }
 
 const SessionpipeSendWakeOnly = "wake_only"
@@ -276,6 +277,8 @@ const SessionpipeAdapter = "sessionpipe"
 
 const DefaultSessionpipeStaleAfter = 10 * time.Minute
 
+const DefaultSessionpipeClosedHoldAfter = 24 * time.Hour
+
 var sessionpipeRefRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}:[A-Za-z0-9._:-]{1,128}$`)
 
 func SplitSessionpipeRef(s string) (harness, id string, ok bool) {
@@ -287,6 +290,16 @@ func SplitSessionpipeRef(s string) (harness, id string, ok bool) {
 }
 
 func ObservedOnly(adapter string) bool { return adapter == SessionpipeAdapter }
+
+func (a Agent) ClosedChatHoldAfter() time.Duration {
+	if !ObservedOnly(a.Adapter) || a.Sessionpipe == nil {
+		return 0
+	}
+	if d := a.Sessionpipe.ClosedHoldAfter.Duration; d > 0 {
+		return d
+	}
+	return DefaultSessionpipeClosedHoldAfter
+}
 
 func (l Loop) SendsNothing() bool { return ObservedOnly(l.Adapter) && !l.Agent.WakesObserved() }
 
@@ -310,6 +323,9 @@ func (a *Agent) applyDefaults() {
 		}
 		if a.Sessionpipe.StaleAfter.Duration == 0 {
 			a.Sessionpipe.StaleAfter.Duration = DefaultSessionpipeStaleAfter
+		}
+		if a.Sessionpipe.ClosedHoldAfter.Duration == 0 {
+			a.Sessionpipe.ClosedHoldAfter.Duration = DefaultSessionpipeClosedHoldAfter
 		}
 	}
 	if a.Provider == "" {
@@ -551,6 +567,9 @@ func (a Agent) validate(where string) []error {
 		}
 		if d := a.Sessionpipe.StaleAfter.Duration; d != 0 && (d < 2*time.Minute || d > 7*24*time.Hour) {
 			add("sessionpipe.stale_after must be between 2m and 168h")
+		}
+		if d := a.Sessionpipe.ClosedHoldAfter.Duration; d != 0 && (d < time.Hour || d > 30*24*time.Hour) {
+			add("sessionpipe.closed_hold_after must be between 1h and 720h")
 		}
 		if l := a.Sessionpipe.LimitsFile; l != "" {
 			if strings.TrimSpace(l) == "" {
