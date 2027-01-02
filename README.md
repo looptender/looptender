@@ -2,6 +2,12 @@
 
 **Looptender is a headless, harness-neutral operations layer for coding agents.** It keeps long-running agent work going across your apps, accounts and limits.
 
+https://github.com/user-attachments/assets/8a05771f-c5f5-4c27-989f-917415648fe3
+
+A 35-second video with music and no speech: one agent works on one job until it hits a limit, an error or a dropped connection, and Looptender keeps it going within the bounds you set.
+
+Our goal: write what you want wherever you already write, and have it built.
+
 Give your agent a task and a way to check the result. If the session goes idle halfway through, Looptender can wake it. When the agent asks Looptender to wait for you, the loop goes on hold and you can see why.
 
 ## Index
