@@ -82,7 +82,7 @@ func statusNextStep(out statusOut) string {
 	}
 	if s := out.CoordinatorStart; s != nil {
 		if s.Running {
-			return "wait for its launch from Studio to finish"
+			return "wait for its launch to finish"
 		}
 		return "a person is needed: its start is unclear; see start below"
 	}

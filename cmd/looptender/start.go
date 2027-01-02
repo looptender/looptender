@@ -25,6 +25,18 @@ import (
 
 type startReady func(control.File, bool) error
 
+type startAcknowledgedKey struct{}
+
+func withStartAcknowledged(ctx context.Context, done func()) context.Context {
+	return context.WithValue(ctx, startAcknowledgedKey{}, done)
+}
+
+func startAcknowledged(ctx context.Context) {
+	if done, ok := ctx.Value(startAcknowledgedKey{}).(func()); ok {
+		done()
+	}
+}
+
 var startGoalInput io.Reader = os.Stdin
 
 func startCommand(e env, args []string, ready startReady) int {
@@ -357,6 +369,7 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 	noteSupervisor(cfg)
 	registered := publishEnabledLoop(e, cfg)
 	_ = tick.Release()
+	startAcknowledged(e.ctx)
 	if ready != nil {
 		if err := ready(f, registered); err != nil {
 			e.errf("start: startup acknowledgement failed; daemon is exiting")
