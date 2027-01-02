@@ -96,6 +96,7 @@ func TestGoalOfferRefusalsAreRecordedWithoutText(t *testing.T) {
 		"source off":          {fictionalOffer("a.md", fictionalOfferedGoal), goalOfferSettings{ProjectEnabled: true}, goalinbox.RefusedSourceOff},
 		"paused":              {fictionalOffer("b.md", fictionalOfferedGoal), goalOfferSettings{SourceOn: true, ProjectEnabled: true, Paused: true}, goalinbox.RefusedPaused},
 		"project not enabled": {fictionalOffer("c.md", fictionalOfferedGoal), goalOfferSettings{SourceOn: true}, goalinbox.RefusedProject},
+		"project stopped":     {fictionalOffer("s.md", fictionalOfferedGoal), goalOfferSettings{SourceOn: true, ProjectEnabled: true, ProjectStopped: true}, goalinbox.RefusedStopped},
 		"too large":           {fictionalOffer("d.md", strings.Repeat("fictional-offered ", 4000)), goalOfferOn, goalinbox.RefusedTooLarge},
 		"only the phrase":     {fictionalOffer("e.md", "build it\n"), goalOfferOn, goalinbox.RefusedEmpty},
 		"not ready yet":       {fictionalOffer("f.md", "Add a fictional-offered page."), goalOfferOn, goalinbox.RefusedNotReady},
@@ -104,7 +105,7 @@ func TestGoalOfferRefusalsAreRecordedWithoutText(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, a, err)
 		}
 	}
-	if len(h.rec.Entries) != 0 || len(h.rec.Refused) != 6 {
+	if len(h.rec.Entries) != 0 || len(h.rec.Refused) != 7 {
 		t.Fatalf("entries %d, refusals %d", len(h.rec.Entries), len(h.rec.Refused))
 	}
 	if strings.Contains(goalOffersFileText(t, dir), "fictional-offered") {
@@ -317,5 +318,41 @@ func TestGoalOffersRecordOfAnotherVersionIsRefused(t *testing.T) {
 		if got := goalOffersFileText(t, dir); got != body {
 			t.Errorf("%s was rewritten", name)
 		}
+	}
+}
+
+func TestAGoalOfferAfterAnUnknownOutcomeMustShowThatBeforeTheYes(t *testing.T) {
+	dir := goalOffersTestDir(t)
+	h, err := acquireGoalOffers(dir, goalOfferT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.offer(fictionalOffer("one.md", fictionalOfferedGoal), "", goalOfferOn); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := h.openReview(false, fixedReviewDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, v, err := h.confirm(first.ReviewID, goalTerminalFacts); err != nil || v.Answer != goalinbox.AnswerStart {
+		t.Fatalf("%+v %v", v, err)
+	}
+	h.Release()
+	h = goalOffersAt(t, dir, goalOfferT0.Add(time.Minute))
+	e, a, err := h.offer(fictionalOffer("one.md", "Add a fictional-changed page.\nbuild it"), "", goalOfferOn)
+	if err != nil || a.Refusal != goalinbox.Accepted || !e.NeedsPerson || !e.EarlierUnknown {
+		t.Fatalf("a changed goal after an unknown outcome: %+v %+v %v", e, a, err)
+	}
+	review, _, err := h.openReview(false, fixedReviewDigest)
+	if err != nil || !review.EarlierUnknown {
+		t.Fatalf("%+v %v", review, err)
+	}
+	if _, v, err := h.confirm(review.ReviewID, goalTerminalFacts); err != nil || v.Answer != goalinbox.AnswerUnknownUnshown || h.count(goalinbox.Reviewing) != 1 {
+		t.Fatalf("confirmed without showing the earlier outcome: %+v %v", v, err)
+	}
+	shown := goalTerminalFacts
+	shown.UnknownShown = true
+	if got, v, err := h.confirm(review.ReviewID, shown); err != nil || v.Answer != goalinbox.AnswerStart || got.State != goalinbox.Confirmed {
+		t.Fatalf("%+v %+v %v", got, v, err)
 	}
 }

@@ -43,28 +43,29 @@ var goalReviewID = func() (string, error) {
 }
 
 type goalOfferEntry struct {
-	Source       string               `json:"source"`
-	Identity     string               `json:"identity"`
-	Device       string               `json:"device"`
-	Project      string               `json:"project"`
-	Reference    string               `json:"reference,omitempty"`
-	State        goalinbox.State      `json:"state"`
-	Readiness    goalinbox.Readiness  `json:"readiness"`
-	Goal         string               `json:"goal,omitempty"`
-	GoalDigest   string               `json:"goalDigest"`
-	GoalBytes    int                  `json:"goalBytes"`
-	Removed      int                  `json:"removed,omitempty"`
-	NeedsPerson  bool                 `json:"needsPerson,omitempty"`
-	OfferedAt    time.Time            `json:"offeredAt"`
-	Reviews      int                  `json:"reviews,omitempty"`
-	ReviewID     string               `json:"reviewId,omitempty"`
-	ReviewDigest string               `json:"reviewDigest,omitempty"`
-	OpenedAt     time.Time            `json:"reviewOpenedAt,omitzero"`
-	ExpiresAt    time.Time            `json:"reviewExpiresAt,omitzero"`
-	ClosedAt     time.Time            `json:"closedAt,omitzero"`
-	VoidReason   goalinbox.VoidReason `json:"voidReason,omitempty"`
-	Loop         string               `json:"loop,omitempty"`
-	StateDir     string               `json:"stateDir,omitempty"`
+	Source         string               `json:"source"`
+	Identity       string               `json:"identity"`
+	Device         string               `json:"device"`
+	Project        string               `json:"project"`
+	Reference      string               `json:"reference,omitempty"`
+	State          goalinbox.State      `json:"state"`
+	Readiness      goalinbox.Readiness  `json:"readiness"`
+	Goal           string               `json:"goal,omitempty"`
+	GoalDigest     string               `json:"goalDigest"`
+	GoalBytes      int                  `json:"goalBytes"`
+	Removed        int                  `json:"removed,omitempty"`
+	NeedsPerson    bool                 `json:"needsPerson,omitempty"`
+	EarlierUnknown bool                 `json:"earlierUnknown,omitempty"`
+	OfferedAt      time.Time            `json:"offeredAt"`
+	Reviews        int                  `json:"reviews,omitempty"`
+	ReviewID       string               `json:"reviewId,omitempty"`
+	ReviewDigest   string               `json:"reviewDigest,omitempty"`
+	OpenedAt       time.Time            `json:"reviewOpenedAt,omitzero"`
+	ExpiresAt      time.Time            `json:"reviewExpiresAt,omitzero"`
+	ClosedAt       time.Time            `json:"closedAt,omitzero"`
+	VoidReason     goalinbox.VoidReason `json:"voidReason,omitempty"`
+	Loop           string               `json:"loop,omitempty"`
+	StateDir       string               `json:"stateDir,omitempty"`
 }
 
 func (e goalOfferEntry) key() goalinbox.GoalKey {
@@ -90,6 +91,7 @@ type goalOfferSettings struct {
 	SourceOn       bool
 	Paused         bool
 	ProjectEnabled bool
+	ProjectStopped bool
 }
 
 type goalOffersHold struct {
@@ -316,7 +318,7 @@ func (h *goalOffersHold) offer(o goalinbox.Offer, reference string, set goalOffe
 		}
 		o.LastEnd, o.ChangedSinceLast = last.State, last.GoalDigest != digest
 	}
-	a := goalinbox.Admit(o, goalinbox.Settings{SourceOn: set.SourceOn, Paused: set.Paused, ProjectEnabled: set.ProjectEnabled, ReviewsToday: h.reviewsToday()})
+	a := goalinbox.Admit(o, goalinbox.Settings{SourceOn: set.SourceOn, Paused: set.Paused, ProjectEnabled: set.ProjectEnabled, ProjectStopped: set.ProjectStopped, ReviewsToday: h.reviewsToday()})
 	if a.Refusal != goalinbox.Accepted {
 		return goalOfferEntry{}, a, h.refuse(o, a)
 	}
@@ -325,7 +327,7 @@ func (h *goalOffersHold) offer(o goalinbox.Offer, reference string, set goalOffe
 	}
 	e := goalOfferEntry{Source: o.Goal.Source, Identity: o.Goal.Identity, Device: o.Device, Project: o.Project, Reference: reference,
 		State: goalinbox.Offered, Readiness: a.Readiness, Goal: a.Goal, GoalDigest: goalinbox.GoalDigest(a.Goal), GoalBytes: len(a.Goal),
-		Removed: a.Removed, NeedsPerson: a.NeedsPerson, OfferedAt: h.now}
+		Removed: a.Removed, NeedsPerson: a.NeedsPerson, EarlierUnknown: a.EarlierUnknown, OfferedAt: h.now}
 	h.rec.Entries = append(h.rec.Entries, e)
 	return e, a, h.save()
 }
@@ -377,6 +379,7 @@ type goalConfirmFacts struct {
 	ProjectStopped     bool
 	Standing           goalinbox.Standing
 	ReviewDigest       string
+	UnknownShown       bool
 }
 
 func (h *goalOffersHold) confirm(id string, f goalConfirmFacts) (goalOfferEntry, goalinbox.Verdict, error) {
@@ -386,6 +389,7 @@ func (h *goalOffersHold) confirm(id string, f goalConfirmFacts) (goalOfferEntry,
 	if e != nil {
 		c.IDMatches, c.State, c.Opened, c.Expires = true, e.State, e.OpenedAt, e.ExpiresAt
 		c.DigestMatches = f.ReviewDigest != "" && f.ReviewDigest == e.ReviewDigest
+		c.NeedsPerson, c.EarlierUnknown, c.UnknownShown = e.NeedsPerson, e.EarlierUnknown, f.UnknownShown
 	}
 	v := goalinbox.DecideConfirm(c)
 	if e == nil || v.Event == "" {
