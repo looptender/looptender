@@ -28,11 +28,11 @@ func TestAwaitUserWarnsWhenWithdrawalRecordCannotBeSaved(t *testing.T) {
 	checkQuestionRecordWarning(t, f, "fictional-private-question", "save")
 }
 
-func TestAwaitUserWarnsWhenWithdrawalRecordExceedsReadLimit(t *testing.T) {
+func TestAwaitUserWarnsWhenWithdrawalRecordWouldExceedReadLimit(t *testing.T) {
 	t.Setenv("LOOPTENDER_WEBHOOK_URL", "")
 	t.Setenv("LOOPTENDER_WEBHOOK_SECRET", "")
 	f := ownedFixture(t)
-	checkQuestionRecordWarning(t, f, "fictional-private-question-"+strings.Repeat("x", 34<<10), "read back")
+	checkQuestionRecordWarning(t, f, "fictional-private-question-"+strings.Repeat("x", 34<<10), "save")
 }
 
 func checkQuestionRecordWarning(t *testing.T, f *fixture, note, operation string) {
@@ -49,8 +49,8 @@ func checkQuestionRecordWarning(t *testing.T, f *fixture, note, operation string
 	if errs != want {
 		t.Error("missing or unexpected withdrawal record diagnostic")
 	}
-	if _, err := control.LoadSelfHold(archiveFixtureDir(t, f), control.OwnQuestionFileName); err == nil {
-		t.Fatal("expected an unreadable withdrawal record")
+	if h, err := control.LoadSelfHold(archiveFixtureDir(t, f), control.OwnQuestionFileName); err == nil && h != nil {
+		t.Fatal("expected no readable withdrawal record")
 	}
 	origin, err := control.DecideSelfResume(control.SelfResumeRequest{Caller: "thr_exampleowner", Control: held})
 	if err != nil || origin != control.HoldOriginOwnerRequest {

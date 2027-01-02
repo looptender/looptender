@@ -1,0 +1,1 @@
+- Telegram replies keep arriving when several large messages wait at once. Looptender then asks for one message and goes back to the normal number after it; none is skipped.

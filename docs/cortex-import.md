@@ -81,7 +81,9 @@ A request is refused when:
 - the computer runs Windows. Looptender does not read project memory records
   there, so it could not check or review the proposals. The request is refused
   with "not supported on Windows" and nothing is recorded;
-- the loop only observes a session (`sessionpipe`) and never wakes it;
+- the loop observes a session (`sessionpipe`), which Looptender does not wake
+  by default ([wake options](sessionpipe.md#waking-an-observed-session-opt-in));
+  the request is refused with or without them;
 - the loop names no project memory directory (`looptender memory-dir set`, or
   `cortex init` and setup);
 - an import is already pending on the project: requested but not yet carried,

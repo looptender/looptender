@@ -1,0 +1,1 @@
+- The 5-hour run-out estimate for an additional quota bucket no longer uses readings saved for the account main limit.

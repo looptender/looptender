@@ -408,7 +408,11 @@ func renderCortexUsageProject(w io.Writer, r cortexusage.Report, private bool) {
 	}
 	fmt.Fprintf(w, "  events        %d (%s)\n", r.Events, span)
 	s := r.Sessions
-	fmt.Fprintf(w, "  sessions      %d: Cortex first %d · history first %d · not observed %d\n", s.Total, s.CortexFirst, s.HistoryFirst, s.NotObserved)
+	fmt.Fprintf(w, "  sessions      %d: Cortex first %d · history first %d", s.Total, s.CortexFirst, s.HistoryFirst)
+	if s.NotObserved > 0 {
+		fmt.Fprintf(w, " · not observed %d", s.NotObserved)
+	}
+	fmt.Fprintln(w)
 	fmt.Fprintf(w, "  reads         index %d · records opened %d · history %d\n", r.IndexReads, r.Opens, r.HistoryReads)
 	fmt.Fprintf(w, "  recall        %d queries · %d with no hits", r.Recall.Queries, r.Recall.ZeroHit)
 	if r.Recall.Unparsed > 0 {

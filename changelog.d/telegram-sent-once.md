@@ -1,0 +1,1 @@
+- A Telegram report that Telegram accepted is not sent again when its delivery record cannot be saved.

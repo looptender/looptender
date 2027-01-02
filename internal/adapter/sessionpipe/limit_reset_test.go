@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -324,5 +325,57 @@ func TestLimitClaimUndoKeepsANewerRecord(t *testing.T) {
 	}
 	if r, ok := f.a.loadAsk(); !ok || r.Outcome != newer.Outcome || !r.StartedAt.Equal(newer.StartedAt) {
 		t.Fatalf("newer record changed: %+v", r)
+	}
+}
+
+func TestAnIdleWakeWaitsForALimitRecordItCanConfirm(t *testing.T) {
+	after := t0.Add(61 * time.Minute)
+	for _, name := range []string{"behind", "unreadable"} {
+		t.Run(name, func(t *testing.T) {
+			f, target := limitedFixture(t, "answer")
+			observeAt(t, f, t0.Add(30*time.Minute))
+			log := f.dir + ".log"
+			f.append(tierLine(harness, 0, "turn.started", 4, after, nil))
+			f.append(tierLine(harness, 0, "turn.ended", 5, after.Add(time.Minute), map[string]any{"reason": "stop"}))
+			if name == "unreadable" {
+				if err := os.Chmod(f.limits, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := after.Add(2 * time.Minute)
+			if o := observeAt(t, f, check); o.State != decide.Idle || o.IdleUsageLimit {
+				t.Fatalf("the session after its next turn: %+v", o)
+			}
+			if got := LimitReset(target, f.dir, check); got != decide.ObservedResetDue {
+				t.Fatalf("the saved record before the file reads again: %q", got)
+			}
+			var stopped adapter.ErrNotStarted
+			if err := f.a.Send(t.Context(), "Fictional idle wake.", adapter.ModeAuto); !errors.As(err, &stopped) || stopped.Reason != ReasonLimitUnconfirmed {
+				t.Fatalf("an idle wake with an unconfirmed limit: %v", err)
+			}
+			if _, err := os.Stat(log); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("ask ran: %v", err)
+			}
+			if _, err := os.Stat(f.a.askPath()); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a wake record was written: %v", err)
+			}
+			if err := os.Chmod(f.limits, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.one(tierLine(harness, 1, "turn.started", 4, after, nil), tierLine(harness, 1, "turn.ended", 5, after.Add(time.Minute), map[string]any{"reason": "stop"}))
+			next := check.Add(time.Minute)
+			if o := observeAt(t, f, next); o.State != decide.Idle {
+				t.Fatalf("the next check: %+v", o)
+			}
+			if err := f.a.Send(t.Context(), "Fictional idle wake.", adapter.ModeAuto); err != nil {
+				t.Fatalf("the next check did not send: %v", err)
+			}
+			if sent, err := os.ReadFile(log); err != nil || !strings.Contains(string(sent), "Fictional idle wake.") {
+				t.Fatalf("ask did not run with the wake: %q, %v", sent, err)
+			}
+			if r, ok := f.a.loadAsk(); !ok || !r.LimitAt.IsZero() {
+				t.Fatalf("an idle wake used a limit: %+v", r)
+			}
+		})
 	}
 }

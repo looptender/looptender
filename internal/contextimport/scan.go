@@ -24,6 +24,7 @@ var scanRules = []scanRule{
 	{name: "secret_google_key", pattern: regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`)},
 	{name: "secret_jwt", pattern: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)},
 	{name: "secret_assignment", pattern: regexp.MustCompile(`(?i)\b(?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|client[_-]?secret)\s*[:=]\s*["']?[^\s"',;]{8,}`)},
+	{name: "secret_assignment", pattern: regexp.MustCompile(`(?i)[a-z0-9]_(?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|client[_-]?secret)\s*[:=]\s*["']?[^\s"',;]{8,}`), accept: assignedValue},
 	{name: "secret_url_credentials", pattern: regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^/\s:@"]+:[^/\s@"]+@`)},
 	{name: "secret_connection_string", pattern: regexp.MustCompile(`(?i)\b(?:server|host|data source)=[^;\s]+;[^\n]*(?:password|pwd)=`)},
 	{name: "personal_email", pattern: regexp.MustCompile(`(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b`)},
@@ -31,6 +32,20 @@ var scanRules = []scanRule{
 	{name: "personal_phone", pattern: regexp.MustCompile(`(?:\+\d[\d ().-]{7,}\d|\(\d{3}\)\s?\d{3}[ .-]\d{4}|\b\d{3}[ .-]\d{3}[ .-]\d{4}\b)`), accept: phoneDigits},
 	{name: "personal_home_path", pattern: regexp.MustCompile(`(?:/Users/|/home/|[A-Za-z]:\\Users\\)[^/\\\s"'` + "`" + `]+`), accept: notPlaceholderHome},
 	{name: "personal_home_path", pattern: regexp.MustCompile(`(?:^|[\s"'(=:,])~/[^\s"']+`)},
+}
+
+var (
+	placeholderValue = regexp.MustCompile(`(?i)^(?:[<$%{\[(` + "`" + `*].*|x{8,}|\.{3,}.*|(?:your|example|placeholder|redacted|changeme|change[_-]me)(?:[^a-z0-9].*)?|(?:process\.env|os\.environ|os\.getenv|env)[.(\[].*)$`)
+	plainWords       = regexp.MustCompile(`^[A-Za-z]+(?:[-_./][A-Za-z]+)*[.):!?]*$`)
+)
+
+func assignedValue(s string) bool {
+	i := strings.IndexAny(s, ":=")
+	value := strings.TrimLeft(strings.TrimSpace(s[i+1:]), `"'`)
+	if placeholderValue.MatchString(value) {
+		return false
+	}
+	return s[i] == '=' || !plainWords.MatchString(value)
 }
 
 func phoneDigits(s string) bool {

@@ -1,0 +1,1 @@
+- Check records for loops on the `antigravity`, `acp` and `sessionpipe` adapters now name the adapter instead of `unavailable`.

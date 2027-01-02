@@ -399,10 +399,11 @@ func (s *Service) loadLocked(id string) (Conversation, error) {
 }
 
 func (s *Service) saveLocked(cfg Config, c Conversation) error {
-	if !cfg.Retention.DontKeep {
+	_, inMemory := s.unsaved[c.ID]
+	if !cfg.Retention.DontKeep && !inMemory {
 		return s.store.Save(c)
 	}
-	if _, ok := s.unsaved[c.ID]; !ok {
+	if !inMemory {
 		s.order = append(s.order, c.ID)
 		if len(s.order) > unsavedLimit {
 			delete(s.unsaved, s.order[0])

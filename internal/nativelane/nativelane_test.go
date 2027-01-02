@@ -258,7 +258,7 @@ func TestNoticeSentAnnouncesOrCountsAnAttempt(t *testing.T) {
 	if s := summarize(rec); len(s.Unannounced) != 1 || s.Unannounced[0].ID != "b" {
 		t.Fatalf("%+v", s)
 	}
-	line := NoticeLine(Lane{ID: "a", State: Settled, Outcome: "complete"}, "/example/loop.yaml")
+	line := NoticeLine(Lane{ID: "a", State: Settled, Outcome: "complete"}, "/example/loop.yaml", "")
 	if line != "Looptender lane a: settled, outcome complete. Details: looptender lanes show -c /example/loop.yaml a" {
 		t.Fatalf("%q", line)
 	}

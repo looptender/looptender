@@ -1,0 +1,1 @@
+- Two loops on Antigravity or ACP routes in one working directory now take turns, as on other headless routes, also when their ACP agents differ. Loops that were already on keep running; turning on another one in that folder is refused unless you pass `--allow-second-loop`. See [one loop per session](docs/operations.md#one-loop-per-session).

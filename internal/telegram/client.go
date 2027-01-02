@@ -30,6 +30,7 @@ var (
 	ErrTransport     = errors.New("telegram: transport request failed")
 	ErrProtocol      = errors.New("telegram: unexpected API response")
 	ErrNotSent       = errors.New("no connection was made, so nothing was sent")
+	errTooLarge      = fmt.Errorf("%w: response too large", ErrProtocol)
 )
 
 type APIError struct {
@@ -290,7 +291,12 @@ func (c *Client) GetUpdates(ctx context.Context, req GetUpdatesRequest) ([]Updat
 		req.AllowedUpdates = []string{"message", "callback_query"}
 	}
 	var updates []Update
-	if err := c.call(ctx, "getUpdates", req, &updates); err != nil {
+	err := c.call(ctx, "getUpdates", req, &updates)
+	if errors.Is(err, errTooLarge) && req.Limit != 1 {
+		req.Limit, updates = 1, nil
+		err = c.call(ctx, "getUpdates", req, &updates)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if updates == nil {
@@ -392,7 +398,7 @@ func (c *Client) request(ctx context.Context, method string, payload any, out an
 		return fmt.Errorf("%w: read %s response", ErrTransport, method)
 	}
 	if len(raw) > MaxResponseBytes {
-		return fmt.Errorf("%w: %s response exceeded %d bytes", ErrProtocol, method, MaxResponseBytes)
+		return fmt.Errorf("%w: %s response exceeded %d bytes", errTooLarge, method, MaxResponseBytes)
 	}
 
 	var env apiEnvelope

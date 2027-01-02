@@ -60,7 +60,7 @@ func CopyRegularNoFollow(to io.Writer, path string, maxBytes int64) (info os.Fil
 	case info.Size() > maxBytes:
 		return nil, ErrTooLarge
 	}
-	n, err := io.Copy(to, io.LimitReader(f, maxBytes))
+	n, err := io.Copy(to, io.LimitReader(f, info.Size()+1))
 	if err != nil {
 		return nil, ErrRead
 	}
