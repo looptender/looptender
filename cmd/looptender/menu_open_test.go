@@ -38,8 +38,9 @@ func newMenuOpenFake(t *testing.T, goos string, person, withApp bool) *menuOpenF
 		beatPID:  4242,
 	}
 	menuLoginInstall(t, withApp)
-	old := menuOpenSys
-	t.Cleanup(func() { menuOpenSys = old })
+	old, oldDir := menuOpenSys, menuOpenDir
+	t.Cleanup(func() { menuOpenSys, menuOpenDir = old, oldDir })
+	menuOpenDir = func() string { return f.dir }
 	menuOpenSys = menuOpenSystem{
 		verifyApp: func(_ context.Context, app, program string) string {
 			f.verified++
@@ -128,7 +129,7 @@ func TestMenuOpenStartsTheInstalledAppOnceForAPerson(t *testing.T) {
 	if saved := f.saved(); saved == nil || *saved != rec {
 		t.Fatalf("saved %+v, want %+v", saved, rec)
 	}
-	if line := menuOpenLine(rec); line != "Menu: opened. It is in the menu bar." || menuOpenExit(rec) != exitOK {
+	if line := menuOpenLine(rec, f.dir); line != "Menu: opened. It is in the menu bar." || menuOpenExit(rec) != exitOK {
 		t.Fatalf("%q", line)
 	}
 
@@ -136,8 +137,8 @@ func TestMenuOpenStartsTheInstalledAppOnceForAPerson(t *testing.T) {
 	if again.Outcome != menuOpenRunning || len(f.launched) != 1 || f.verified != 1 {
 		t.Fatalf("second request: %+v, launched %d, verified %d", again, len(f.launched), f.verified)
 	}
-	if menuOpenLine(again) != "Menu: already running." || menuOpenExit(again) != exitOK {
-		t.Fatalf("%q", menuOpenLine(again))
+	if menuOpenLine(again, f.dir) != "Menu: already running." || menuOpenExit(again) != exitOK {
+		t.Fatalf("%q", menuOpenLine(again, f.dir))
 	}
 }
 
@@ -183,7 +184,7 @@ func TestMenuOpenNeverRetriesAStartItCannotConfirm(t *testing.T) {
 			if saved := f.saved(); saved == nil || saved.Outcome != menuOpenUnknown {
 				t.Fatalf("saved %+v", saved)
 			}
-			if line := menuOpenLine(rec); !strings.Contains(line, "could not be confirmed and was not retried") || menuOpenExit(rec) != exitFailed {
+			if line := menuOpenLine(rec, f.dir); !strings.Contains(line, "could not be confirmed and was not retried") || menuOpenExit(rec) != exitFailed {
 				t.Fatalf("%q", line)
 			}
 		})
@@ -199,8 +200,8 @@ func TestMenuOpenRefusesWithoutStartingAnything(t *testing.T) {
 		reason, line    string
 		recorded        bool
 	}{
-		{"an agent's session", "darwin", false, true, nil, menuOpenAgentAsked, "The person can open it themselves: run looptender menu open in their own terminal", true},
-		{"an agent's session while a menu runs", "darwin", false, true, func(f *menuOpenFake) { f.beat(100, f.now) }, menuOpenAgentAsked, "run looptender menu open", true},
+		{"an agent's session", "darwin", false, true, nil, menuOpenAgentAsked, "The person can open it themselves: run looptender menu open in their own terminal", false},
+		{"an agent's session while a menu runs", "darwin", false, true, func(f *menuOpenFake) { f.beat(100, f.now) }, menuOpenAgentAsked, "run looptender menu open", false},
 		{"linux", "linux", true, true, nil, menuOpenNoSystem, "There is no menu app on this system. Open Studio with `looptender panel`.", false},
 		{"windows", "windows", true, false, nil, menuOpenNoSystem, "There is no menu app on this system.", false},
 		{"an install without the app", "darwin", true, false, nil, menuOpenNoApp, "this install has no menu app", false},
@@ -216,7 +217,7 @@ func TestMenuOpenRefusesWithoutStartingAnything(t *testing.T) {
 			if rec.Outcome != menuOpenRefused || rec.Reason != tc.reason || len(f.launched) != 0 {
 				t.Fatalf("%+v, launched %d", rec, len(f.launched))
 			}
-			if line := menuOpenLine(rec); !strings.Contains(line, tc.line) || menuOpenExit(rec) != exitFailed {
+			if line := menuOpenLine(rec, f.dir); !strings.Contains(line, tc.line) || menuOpenExit(rec) != exitFailed {
 				t.Fatalf("%q", line)
 			}
 			if !tc.person && (f.verified != 0 || f.desktops != 0 || rec.AskedBy != menuOpenByAgent) {
@@ -229,16 +230,79 @@ func TestMenuOpenRefusesWithoutStartingAnything(t *testing.T) {
 	}
 }
 
-func TestMenuOpenRecordsAnAgentByAHashAndNeverTheThread(t *testing.T) {
-	f := newMenuOpenFake(t, "darwin", false, true)
-	t.Setenv("BB_THREAD_ID", "thr_example0001")
-	rec := openMenu(context.Background(), f.dir)
-	raw, err := os.ReadFile(filepath.Join(f.dir, menuOpenFile))
+func TestMenuOpenRefusalOfAnAgentWritesNothing(t *testing.T) {
+	f := newMenuOpenFake(t, "darwin", true, true)
+	f.beatPID = 0
+	if rec := openMenu(context.Background(), f.dir); rec.Outcome != menuOpenUnknown {
+		t.Fatalf("%+v", rec)
+	}
+	path := filepath.Join(f.dir, menuOpenFile)
+	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.Caller == "" || rec.Caller != panelCallerHash() || strings.Contains(string(raw), "thr_example0001") {
-		t.Fatalf("%+v %s", rec, raw)
+	menuLoginByPerson = func() bool { return false }
+	t.Setenv("BB_THREAD_ID", "thr_example0001")
+	rec := openMenu(context.Background(), f.dir)
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != menuOpenRefused || rec.Reason != menuOpenAgentAsked || string(after) != string(before) || len(f.launched) != 1 {
+		t.Fatalf("an agent's refused request changed the person's record: %+v\n%s\n%s", rec, before, after)
+	}
+	if saved := f.saved(); saved == nil || saved.AskedBy != menuOpenByPerson || saved.Outcome != menuOpenUnknown {
+		t.Fatalf("%+v", saved)
+	}
+}
+
+func TestMenuOpenSaysAlreadyRunningOnAnInstallWithoutTheApp(t *testing.T) {
+	f := newMenuOpenFake(t, "darwin", true, false)
+	f.alive[100] = true
+	f.beat(100, f.now)
+	rec := openMenu(context.Background(), f.dir)
+	if rec.Outcome != menuOpenRunning || len(f.launched) != 0 || menuOpenLine(rec, f.dir) != "Menu: already running." {
+		t.Fatalf("%+v", rec)
+	}
+}
+
+func TestMenuOpenRecordFormat(t *testing.T) {
+	at := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		rec  menuOpenRecord
+		want string
+	}{
+		{menuOpenRecord{Version: 1, At: at, AskedBy: menuOpenByPerson, Build: "example-build", Outcome: menuOpenStarted}, `{"version":1,"at":"2027-01-02T09:00:00Z","askedBy":"person","build":"example-build","outcome":"started"}`},
+		{menuOpenRecord{Version: 1, At: at, AskedBy: menuOpenByPerson, Build: "example-build", Outcome: menuOpenRefused, Reason: menuOpenNoDesktop}, `{"version":1,"at":"2027-01-02T09:00:00Z","askedBy":"person","build":"example-build","outcome":"refused","reason":"no_desktop_session"}`},
+	} {
+		got, err := json.Marshal(tc.rec)
+		if err != nil || string(got) != tc.want {
+			t.Fatalf("written as %s, want %s (%v)", got, tc.want, err)
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, menuOpenFile), []byte(tc.want), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		back, problem := readMenuOpenRecord(dir)
+		if problem != "" || back == nil || *back != tc.rec {
+			t.Fatalf("read back %+v (%s)", back, problem)
+		}
+	}
+	for content, want := range map[string]string{
+		`{"version":2,"at":"2027-01-02T09:00:00Z","askedBy":"person","outcome":"started"}`: menuLoginProblemNewer,
+		`{"version":0,"outcome":"started"}`:                                                menuLoginProblemUnreadable,
+		`{"version":1,`:                                                                    menuLoginProblemUnreadable,
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, menuOpenFile), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if rec, problem := readMenuOpenRecord(dir); rec != nil || problem != want {
+			t.Fatalf("%s read as %+v, %q", content, rec, problem)
+		}
+	}
+	if menuOpenVersion != 1 || menuOpenFile != "menu-open.json" {
+		t.Fatal("the record's name or version changed; change the saved-state policy with it")
 	}
 }
 
@@ -258,8 +322,16 @@ func TestMenuOpenLeavesARecordItCannotReadAlone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if rec.Outcome != menuOpenRefused || rec.Reason != menuOpenNoRecord || len(f.launched) != 0 || string(after) != content {
+			reason := menuOpenNoRecord
+			if name == "not a record" {
+				reason = menuOpenBadRecord
+			}
+			if rec.Outcome != menuOpenRefused || rec.Reason != reason || len(f.launched) != 0 || string(after) != content {
 				t.Fatalf("%+v, launched %d, file %q", rec, len(f.launched), after)
+			}
+			line := menuOpenLine(rec, f.dir)
+			if damaged := strings.Contains(line, "you may delete it") && strings.HasSuffix(line, path); damaged != (name == "not a record") {
+				t.Fatalf("%q", line)
 			}
 			st := readMenuStatus(f.dir)
 			if st.Problem == "" || st.Last != nil {
@@ -313,7 +385,10 @@ func TestMenuOpenSeesARemoteLoginAmongTheParents(t *testing.T) {
 func TestMenuOpenAndStatusCommands(t *testing.T) {
 	run := func(f *menuOpenFake, args ...string) (int, string) {
 		var out bytes.Buffer
-		code := menuCommand(env{context.Background(), &out, &out}, append(args, "--panel-directory", f.dir))
+		if args[0] == "status" {
+			args = append(args, "--panel-directory", f.dir)
+		}
+		code := menuCommand(env{context.Background(), &out, &out}, args)
 		return code, out.String()
 	}
 	f := newMenuOpenFake(t, "darwin", true, true)
@@ -331,7 +406,7 @@ func TestMenuOpenAndStatusCommands(t *testing.T) {
 	if code != exitOK || json.Unmarshal([]byte(out), &st) != nil || !st.Offered || !st.Installed || !st.Running || st.Last == nil || st.Last.Outcome != menuOpenStarted {
 		t.Fatalf("status --json: %d %q", code, out)
 	}
-	for _, args := range [][]string{{"open", "--json"}, {"open", "extra"}, {"open", "--app", "/example/Other.app"}, {"status", "extra"}} {
+	for _, args := range [][]string{{"open", "--json"}, {"open", "extra"}, {"open", "--app", "/example/Other.app"}, {"open", "--panel-directory", f.dir}, {"status", "extra"}} {
 		if code, _ := run(f, args...); code != exitUsage {
 			t.Errorf("%v: exit %d, want usage", args, code)
 		}
@@ -344,7 +419,7 @@ func TestMenuOpenAndStatusCommands(t *testing.T) {
 	if code, out := run(agent, "open"); code != exitFailed || !strings.Contains(out, "The person can open it themselves: run looptender menu open") {
 		t.Fatalf("open from an agent's session: %d %q", code, out)
 	}
-	if code, out := run(agent, "status"); code != exitOK || !strings.Contains(out, "by an agent's session: refused, agent session.") {
+	if code, out := run(agent, "status"); code != exitOK || !strings.Contains(out, "Last request: none recorded.") {
 		t.Fatalf("status after an agent's request: %d %q", code, out)
 	}
 
@@ -381,7 +456,7 @@ func TestInitOffersTheMenuOnlyToAPersonAtATerminal(t *testing.T) {
 		launches        int
 		last            string
 	}{
-		{"return means yes", true, true, initOptions{terminal: true}, false, "\n", true, 1, "Menu: opened. It is in the menu bar.\n"},
+		{"return means no", true, true, initOptions{terminal: true}, false, "\n", true, 0, menuOpenNotAskedLine + "\n"},
 		{"yes", true, true, initOptions{terminal: true}, false, "Yes\n", true, 1, "Menu: opened. It is in the menu bar.\n"},
 		{"no", true, true, initOptions{terminal: true}, false, "no\n", true, 0, menuOpenNotAskedLine + "\n"},
 		{"an unclear answer opens nothing", true, true, initOptions{terminal: true}, false, "later\n", true, 0, menuOpenNotAskedLine + "\n"},
