@@ -183,6 +183,7 @@ public enum MenuCommand: Equatable {
     case toggleNoticeKind(String)
     case notifySet(kind: String, on: Bool)
     case notifyHeartbeat(notifying: Bool, pid: Int32)
+    case quitRecorded(pid: Int32)
     case relaunchMenu
     case toggleAutoUpdate
     case loginStart(LoginChoice)
@@ -551,6 +552,7 @@ public enum MenuBuilder {
         case .notifySet(let kind, let on):
             return NoticeKinds.all.contains { $0.kind == kind } ? ["panel", "notify", "set", "--kind", kind, on ? "--on" : "--off"] : nil
         case .notifyHeartbeat(let notifying, let pid): return pid > 0 ? ["panel", "notify", "heartbeat", "--notifying=" + (notifying ? "true" : "false"), "--pid=" + String(pid)] : nil
+        case .quitRecorded(let pid): return pid > 0 ? ["menu", "quit-recorded", "--pid=" + String(pid)] : nil
         case .loginStart(let choice): return LoginStart.arguments(choice)
         case .loginReport(let report): return LoginStart.arguments(report)
         case .quit, .relaunchMenu, .toggleAutoUpdate, .toggleNoticeKind: return nil

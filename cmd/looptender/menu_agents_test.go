@@ -255,8 +255,14 @@ func TestMenuAgentsSettingOnlyAPersonTurnsOn(t *testing.T) {
 			t.Fatalf("%+v", rec)
 		}
 	}
+	if err := os.WriteFile(path, []byte(`{"version":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if code, _ := run(false, "agents", "off"); code != exitFailed {
 		t.Fatal("off rewrote a record from a newer build")
+	}
+	if got, _ := os.ReadFile(path); string(got) != `{"version":2}` {
+		t.Fatalf("a record from a newer build was rewritten by off: %s", got)
 	}
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)

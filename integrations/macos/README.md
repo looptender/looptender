@@ -115,13 +115,31 @@ Before quitting, the menu checks the installed program: it must exist and be run
 
 `looptender menu open` opens the menu app of the same install in the menu bar. It takes no path, argument or environment value: Looptender picks the app beside its own program in `builds/<id>/`, checks it as the menu checks a new build (`Info.plist`, bundle identifier, program name, `codesign --verify --deep --strict`), and asks the system's app launcher to open it in the background (`/usr/bin/open -g`). Those checks show that the app is intact and is the one inside this install; they do not show who made it. It registers nothing and does not turn on Start at login.
 
-- **A person's step, for now.** It opens the menu only from an ordinary terminal with no BB thread or supervisor marker on it or its parents (a cooperative check). From an agent's session it opens nothing and prints how the person can: run `looptender menu open` in their own terminal, or open Looptender from Finder. The menu an agent may ask for, which carries no person authority, is not built.
+- **For a person, a full menu.** From an ordinary terminal with no BB thread or supervisor marker on it or its parents (a cooperative check), it opens the menu as a double-click would. When the menu that is already running is a limited one, it says so and tells you to quit it and run the command again.
 - **Never a second menu.** A menu whose heartbeat is fresh and whose process is alive means "already running" and nothing is started; that is checked first, so it is the answer even on an install without the menu app. `menu open` reads the heartbeat and its record only from the install's own folder and takes no `--panel-directory`.
 - **Only at the computer.** Nothing is opened over a remote login, outside the desktop session, or when another user is at the screen.
 - **Never retried.** After the launch, Looptender waits up to 10 seconds for a heartbeat from a new menu. Without one it says the start could not be confirmed, and does not try again.
-- **The record.** The last request is kept in `menu-open.json` (version 1, beside the notification settings): the time, who asked, the build, and the outcome. A refused request from an agent's session writes nothing, so it never replaces what a person's request left there. `looptender menu status` prints it and says whether the menu is running; nothing reads it to grant anything. A record written by a newer Looptender is left alone and nothing is opened. A damaged record is also left alone, and the line printed gives its path and says you may delete it.
-- **In `init`.** At the end of setup in a person's terminal, on an install with the menu app and no menu running, `init` asks "Open the Looptender menu now?" (Return means no), then the Start at login question if it was never answered. `--no-menu` skips the offer, `--dry-run` opens nothing, and a run that cannot ask prints `Menu: not opened. Run looptender menu open.`
+- **The record.** The last request is kept in `menu-open.json` (version 1, beside the notification settings): the time, who asked, the build, and the outcome. A request from an agent's session that starts nothing writes nothing, so it never replaces what a person's request left there. `looptender menu status` prints it and says whether the menu is running; nothing reads it to grant anything. A record written by a newer Looptender is left alone and nothing is opened. A damaged record is also left alone, and the line printed gives its path and says you may delete it.
+- **In `init`.** At the end of setup in a person's terminal, on an install with the menu app and no menu running, `init` asks "Open the Looptender menu now?" (Return means no), then the Start at login question if it was never answered. `--no-menu` skips the offer, `--dry-run` opens nothing, and a run that cannot ask prints `Menu: not opened. Run looptender menu open.` In an agent's session `init` asks nothing, because an agent cannot answer for the person: it requests the menu as an agent does (below) and prints the one line that came of it, then says that Start at login was not asked.
 - **Linux and Windows.** There is no menu app, and `menu open` says so.
+
+## Opening the menu from an agent's session
+
+From a session that carries a BB thread or supervisor marker, `looptender menu open` (and the end of `init`) asks for the same app of the same install, through the same launcher, with one fixed word added by Looptender, `--opened-for-agent`. The caller still chooses no path, argument or environment value. The menu that opens is a [limited menu](#a-limited-menu): it says it was opened at an agent's request, shows state and notices, pauses and stops, and carries no person authority. The line printed is written for the agent to pass on: "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls."
+
+Nothing is opened, and a line says why, when:
+
+- **a menu is already running.** Nothing about the running menu changes: a menu you opened stays yours.
+- **you turned it off.** `looptender menu agents off` stops agents from opening the menu; anyone may run it. `looptender menu agents on` allows it again and is a person's step, refused from an agent's session (a cooperative check). It is on until someone turns it off. `looptender menu agents status` and `looptender menu status` say which.
+- **the menu was quit from its own Quit item.** Agents do not reopen it until a menu is next opened by you: from Finder, at login, or with `looptender menu open` in your own terminal. What is recorded is that the item was chosen, not who chose it.
+- **an earlier start for an agent could not be confirmed.** It is counted, never retried, and agents do not try again until you open the menu yourself.
+- **it is too soon.** Agents open the menu at most once in 10 minutes and 6 times a day on a device; a start that could not be confirmed counts.
+- **the session's loop is not running.** A supervised session whose loop is stopped, paused, waiting for a person, complete or not enabled is refused, read from the loop's control record just before the launch; a record that cannot be read refuses too. Your own request is never refused by a loop's state.
+- **nobody is at the computer**, the app fails its checks, or there is no menu app, as for a person.
+
+The setting, the starts of the last day, an unconfirmed start and the quit are kept in `menu-agents.json` (version 1, beside the notification settings), apart from `menu-open.json`, so deleting a damaged record of the last request cannot undo your "off". It holds times, one on/off value and the process id of the menu that was quit; no thread id, path or account name. A file written by a newer Looptender, or a damaged one, is left alone and refuses agents; `menu agents off` may replace a damaged one, `on` may not. These are cooperative checks: they record truthfully what Looptender's own command did, and do not stop another program from starting the app another way. `menu open` registers nothing, writes no launchd file and does not turn on Start at login.
+
+Confirming in place (**Confirm it's you…**) is not built; quit the limited menu and open Looptender yourself for full controls.
 
 ## A limited menu
 
@@ -143,6 +161,7 @@ A menu is limited when it was started from an agent's session (its own process c
   | `registry list` | reading the registered loops |
   | `accounts usage-worker` | the usage reads the menu shows |
   | `menu status` | whether the menu is running |
+  | `menu quit-recorded` | the menu's own report that its Quit item was chosen |
   | `menu login status`, `menu login off`, `menu login registered`, `register-failed`, `register-unconfirmed` | reading Start at login, turning it off, and the menu's own reports; `on` and `not-now` are refused here and again by the person check |
 
   `panel notify set` and every other settings change, `studio`, and all other commands are refused. The list is one table in the source (`menuOriginAllowed`), and a test fails when a command is added to `looptender` without a decision for it.

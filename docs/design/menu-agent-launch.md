@@ -14,10 +14,14 @@ and Studio's switch in Settings and its question on Overview
 The limited menu is built for both kinds, with its marker honoured by
 `looptender` ([what it does](../../integrations/macos/README.md#a-limited-menu));
 as built, the marker also closes the list of commands such a menu may run.
-An agent's session is still refused by `menu open`.
-**Not built:** **Confirm it's you…**, and the launch
-at an agent's request with its limits, its record fields and `init` in an
-agent's session. The page was written on 2027-01-02 against `main` at
+The launch at an agent's request is built, with its limits, the setting, the
+quit from the menu and `init` in an agent's session
+([what it does](../../integrations/macos/README.md#opening-the-menu-from-an-agents-session));
+as built, the setting, the pacing and the quit live in their own record,
+`menu-agents.json`, not in `menu-open.json`, and the setting is changed with
+`looptender menu agents on|off`.
+**Not built:** **Confirm it's you…**, the Studio header words, and a row for
+the setting in the menu and in Studio. The page was written on 2027-01-02 against `main` at
 `fff563a13` and is kept as accepted; "proposed" and "recommended" below are the
 words it was accepted in.
 

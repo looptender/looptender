@@ -102,6 +102,8 @@ final class NoticeTrackerTests: XCTestCase {
         XCTAssertEqual(MenuBuilder.arguments(.notifyHeartbeat(notifying: true, pid: 4242)), ["panel", "notify", "heartbeat", "--notifying=true", "--pid=4242"])
         XCTAssertEqual(MenuBuilder.arguments(.notifyHeartbeat(notifying: false, pid: 4242)), ["panel", "notify", "heartbeat", "--notifying=false", "--pid=4242"])
         XCTAssertNil(MenuBuilder.arguments(.notifyHeartbeat(notifying: false, pid: 0)), "a beat always names the menu that wrote it")
+        XCTAssertEqual(MenuBuilder.arguments(.quitRecorded(pid: 4242)), ["menu", "quit-recorded", "--pid=4242"])
+        XCTAssertNil(MenuBuilder.arguments(.quitRecorded(pid: 0)), "a recorded quit always names the menu that was quit")
     }
 
     func testAGroupIsToldByItsRealTotalNotOnlyByWhatIsNew() {
