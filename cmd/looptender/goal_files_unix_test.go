@@ -435,9 +435,6 @@ func TestAStartedGoalGetsAProgressFileBesideItAndIsNeverWritten(t *testing.T) {
 		t.Fatalf("%+v", rec.Files)
 	}
 	beside := f.text(t, "plan.progress.md")
-	if !strings.Contains(beside, "\n"+goalfiles.BlockBegin+"\nThis answers the text in ") || !strings.Contains(beside, " that begins: Add a fictional-files greeting page.\n") || !strings.HasSuffix(beside, goalfiles.BlockEnd+"\n") {
-		t.Fatalf("the progress file does not read as Looptender's block for that text:\n%s", beside)
-	}
 	*f.now = f.now.Add(time.Minute)
 	f.write(t, "plan.txt", fictionalFileGoal+"\nMake the fictional-files page blue.\n")
 	if out := f.scan(t); len(f.offers(t)) != 1 || !strings.Contains(out, "plan.txt: the text added after the goal that started does not end with the ready phrase") {

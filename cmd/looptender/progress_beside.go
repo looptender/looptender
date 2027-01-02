@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/goalfiles"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 )
@@ -95,9 +94,6 @@ func progressBesideText(f progressFacts, mark string) string {
 	}
 	var b strings.Builder
 	b.WriteString(progressBesideStart(f.Loop, mark) + "\n")
-	if f.Answers != "" {
-		fmt.Fprintf(&b, "%s\nThis answers the text in %s that begins: %s\n", goalfiles.BlockBegin, progressGoalLine(filepath.Base(f.GoalFile)), f.Answers)
-	}
 	status, _ := progressStatusWith(f, status1, resume)
 	fmt.Fprintf(&b, "Status: %s\n", status)
 	if len(f.Checks) > 0 {
@@ -110,9 +106,6 @@ func progressBesideText(f progressFacts, mark string) string {
 	fmt.Fprintf(&b, "\nChanges, newest first (at most %d are kept)\n", progressChecksKept)
 	for _, c := range f.Checks {
 		fmt.Fprintf(&b, "%s  %s\n", c.At.Local().Format(progressLineTime), c.text())
-	}
-	if f.Answers != "" {
-		b.WriteString(goalfiles.BlockEnd + "\n")
 	}
 	return b.String()
 }
@@ -190,7 +183,7 @@ var progressRecordSave = saveProgressRecord
 
 var progressBesideWrite = func(f *os.File, text []byte) (int, error) { return f.Write(text) }
 
-func progressBesideExcept(cfg *config.Config) func([]string, state.ReadPlan) (state.ProgressRead, error) {
+func progressBesideExcept(cfg *config.Config, dryRun bool) func([]string, state.ReadPlan) (state.ProgressRead, error) {
 	rec := loadProgressRecord(cfg.Loop.StateDir)
 	if !progressRecordOurs(cfg, rec) || !progressBesideOurs(rec) || !rec.Beside.created() || rec.Beside.Problem != "" && rec.Beside.Problem != besideManyNames {
 		return nil
@@ -199,6 +192,7 @@ func progressBesideExcept(cfg *config.Config) func([]string, state.ReadPlan) (st
 	return func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error) {
 		var mu sync.Mutex
 		names := map[string]bool{}
+		plan.ExceptIn = b.Path
 		plan.Except = func(path string) bool {
 			if !progressBesideIsFile(path, b.Device, b.Inode, progressBesideStarted(rec.Loop, b.Mark, b.Empty)) {
 				return false
@@ -209,6 +203,9 @@ func progressBesideExcept(cfg *config.Config) func([]string, state.ReadPlan) (st
 			return true
 		}
 		read, err := state.ReadProgress(context.Background(), repositories, plan)
+		if dryRun {
+			return read, err
+		}
 		problem := ""
 		if len(names) > 1 {
 			problem = besideManyNames

@@ -166,21 +166,6 @@ func TestWithProgressBesideThePersonsNextTextFollowsTheRecordedContent(t *testin
 	}
 }
 
-func TestTheFirstWordsOfATextNameIt(t *testing.T) {
-	for _, c := range []struct{ text, want string }{
-		{"Add a greeting page.\nIt greets.\n", "Add a greeting page."},
-		{"\n\n  Make   it blue \n", "Make it blue"},
-		{"one two three four five six seven eight nine ten", "one two three four five six seven eight…"},
-		{strings.Repeat("x", 80), strings.Repeat("x", 60) + "…"},
-		{"Add\x1b[2J a\u200b page", "Add[2J a page"},
-		{"", ""},
-	} {
-		if got := FirstWords(c.text); got != c.want {
-			t.Errorf("FirstWords(%q) = %q, want %q", c.text, got, c.want)
-		}
-	}
-}
-
 func TestAChangeHasItsOwnKeyUnderTheSameFile(t *testing.T) {
 	if Key("ab12", 0) != "ab12" || Key("ab12", 2) != "ab12+2" {
 		t.Fatalf("keys: %q %q", Key("ab12", 0), Key("ab12", 2))

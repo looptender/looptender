@@ -133,32 +133,6 @@ func Label(text string) string {
 	return label
 }
 
-const (
-	FirstWordsMax  = 8
-	FirstCharsMax  = 60
-	firstWordsMore = "…"
-)
-
-func FirstWords(text string) string {
-	start, end, ok := firstLine(text)
-	if !ok {
-		return ""
-	}
-	words := strings.Fields(cleanLine(text[start:end]))
-	more := len(words) > FirstWordsMax
-	if more {
-		words = words[:FirstWordsMax]
-	}
-	out := []rune(strings.Join(words, " "))
-	if len(out) > FirstCharsMax {
-		out, more = out[:FirstCharsMax], true
-	}
-	if more {
-		return strings.TrimSpace(string(out)) + firstWordsMore
-	}
-	return string(out)
-}
-
 type Started struct {
 	At            time.Time
 	Device        string

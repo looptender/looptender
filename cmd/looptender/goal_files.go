@@ -524,7 +524,7 @@ func goalFileStartedWrite(set *goalFolderSettings, r *goalFileRecord, e goalOffe
 	}
 	now := goalFilesNow()
 	_, round, _ := goalfiles.SplitKey(e.Identity)
-	words, before := "", []byte(nil)
+	var before []byte
 	content, seen, problem := readGoalFile(set.Path, r.Name)
 	if problem == "" && (seen.Device != r.Device || seen.Inode != r.Inode) {
 		problem = goalFileAnother
@@ -535,7 +535,7 @@ func goalFileStartedWrite(set *goalFolderSettings, r *goalFileRecord, e goalOffe
 		if d.word != "" || d.round != round || goalinbox.GoalDigest(goal) != e.GoalDigest {
 			problem = goalFileChangedSince
 		} else {
-			words, before = goalfiles.FirstWords(goal), content
+			before = content
 		}
 	}
 	dir, err := userdir.Config("loops", e.Loop)
@@ -545,12 +545,6 @@ func goalFileStartedWrite(set *goalFolderSettings, r *goalFileRecord, e goalOffe
 	}
 	if err == nil {
 		_, err = createProgressFile(cfg, filepath.Join(set.Path, r.Name), now)
-	}
-	if err == nil && words != "" {
-		if rec := loadProgressRecord(cfg.Loop.StateDir); rec != nil {
-			rec.Answers = words
-			err = saveProgressRecord(cfg.Loop.StateDir, *rec)
-		}
 	}
 	if err == nil {
 		_, err = startProgressBeside(cfg, now)
