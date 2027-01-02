@@ -27,7 +27,13 @@ func TestStudioAskLowersASendAllowanceAndNeverRaisesIt(t *testing.T) {
 	answer := func(number string) *ask.Proposal {
 		t.Helper()
 		stub.text = fmt.Sprintf(`{"parts":[{"t":"example"}],"cites":[],"prepare":{"kind":"loop","action":"set_send_allowance","key":%q,"allowance":%s}}`, fx.stdLoopKey, number)
-		return runStudioAsk(t, fx.w, info.Form, "a fictional question").Answer.Prepare
+		return runStudioAsk(t, fx.w, info.Form, "set the send allowance of "+fx.stdLoopKey+" to "+number).Answer.Prepare
+	}
+	for _, question := range []string{"what is the send allowance?", "lower the send allowance to 60", "lower the send allowance of " + fx.stdLoopKey} {
+		stub.text = fmt.Sprintf(`{"parts":[{"t":"example"}],"cites":[],"prepare":{"kind":"loop","action":"set_send_allowance","key":%q,"allowance":60}}`, fx.stdLoopKey)
+		if p := runStudioAsk(t, fx.w, info.Form, question).Answer.Prepare; p != nil {
+			t.Fatalf("%q named no loop or no number and became a card: %+v", question, p)
+		}
 	}
 	post := func(path, body, form string) (int, panelChangeReply) {
 		t.Helper()

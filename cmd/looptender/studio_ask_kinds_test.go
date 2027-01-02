@@ -26,10 +26,19 @@ func TestStudioAskDisablesAScheduleThroughTheSchedulesOwnReview(t *testing.T) {
 		}
 		return s.Enabled()
 	}
-	answer := func(request string) *ask.Proposal {
+	asked := func(question, request string) *ask.Proposal {
 		t.Helper()
 		stub.text = `{"parts":[{"t":"example"}],"cites":[],"prepare":` + request + `}`
-		return runStudioAsk(t, fx.w, info.Form, "a fictional question").Answer.Prepare
+		return runStudioAsk(t, fx.w, info.Form, question).Answer.Prepare
+	}
+	answer := func(request string) *ask.Proposal {
+		t.Helper()
+		return asked("disable nightly triage, the six-hour audit and the weekly report", request)
+	}
+	for _, question := range []string{"what runs tonight?", "summarise the record about the fictional deploy", "disable the six-hour audit"} {
+		if p := asked(question, `{"kind":"schedule","action":"disable","name":"nightly triage"}`); p != nil {
+			t.Fatalf("%q named no such schedule and became a card: %+v", question, p)
+		}
 	}
 
 	for _, refused := range []string{

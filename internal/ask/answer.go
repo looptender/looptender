@@ -91,6 +91,9 @@ func CheckAnswerWithCatalog(text string, calls []Call, catalog Catalog) Answer {
 		a.Sources = append(a.Sources, Source{Call: call.ID, Label: call.Source, ReadAt: call.ReadAt})
 	}
 	a.Prepare = ValidateProposal(raw.Prepare, catalog)
+	if a.Prepare == nil && !isNullJSON(raw.Prepare) && len(catalog.Typed) > 0 && unnamedOnly(raw.Prepare, catalog) {
+		a.Parts = append(a.Parts, Part{T: UnnamedTarget})
+	}
 	if isNullJSON(raw.Prepare) {
 		a.Open = ValidatePointer(raw.Open, catalog)
 	}

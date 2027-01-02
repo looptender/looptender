@@ -66,6 +66,8 @@ type Catalog struct {
 	Schedules         []CatalogSchedule
 	StartAtLogin      bool
 	SendAllowances    map[string]int64
+	Typed             [][]string
+	anyName           bool
 }
 
 func (c Catalog) WithRecords(r Records) Catalog {
@@ -166,6 +168,15 @@ func validReservePercent(pct int) bool {
 	return pct >= 0 && pct <= 50 && pct%5 == 0
 }
 
+var proposalActions = []string{
+	"loop/pause", "loop/stop", "loop/resume", "loop/follow_standard", "loop/own", "loop/set_route_pin",
+	"account/set_account_reserve", "account/set_reserve", "account/set_default_route_order",
+	"away/end", "schedule/disable", "settings/set_menu_start_at_login",
+	"loop/set_send_allowance",
+}
+
+func ProposalActions() []string { return slices.Clone(proposalActions) }
+
 func ValidateProposal(raw json.RawMessage, catalog Catalog) *Proposal {
 	if isNullJSON(raw) {
 		return nil
@@ -178,6 +189,9 @@ func ValidateProposal(raw json.RawMessage, catalog Catalog) *Proposal {
 	d := json.NewDecoder(bytes.NewReader(trimmed))
 	d.DisallowUnknownFields()
 	if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF {
+		return nil
+	}
+	if !slices.Contains(proposalActions, in.Kind+"/"+in.Action) {
 		return nil
 	}
 	switch in.Kind {
@@ -239,7 +253,7 @@ func validateScheduleProposal(in rawProposal, catalog Catalog) *Proposal {
 		return nil
 	}
 	s, ok := scheduleNamed(in.Name, catalog.Schedules)
-	if !ok || !s.Enabled {
+	if !ok || !s.Enabled || !catalog.namesSchedule(s.ID) {
 		return nil
 	}
 	target := s.Name
@@ -290,7 +304,7 @@ func validateLoopProposal(in rawProposal, catalog Catalog) *Proposal {
 		return nil
 	}
 	loop, ok := catalog.Loops[in.Key]
-	if !ok || loop.Archived {
+	if !ok || loop.Archived || !catalog.namesLoop(loop.Key) {
 		return nil
 	}
 	target := loop.Name
@@ -306,7 +320,7 @@ func validateLoopProposal(in rawProposal, catalog Catalog) *Proposal {
 			return nil
 		}
 		lower := *in.Allowance
-		if lower <= 0 || lower > maxSendAllowance || (current != 0 && lower >= current) {
+		if lower <= 0 || lower > maxSendAllowance || (current != 0 && lower >= current) || !catalog.typedNumber(lower) {
 			return nil
 		}
 		return &Proposal{
@@ -408,7 +422,7 @@ func validateAccountProposal(in rawProposal, catalog Catalog) *Proposal {
 			return nil
 		}
 		acct, ok := catalog.Accounts[in.Account]
-		if !ok {
+		if !ok || !catalog.namesAccount(acct.ID) {
 			return nil
 		}
 		pct := *in.ReservePercent
