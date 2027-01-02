@@ -54,6 +54,7 @@ func startCommand(e env, args []string, ready startReady) int {
 	fs.StringVar(&goal.project, "project", "", "with --goal: the Git project the agent works in (default: this folder, else the goal file's folder)")
 	fs.StringVar(&goal.name, "name", "", "with --goal: the loop's name (default: the project folder's name and the goal file's name)")
 	fs.BoolVar(&goal.readOnly, "read-only", false, "with --goal: add no permission to the agent, so it keeps its own settings and may be unable to change files or finish")
+	fs.BoolVar(&goal.progressBeside, "progress-beside", false, "with --goal, on macOS and Linux: also write the progress file beside the goal file, as NAME.progress.md in its folder, which the review names")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -64,14 +65,14 @@ func startCommand(e env, args []string, ready startReady) int {
 		set := map[string]bool{}
 		fs.Visit(func(fl *flag.Flag) { set[fl.Name] = true })
 		if fs.NArg() != 0 || ready != nil || (*foreground && *background) || set["c"] || set["json"] || set["routine"] || set["allow-second-loop"] {
-			e.errf("start: --goal takes --agent, --project, --name, --read-only and --foreground or --background, and nothing else")
+			e.errf("start: --goal takes --agent, --project, --name, --read-only, --progress-beside and --foreground or --background, and nothing else")
 			return exitUsage
 		}
 		goal.foreground = *foreground
 		return startFromGoal(e, goal, startGoalInput, exec.LookPath)
 	}
-	if goal.agent != "" || goal.project != "" || goal.name != "" || goal.readOnly {
-		e.errf("start: --agent, --project, --name and --read-only apply only with --goal")
+	if goal.agent != "" || goal.project != "" || goal.name != "" || goal.readOnly || goal.progressBeside {
+		e.errf("start: --agent, --project, --name, --read-only and --progress-beside apply only with --goal")
 		return exitUsage
 	}
 	if fs.NArg() != 0 || (*foreground && *background) || (ready != nil && *background) {

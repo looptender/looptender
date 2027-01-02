@@ -80,7 +80,7 @@ func TestDoctorSessionpipeTarget(t *testing.T) {
 	if got := c["agent.primary.observed"]; got.Status != "ok" || !strings.Contains(got.Message, "never sends to, wakes, re-prompts or stops") {
 		t.Errorf("observed: %+v", got)
 	}
-	if got := c["agent.primary.events_file"]; got.Status != "error" || !strings.Contains(got.Fix, "sessionpipe sink add file:PATH --tier 0 --name looptender") {
+	if got := c["agent.primary.events_file"]; got.Status != "error" || !strings.Contains(got.Fix, "sessionpipe sink list") || strings.Contains(got.Fix, "sink add") {
 		t.Errorf("a missing events file: %+v", got)
 	}
 	if got := c["agent.primary.sink"]; got.Status != "error" {

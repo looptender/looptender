@@ -42,6 +42,7 @@ status)
 sink)
   case "$(cat "$d/mode" 2>/dev/null)" in
   refuse) exit 1 ;;
+  pause) mv "$d/paused" "$(cat "$d/pause-path")" ;;
   quiet) exit 0 ;;
   lose-list) touch "$d/no-list"; exit 0 ;;
   hang) exec sleep 20 ;;

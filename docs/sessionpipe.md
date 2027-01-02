@@ -209,7 +209,8 @@ In Claude Code's terminal program you can also type
   asks for `--session`. Any process can set these variables, so check the id
   setup prints. In a BB thread or a supervised session they are not used.
 - **The next steps** are split: the commands only you should run, in a terminal
-  of your own (the sink, then turning the loop on), and the two the agent may
+  of your own ([`finish`](#finishing-the-setup-in-one-review), or the sink and then
+  turning the loop on one by one), and the two the agent may
   run at any time (`doctor` and `status`). Setup never adds the sink from here.
 - **Wakes.** Setup from a chat never turns them on, and `--wake-when-idle` is
   refused there: the refusal prints the command, with the chat's session, for
@@ -230,6 +231,75 @@ In Claude Code's terminal program you can also type
   `CODEX_THREAD_ID` differs. This setup has not been run in a real editor chat.
   A Codex sandbox may refuse to write the setup directory; then run it in a
   terminal with `--session`.
+
+<a id="finishing-the-setup-in-one-review"></a>
+
+### Finishing the setup in one review (from v0.7.0)
+
+Setup leaves a loop that is off. Run the following in your own macOS or
+Linux terminal. The terminal must support discarding queued input. Type each
+answer after the prompt appears. Changing the selection discards any answer
+pasted with it.
+
+```sh
+looptender finish <loop>
+```
+
+It shows one review, asks once, and then does what the review lists:
+
+1. adds the [sink](#letting-setup-add-the-sink), with the same facts and rules;
+2. turns on [wakes](#waking-an-observed-session-opt-in), only if you add
+   `--task-file FILE` (or `--task TEXT`) and `--max-sends N`;
+3. turns on [lanes](native-lanes.md#lanes-for-an-observed-coordinator), only if
+   you add `--max-active N`, `--max-per-day N`, `--lane-repo DIR` and
+   `--lane-model MODEL`. It adds one Claude Code lane route. If the
+   configuration already has lane routes, give only the two limits. Before
+   enabling lanes, it refuses earlier requests. It reports how many requests
+   were removed and how many refusals were recorded. A recording failure
+   leaves lanes off and does not restore removed requests.
+4. turns the loop on, records the observed session and registers the loop. If
+   wakes are already configured, the review shows the session and send limit
+   before you enable them. The review says which of three holds: a supervisor
+   for the loop is running, its service is installed, or neither. Only with
+   neither does starting the checks stay your step. With a supervisor or a
+   service, and wakes configured or chosen, it says that sends may begin at
+   the next check. If that changes while you read, nothing is turned on.
+
+Before the review it reads `sessionpipe sink list`, which changes nothing, and
+says so. After your `yes`, any part but the sink creates the loop's state
+folder if it is missing; the review names the folder then.
+
+- **Leaving a part out.** Type its number, and again to put it back. Only `yes`
+  starts anything; every other answer changes nothing. Parts that are already
+  done are not asked about again. A part whose text depends on another part is
+  shown again when you leave that one out or put it back, so what you agree
+  to is what is written.
+- **What stays yours.** It prints, and never runs, `sessionpipe ask on`,
+  `sessionpipe control folders add` and the command that keeps the checks
+  running (`service install`, or `start --background` where no service can be installed). It does not
+  install Sessionpipe. It runs `doctor --offline` so diagnostics do not run
+  commands from the configuration. It ends with the text for the chat.
+- **Where it is refused.** On Windows, before any review, with a line that
+  names the system: follow the steps `init` printed there. Without a terminal,
+  in a chat's own shell, in a BB thread and in a supervised session. These checks are cooperative, not proof
+  that a person is there. Asking for lanes requires the same check as
+  `lanes enable`. Where it cannot check the parent processes, run `finish`
+  without the lane options.
+- **What it does not touch.** A loop that is stopped, paused, waiting for you or
+  completed. On a loop that is already on, or whose supervisor is running, it
+  does not change the configuration, so wakes and lane routes are then
+  [edited by hand](#waking-an-observed-session-opt-in). It replaces no sink,
+  prompt or `wake.md` that is already there.
+- **If a part fails,** or its outcome is unknown, it stops there, says so and
+  tries nothing again. What was done before stays. If enable was saved,
+  a running supervisor can act even if history, the observed session record
+  or registration failed. Check `status` before continuing. Use `registry add`
+  with the configuration to restore a missing registry entry.
+- **Wake files.** Setup checks the new file's identity and reviewed bytes
+  before changing the configuration and again before later steps. If a step
+  fails, inspect any wake file left behind. Setup does not delete it, since
+  someone else may have replaced it. These checks cannot prevent independent
+  edits after verification.
 
 <a id="a-chat-in-vs-code"></a>
 
@@ -1020,16 +1090,19 @@ loop:
     limits_file: sessionpipe/limits.jsonl
 ```
 
-Run `sessionpipe sink list`. Stop if it fails or writers conflict. Reuse
-an active tier-1 sink only after verifying that it writes to a private file
-separate from the events file. For a new sink, choose an unused name and a
-new file in a private folder. Reusing a name replaces the existing sink.
-Sessionpipe preserves the mode of an existing file, so create the new file
-privately first. This shell example stops if the file already exists.
+Run `sessionpipe sink list` first. Stop if the list is unavailable or the
+writers conflict. Reuse an active tier-1 file sink only after checking the
+file is private and separate from the tier-0 events. A duplicate name
+replaces the existing sink.
+
+For a new sink, choose an unused name and an unused path inside a private
+folder. Create the file yourself first. Sessionpipe keeps the mode of an
+existing file but creates a new one readable by others. This example uses
+a POSIX shell and stops if the file already exists.
 
 ```sh
 (umask 077 && set -C && : > /absolute/path/to/sessionpipe/limits.jsonl) &&
-sessionpipe sink add file:/absolute/path/to/sessionpipe/limits.jsonl --tier 1 --name looptender-limits
+  sessionpipe sink add file:/absolute/path/to/sessionpipe/limits.jsonl --tier 1 --name looptender-limits
 ```
 
 **What a tier-1 file holds.** For every session on this computer: tool names,
@@ -1260,7 +1333,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [seventeen tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [eighteen tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 

@@ -398,6 +398,7 @@ func TestStartCommandGoalFlags(t *testing.T) {
 	}{
 		{[]string{"--agent", "codex"}, "apply only with --goal"},
 		{[]string{"--read-only", "--background"}, "apply only with --goal"},
+		{[]string{"--progress-beside"}, "apply only with --goal"},
 		{[]string{"--goal", "plan.txt", "-c", "looptender.yaml"}, "and nothing else"},
 		{[]string{"--goal", "plan.txt", "--json", "--background"}, "and nothing else"},
 		{[]string{"--goal", "plan.txt", "--foreground", "--background"}, "and nothing else"},

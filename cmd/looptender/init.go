@@ -76,6 +76,7 @@ type initOptions struct {
 	stall, wake, backoff, interval                       time.Duration
 	nudges, reprompts, probeCap                          int
 	nonInteractive, dryRun, withGoal, allowShare         bool
+	noMenu                                               bool
 	confirmSecondAccount                                 bool
 	contextImport                                        string
 	importCost                                           *contextimport.CostEstimate
@@ -223,6 +224,7 @@ func setupLoopPreset(e env, args []string, input io.Reader, lookPath func(string
 	fs.BoolVar(&o.nonInteractive, "non-interactive", false, "require missing inputs as flags; do not prompt")
 	fs.BoolVar(&o.advanced, "advanced", false, "on a terminal, ask every setup question instead of the short four")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "preview the resolved setup without writing files")
+	fs.BoolVar(&o.noMenu, "no-menu", false, "macOS: do not offer to open the Looptender menu at the end of setup")
 	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
 	fs.StringVar(&o.networkURL, "network-url", "", "the connectivity check asks this http or https address before a wake, instead of the default (loop.network.url); for a machine or network that cannot reach the default, name an address it can reach that answers a GET itself")
 	fs.BoolVar(&o.noNetworkCheck, "no-network-check", false, "turn the connectivity check off in the new configuration (loop.network.check: off): wakes are then attempted whatever the network is doing")
@@ -683,6 +685,7 @@ func setupLoopPreset(e env, args []string, input io.Reader, lookPath func(string
 			sh.command(cfgPath, "enable"), sh.command(cfgPath, "service", "install"))
 	}
 	warnInitNetworkCheck(e, initNetworkCheck(e.ctx, cfg.Loop, cfgPath))
+	initMenuOpen(e, o)
 	initMenuLogin(e, o)
 	return exitOK
 }
