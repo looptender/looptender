@@ -145,9 +145,7 @@ func TestAStopSavedOutsideTheControlsEndsTheRunningTurn(t *testing.T) {
 					}
 					r.stop("tick")
 				}
-				if r.phase(t) == runner.Running {
-					t.Error("the turn still runs")
-				}
+				r.ends(t)
 			})
 		}
 	}

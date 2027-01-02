@@ -120,7 +120,7 @@ func Lookup() (dir string, exists bool, err error) {
 	return dir, true, nil
 }
 
-var HeadlessKinds = []string{"claude", "codex", "cursor", "custom"}
+var HeadlessKinds = []string{"claude", "codex", "cursor", "custom", "antigravity", "acp"}
 
 func Private(dir string) bool {
 	info, err := os.Lstat(dir)
@@ -170,6 +170,10 @@ func Workdir(a config.Agent) string {
 		dir = a.Cursor.Workdir
 	case a.Custom != nil:
 		dir = a.Custom.Workdir
+	case a.Antigravity != nil:
+		dir = a.Antigravity.Workdir
+	case a.ACP != nil:
+		dir = a.ACP.Workdir
 	}
 	return CleanPath(dir)
 }

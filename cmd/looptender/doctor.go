@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/daemoninfo"
@@ -370,7 +371,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 		}
 		if id == state.Primary && a.Sessionpipe != nil {
-			doctorSessionpipeSession(e.ctx, &r, "agent."+id+".session", cfg.Loop.StateDir, *a.Sessionpipe, ctlErr == nil && ctl.AwaitingUser)
+			doctorSessionpipeSession(e.ctx, &r, "agent."+id+".session", cfg.Loop.StateDir, *a.Sessionpipe)
 		}
 		if id == state.Primary && a.WakesObserved() {
 			doctorSessionpipeWake(&r, "agent."+id+".wake", cfg.Loop.StateDir, *a.Sessionpipe, time.Now(), cfg.Loop.Progress.MinWakeInterval.Duration)
@@ -534,6 +535,9 @@ func doctor(e env, args []string, run doctorRun) int {
 		fix := "Stop the daemon, make sure the looptender binary at its path is the one you mean to run, and start the daemon again. Nothing is sent or counted until then."
 		if strings.Contains(st.StartRefused.Reason, winbatch.ErrUnsafe.Error()) {
 			fix = "Correct what the reason names in the loop's configuration. Nothing is sent or counted until then."
+		}
+		if st.StartRefused.Reason == sessionpipe.ReasonLimitUnconfirmed {
+			fix = "Make sure the tier-1 limits file is still written by sessionpipe and is private to your account; the limits check in this report says what it found. The next check tries again by itself. Nothing is sent or counted until then."
 		}
 		r.add("runner.wrapper", "error", fmt.Sprintf("No turn can be started, since %s: %s.", st.StartRefused.Since.Format(time.RFC3339), st.StartRefused.Reason), fix)
 	}

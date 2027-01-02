@@ -67,7 +67,7 @@ func hasRuleWords(text string, except map[string]bool) bool {
 	if cortexdedupe.Pinned(text) {
 		return true
 	}
-	lowered := strings.NewReplacer("n't", " not", "n’t", " not").Replace(strings.ToLower(text))
+	lowered := strings.NewReplacer("can't", "cannot", "can’t", "cannot", "shan't", "shall not", "shan’t", "shall not", "n't", " not", "n’t", " not").Replace(strings.ToLower(text))
 	words := strings.FieldsFunc(lowered, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	for i, w := range words {
 		if (ruleWords[w] && !except[w]) || (w == "not" && i > 0 && (words[i-1] == "do" || words[i-1] == "should")) {

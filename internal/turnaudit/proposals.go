@@ -129,6 +129,7 @@ func WriteProposals(memoryDir string, findings []Finding) (written, existing int
 		_, werr := file.WriteString(proposalText(*f))
 		cerr := file.Close()
 		if werr != nil || cerr != nil {
+			_ = os.Remove(path)
 			return written, existing, errors.New("a proposal cannot be written")
 		}
 		f.Proposal = path

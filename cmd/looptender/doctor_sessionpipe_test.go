@@ -490,19 +490,46 @@ func TestDoctorSessionpipeSessionCheck(t *testing.T) {
 	}
 	started, ended := event("session.started", 1, `{"source":"startup"}`), event("session.ended", 2, `{"reason":"other"}`)
 	again, working := event("session.started", 3, `{"source":"resume"}`), event("turn.started", 4, `{"turn_id":"turn-1","submitted_by":"user"}`)
+	t.Run("closed with restriction before holding check", func(t *testing.T) {
+		dir := t.TempDir()
+		cfg := config.Sessionpipe{Session: "codex:" + id, EventsFile: filepath.Join(dir, "events.jsonl"), LimitsFile: filepath.Join(dir, "limits.jsonl")}
+		for tier, path := range []string{cfg.EventsFile, cfg.LimitsFile} {
+			data := `{"reason":"error"}`
+			if tier == 1 {
+				data = `{"reason":"error","error":"cyber_policy"}`
+			}
+			lines := started + event("turn.ended", 2, data) + event("session.ended", 3, `{"reason":"other"}`)
+			lines = strings.ReplaceAll(lines, "claude-code", "codex")
+			lines = strings.ReplaceAll(lines, `"tier":0`, `"tier":`+spItoa(tier))
+			if err := os.WriteFile(path, []byte(lines), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := doctorReport{ControlState: "enabled"}
+		doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), cfg)
+		if len(r.Checks) != 1 || r.Checks[0].Status != "warning" || !strings.Contains(r.Checks[0].Message, "restriction") || strings.Contains(r.Checks[0].Fix, "by itself") {
+			t.Fatalf("checks %+v", r.Checks)
+		}
+	})
 	for _, c := range []struct {
 		name          string
 		events        string
-		held          bool
+		control       string
 		status, words string
 	}{
-		{"no event yet", "", false, "unavailable", "state is unknown now"},
-		{"started", started, false, "ok", "reads between turns now"},
-		{"working", started + working, false, "ok", "reads working now"},
-		{"ended, not yet held", started + ended, false, "warning", "The next check holds the loop"},
-		{"ended and held", started + ended, true, "warning", "has not started again, and the loop is held"},
-		{"started again while held", started + ended + again, true, "warning", "reads between turns now, but the loop is held for a person"},
-		{"started again after a resume", started + ended + again, false, "ok", "reads between turns now"},
+		{"no event yet", "", "enabled", "unavailable", "state is unknown now"},
+		{"started", started, "enabled", "ok", "reads between turns now"},
+		{"working", started + working, "enabled", "ok", "reads working now"},
+		{"ended, not held", started + ended, "enabled", "warning", "The chat is closed. The loop is not held"},
+		{"closed with paused", started + ended, "paused", "warning", "Reopening it does not change the loop controls"},
+		{"closed with stop requested", started + ended, "stop requested", "warning", "Reopening it does not change the loop controls"},
+		{"closed with disabled", started + ended, "disabled", "warning", "Reopening it does not change the loop controls"},
+		{"closed with completed", started + ended, "completed", "warning", "Reopening it does not change the loop controls"},
+		{"closed with superseded", started + ended, "superseded", "warning", "Reopening it does not change the loop controls"},
+		{"closed with unreadable controls", started + ended, "", "warning", "Reopening it does not change the loop controls"},
+		{"ended and held", started + ended, "awaiting user", "warning", "has not started again, and the loop is held"},
+		{"started again while held", started + ended + again, "awaiting user", "warning", "reads between turns now, but the loop is held for a person"},
+		{"started again after a resume", started + ended + again, "enabled", "ok", "reads between turns now"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -510,8 +537,8 @@ func TestDoctorSessionpipeSessionCheck(t *testing.T) {
 			if err := os.WriteFile(file, []byte(c.events), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			var r doctorReport
-			doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), config.Sessionpipe{Session: "claude-code:" + id, EventsFile: file}, c.held)
+			r := doctorReport{ControlState: c.control}
+			doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), config.Sessionpipe{Session: "claude-code:" + id, EventsFile: file})
 			if len(r.Checks) != 1 || r.Checks[0].Status != c.status || !strings.Contains(r.Checks[0].Message, c.words) {
 				t.Fatalf("checks %+v, want one [%s] with %q", r.Checks, c.status, c.words)
 			}

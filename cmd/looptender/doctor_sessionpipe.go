@@ -511,20 +511,25 @@ func sessionpipeReading(o decide.Observation) string {
 	}
 }
 
-func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir string, configured config.Sessionpipe, held bool) {
+func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir string, configured config.Sessionpipe) {
+	held := r.ControlState == "awaiting user"
 	o, err := sessionpipe.New(configured, filepath.Join(stateDir, "targets", state.Primary)).Peek(ctx)
 	resume := "A person continues the checks from Needs you in Looptender Studio, or with looptender resume from a terminal outside BB."
 	switch {
 	case err != nil:
 		r.add(id, "unavailable", "The session's state could not be read from the events file: "+err.Error()+".", "See the events file check above.")
 	case o.Gone && held:
-		r.add(id, "warning", "The session has ended and has not started again, and the loop is held for a person.", "Open the session again under the same id in its own program, then resume the loop. "+resume)
+		r.add(id, "warning", "The session has ended and has not started again, and the loop is held for a person.", "Read the hold reason in status. Reopening the same session does not clear a hold. "+resume)
+	case o.Gone && r.ControlState != "enabled":
+		r.add(id, "warning", "The chat is closed. Reopening it does not change the loop controls.", "Check the control state before relying on this loop.")
+	case o.Gone && decide.Declined(o.ErrorClass):
+		r.add(id, "warning", "The chat is closed. Its last turn shows a refusal or provider restriction.", "Check status for a hold before continuing. Reopening the chat does not clear a restriction.")
 	case o.Gone:
-		r.add(id, "warning", "The session has ended and has not started again. The next check holds the loop for a person.", "Open the session again under the same id in its own program. If a check has held the loop by then, a person resumes it.")
+		r.add(id, "warning", "The chat is closed. The loop is not held: checks go on and nothing is sent.", "Open the same session again in its own program and the loop carries on by itself. A new session has another id and does not count. If the work is finished, stop the loop.")
 	case o.State == decide.Unknown:
 		r.add(id, "unavailable", "The session's state is unknown now: the events file has no event of this session yet, its last event is older than stale_after, or a long file is still being read.", "")
 	case held:
-		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A session that ended and was opened again under the same id reads this way.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
+		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A hold an earlier build set because the session ended also stays until a person resumes.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
 	default:
 		r.add(id, "ok", "The session reads "+sessionpipeReading(o)+" now. Doctor read the session's files without moving the loop's place in them.", "")
 	}

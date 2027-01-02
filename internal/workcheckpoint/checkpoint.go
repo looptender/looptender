@@ -312,8 +312,8 @@ func summarizeDiff(res *workdiff.Result, diffErr, branch, base string) DiffSumma
 	cleanFiles := make([]workdiff.FileStat, len(files))
 	additions := 0
 	deletions := 0
-	for i, f := range files {
-		cleanFiles[i] = f
+	copy(cleanFiles, files)
+	for _, f := range res.Files {
 		additions += f.Additions
 		deletions += f.Deletions
 	}

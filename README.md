@@ -2,6 +2,12 @@
 
 **Looptender is a headless, harness-neutral operations layer for coding agents.** It keeps long-running agent work going across your apps, accounts and limits.
 
+https://github.com/user-attachments/assets/8a05771f-c5f5-4c27-989f-917415648fe3
+
+A 35-second video with music and no speech: one agent works on one job until it hits a limit, an error or a dropped connection, and Looptender keeps it going within the bounds you set.
+
+Our goal: write what you want wherever you already write, and have it built.
+
 Give your agent a task and a way to check the result. If the session goes idle halfway through, Looptender can wake it. When the agent asks Looptender to wait for you, the loop goes on hold and you can see why.
 
 ## Index
@@ -131,7 +137,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 
 ## Privacy and permissions
 
-- **Your code.** The agent edits the project. Looptender never edits project code, commits or merges. From v0.6.0, [`cortex pack apply`](docs/cortex-pack.md), which `cortex init` offers to run, adds the starter rules you choose to `AGENTS.md`, for you to review and commit. Opt-in [lane launches](docs/native-lanes.md) can create branches and working trees. From v0.6.0, confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) creates a detached worktree.
+- **Your code.** The agent edits the project. Looptender never edits project code, commits or merges. From v0.6.0, [`cortex pack apply`](docs/cortex-pack.md), which `cortex init` offers to run, adds the starter rules you choose to `AGENTS.md`, for you to review and commit. Opt-in [lane launches](docs/native-lanes.md) can create branches and working trees. From v0.6.0, confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) creates a detached worktree. The project's rules also allow a [folder that picks up goals](docs/design/goal-inbox.md), in which Looptender would read the text files you save into one folder you chose and write a progress file beside a goal; none of that is built, and a start stays your confirmation.
 - **Your conversations.** Supervision uses structured signals such as exit codes and provider status. It never reads transcript text to decide what to do. Optional [Cortex checks](docs/cortex-check-turn.md) can read recent turns. The optional [turn audit](docs/cortex-audit-turns.md) sends selected excerpts to a model through Claude Code.
 - **Opening a Looptender lane.** Even with identifiers hidden, Studio can load its [recorded transcript](docs/studio-api.md#lane-events-and-actions). In a person’s eligible local session or an authenticated remote session it can also load [code changes and route and account details](docs/studio-api.md#a-lanes-session) before you select **Diff & PR**. BB transcripts stay in BB.
 - **Your accounts.** You sign in and choose the routes. Studio can read login files to check expiry. The optional [account router](docs/design/router.md#the-boundary-with-its-evidence) reads access tokens from connected provider tools and keeps them only in memory.
@@ -149,6 +155,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Work in VS Code | [Using Looptender with VS Code](docs/vscode.md) |
+| Start from a text file | [Any editor: write a goal, run one command](docs/any-editor.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |
 | Use what is new in v0.6.0 | [Answer a loop](docs/operations.md#answering-a-waiting-loop) · [Open a session](docs/open-session.md) · [Away mode](docs/away-mode.md) · [Context import](docs/cortex-import.md) · [Starter rules](docs/cortex-pack.md) · [API routes](docs/api-routes.md) · [Wake hints](docs/wake-hints.md) |
 | Track releases | [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md) · [Release notes](docs/releases/) · [Signing records from v0.6.0](docs/release-signing.md) |

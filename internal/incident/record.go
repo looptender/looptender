@@ -475,7 +475,7 @@ func clean(r Record) Record {
 	if !buildPattern.MatchString(r.Build) {
 		r.Build = "unavailable"
 	}
-	r.Adapter = oneOf(r.Adapter, "unavailable", "bb", "process", "claude", "codex", "cursor", "custom")
+	r.Adapter = oneOf(r.Adapter, "unavailable", "bb", "process", "claude", "codex", "cursor", "antigravity", "acp", "sessionpipe", "custom")
 	if !keyPattern.MatchString(r.TargetKey) {
 		r.TargetKey = "unavailable"
 	}
@@ -603,6 +603,8 @@ func Cause(reason string) string {
 }
 
 const StartRefusedCause = "start_refused"
+const ChatClosedCause = "chat_closed"
+const ChatClosedHoldCause = "chat_closed_hold"
 const IdleHoldCause = "idle_unchanged_hold"
 const QueueDeferredCause = "nudge_queued_input"
 const QueueStallCause = "stall_limit_queued_input"
@@ -628,7 +630,7 @@ func DecisionCause(d decide.Decision) string {
 }
 
 func cleanCause(value string) string {
-	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", StartRefusedCause, "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "limit_reset_unknown", "limit_reset_wake", "idle_unchanged", IdleHoldCause, QueueDeferredCause, QueueStallCause, PersonInSessionCause, PersonClaimUnreadableCause, PersonClaimUnsafeCause, PersonClaimNotInForceCause,
+	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", StartRefusedCause, "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "limit_reset_unknown", "limit_reset_wake", "idle_unchanged", IdleHoldCause, ChatClosedCause, ChatClosedHoldCause, QueueDeferredCause, QueueStallCause, PersonInSessionCause, PersonClaimUnreadableCause, PersonClaimUnsafeCause, PersonClaimNotInForceCause,
 		TimingStepUp, TimingStepDown, TimingReturn, TimingRepair,
 		"near_reset_unused", "projected_over_down_at", "projected_into_reserve", "reset_passed", "runs_out_since_step_up", "into_reserve_since_step_up", "left_configuration", "unsettled_step", "route_left_configuration", "other")
 }

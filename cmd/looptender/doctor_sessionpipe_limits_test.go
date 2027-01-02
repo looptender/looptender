@@ -221,8 +221,11 @@ func TestDoctorSessionCheckSaysTheSessionIsAtALimitAndWritesNothing(t *testing.T
 					return all.String()
 				}
 				before := contents()
-				var r doctorReport
-				doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), target, c.held)
+				r := doctorReport{ControlState: "enabled"}
+				if c.held {
+					r.ControlState = "awaiting user"
+				}
+				doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), target)
 				if len(r.Checks) != 1 || r.Checks[0].Status != c.status || !strings.Contains(r.Checks[0].Message, c.words) {
 					t.Errorf("checks %+v, want one [%s] with %q", r.Checks, c.status, c.words)
 				}

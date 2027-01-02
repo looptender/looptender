@@ -37,6 +37,8 @@ The Linux arm64 rows rest on [run 51611609070](testing.md#native-linux-arm-run) 
 
 Rows that name `v0.6.0 at 2592a2ef` rest on [Checks run 52132218450](https://github.com/looptender/looptender/actions/runs/52132218450) (2026-12-27, Go 1.27.5), which tested the tagged commit in the merge queue. Its race partitions 0-2, both Other checks jobs, BB plugin typecheck, Rollback and four Windows access diagnostics jobs all passed. The published archives come from another run and have [their own record](release-verification.md#v060-release-and-package-evidence). macOS arm64 with Generic ACP keeps its earlier version, because the macOS job does not run the adapter conformance package. The Homebrew facts rest on [tap run 51459218124](https://github.com/looptender/homebrew-tap/actions/runs/51459218124).
 
+[Starting a loop from a text file](any-editor.md) (`start --goal`, not yet released) changes no row: it rests on offline fixtures with stand-in agents only, and no live session has been started with it.
+
 <!-- BEGIN:EVIDENCE-MATRIX -->
 Updated: `2026-12-30` · Release reference: `v0.6.0` · Rows: 50 platform × agent entries across 5 M5 target platforms (`tier-1`: 0, `tier-2`: 30, `tier-3`: 11, `tier-4`: 9).
 

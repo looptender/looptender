@@ -29,6 +29,7 @@ type initAgentPermissions struct {
 	AllowedTools   []string `json:"allowedTools,omitempty"`
 	commands       []string
 	readsTask      string
+	readsWhy       string
 	project        string
 	problem        string
 }
@@ -71,8 +72,14 @@ func planInitAgentPermissions(o initOptions, cfg *config.Config, program, goos s
 			p.commands = policyCommandLines(prompt.PolicyHead(commandQuote(program), commandQuote(cfgPath)), commandQuote(program))
 			p.AllowedTools = bashRules(p.commands)
 		}
-		if o.withGoal && !o.taskInline {
-			p.readsTask = filepath.Join(o.directory, "task.md")
+		switch {
+		case o.goalFile != "":
+			if goalFileNeedsReadRule(o) && nativelane.ClaudeRulePathProblem(o.goalFile, goos) == "" && goos != "windows" {
+				p.readsTask, p.readsWhy = o.goalFile, "the goal file is outside the project"
+				p.AllowedTools = append(p.AllowedTools, claudeReadRule(p.readsTask))
+			}
+		case o.withGoal && !o.taskInline:
+			p.readsTask, p.readsWhy = filepath.Join(o.directory, "task.md"), "the task is too long to repeat in every turn"
 			p.AllowedTools = append(p.AllowedTools, claudeReadRule(p.readsTask))
 		}
 	default:
@@ -169,7 +176,7 @@ func (p *initAgentPermissions) list(w io.Writer) {
 		fmt.Fprintf(w, "    Run %s\n", c)
 	}
 	if p.readsTask != "" {
-		fmt.Fprintf(w, "    Read %s (the task is too long to repeat in every turn)\n", p.readsTask)
+		fmt.Fprintf(w, "    Read %s (%s)\n", p.readsTask, p.readsWhy)
 	}
 	if p.problem != "" {
 		fmt.Fprintf(w, "  Marking the task complete cannot be allowed here: %s. Run looptender complete yourself when the work is done.\n", p.problem)
@@ -251,7 +258,33 @@ func initTaskInline(o initOptions, cfg *config.Config, goos string) bool {
 		nativelane.ClaudeCommandPathProblem(filepath.Join(o.directory, "task.md"), goos) != ""
 }
 
+func goalFileNeedsReadRule(o initOptions) bool {
+	return o.goalFile != "" && !pathWithin(o.project, o.goalFile)
+}
+
+func goalFileReadProblem(o initOptions, cfg *config.Config, goos string) string {
+	if !goalFileNeedsReadRule(o) || !claudeRunsHeadless(cfg) {
+		return ""
+	}
+	where := "the goal file " + o.goalFile + " is outside the project, "
+	move := "Move the goal file into the project folder " + o.project
+	switch {
+	case cfg.Loop.Claude == nil || (cfg.FallbackSet != nil && claudeRunsHeadless(&config.Config{FallbackSet: cfg.FallbackSet})):
+		return where + "and another route of this loop runs Claude Code, which could not read it there. " + move
+	case o.permissions != nil && o.permissions.readsTask != "":
+		return ""
+	case o.permissions == nil:
+		return where + "and Claude Code refuses to read a file there unless looptender adds a permission for it, which was turned off. " + move + ", or let looptender add the permissions"
+	case goos == "windows":
+		return where + "and on Windows looptender cannot allow Claude Code to read just one file there. " + move
+	}
+	return where + "and its path " + nativelane.ClaudeRulePathProblem(o.goalFile, goos) + ", so looptender cannot allow Claude Code to read just that file. " + move + ", or rename the file and its folders so the path has none of these"
+}
+
 func initTaskNotice(o initOptions, a config.Agent) string {
+	if o.goalFile != "" {
+		return ""
+	}
 	if a.Claude == nil || !o.withGoal || o.taskInline || o.permissions != nil {
 		return ""
 	}

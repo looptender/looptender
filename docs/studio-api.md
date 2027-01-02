@@ -2059,7 +2059,10 @@ Rules:
 The fifth case in AGENTS.md: the first session of a new loop whose first route
 is a headless Claude Code route, started only when a person confirms a review
 in their own local Studio session (from v0.6.0; Studio's page for it is New
-coordinator on Work). Since 2026-12-22 (owner direction) that first route is
+coordinator on Work). The rules also allow a review prepared from a goal a
+person saved into a [folder they chose](design/goal-inbox.md), confirmed in
+Studio, a terminal or the paired Telegram chat; that is not built, and no
+endpoint here serves it. Since 2026-12-22 (owner direction) that first route is
 either a standard route or a signed-in account with a model and effort, used
 for that coordinator only. The page's **Runs on** picker lists both, so it
 needs no standard route when an account can be used. The account fields are in

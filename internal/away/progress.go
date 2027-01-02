@@ -92,10 +92,7 @@ func BuildProgressBar(in ProgressInput) ProgressBar {
 	} else {
 		sort.SliceStable(items, func(i, j int) bool {
 			ai, aj := items[i].MergedAt, items[j].MergedAt
-			if ai == nil || aj == nil {
-				return false
-			}
-			return ai.Before(*aj)
+			return ai != nil && (aj == nil || ai.Before(*aj))
 		})
 	}
 	bar := ProgressBar{

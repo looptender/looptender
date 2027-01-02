@@ -26,6 +26,8 @@ import (
 
 const FileName = "daemon-endpoint.json"
 
+const exchangeTimeout = 200 * time.Millisecond
+
 type endpoint struct {
 	Address string `json:"address"`
 	Key     string `json:"key"`
@@ -239,7 +241,7 @@ func (s *Server) serve() {
 		if err != nil {
 			return
 		}
-		_ = c.SetDeadline(time.Now().Add(200 * time.Millisecond))
+		_ = c.SetDeadline(time.Now().Add(exchangeTimeout))
 		nonce, err := bufio.NewReader(io.LimitReader(c, 8192)).ReadString('\n')
 		if err == nil && validKey(strings.TrimSuffix(nonce, "\n")) {
 			s.mu.Lock()

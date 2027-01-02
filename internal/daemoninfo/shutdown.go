@@ -124,6 +124,7 @@ func (s *Server) serveShutdown(c net.Conn, line string) {
 	result := shutdownResult(&ShutdownRefusal{Reason: ShutdownInvocationChanged})
 	if fn != nil && w.Request.RunID == snap.ShutdownID && w.Request.StateID == snap.StateID && w.Request.StartedAt.Equal(snap.StartedAt) && w.Request.Version == snap.Version {
 		result = shutdownResult(fn(w.Request))
+		_ = c.SetDeadline(time.Now().Add(exchangeTimeout))
 	}
 	b, _ = json.Marshal(result)
 	_ = json.NewEncoder(c).Encode(response{b, sign(s.endpoint.Key, "shutdown-response\n"+w.Request.Nonce, b)})
