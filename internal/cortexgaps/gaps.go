@@ -301,6 +301,8 @@ func Check(in Input) Report {
 			for _, l := range f.Lines {
 				r.Gaps = append(r.Gaps, Gap{Kind: IndexTargetMissing, File: cortexindex.IndexName, Line: l.Number, Target: f.Target})
 			}
+		case cortexindex.FindingIndexNoteNotLinked:
+			r.Gaps = append(r.Gaps, Gap{Kind: NoteNotIndexed, File: f.Target, Target: f.Target})
 		case cortexindex.FindingUnindexedNote, cortexindex.FindingLeftOutRule:
 			if f.ProposedLine == "" || strings.Contains(f.Target, "/") {
 				continue

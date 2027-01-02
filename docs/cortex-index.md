@@ -43,16 +43,17 @@ deterministic signals. No model is called and nothing leaves the machine.
 
 | Finding | When | Proposed action |
 | --- | --- | --- |
-| `missing_target` | An index line links a file inside the memory directory that does not exist, or a `[[name]]` that matches no note | `fix_link_or_remove_index_line`; `fix_link` only when the line is pinned |
+| `missing_target` | An index line, or a pointer line of an [index note](#a-second-index), links a file inside the memory directory that does not exist, or a `[[name]]` that matches no note | `fix_link_or_remove_index_line`; `fix_link` only when the line is pinned |
 | `duplicate_index_line` | Two or more index lines open with a link to the same file and the same `#section` | `remove_index_line` for the later lines |
 | `superseded_still_indexed` | An indexed file is superseded by an explicit marker (below) | `repoint_index_line` at the superseding note when that note is not indexed, otherwise `remove_index_line` |
-| `unindexed_note` | A top-level note with a `description` that no index line links | `add_index_line`, with a proposed line built from its name and description |
+| `unindexed_note` | A top-level note with a `description` that no index line links and no [index note](#a-second-index) lists | `add_index_line`, with a proposed line built from its name and description |
 | `same_name` | Two or more notes share a front matter `name` (compared as a slug) | `merge_by_supersession`, with a suggested survivor |
 | `same_text` | Two or more notes have the same description once lower-cased, with dates and punctuation removed, and at least three words left | `merge_by_supersession`, with a suggested survivor |
 | `index_over_limit` | `MEMORY.md` is over a load limit of Claude Code ([size](#index-size)) | `shorten_index`; the finding lists the lines past the limit |
 | `left_out_but_indexed` | A note is [marked as left out on purpose](#leaving-a-note-out-on-purpose), but an index line links it | `remove_index_line_or_mark`; `remove_mark` only when the note reads as a rule or the line is pinned |
 | `left_out_rule` | A note marked as left out holds, or reads as, a rule, hold, decision or obligation | `add_index_line_and_remove_mark` |
 | `left_out_unreadable` | The mark has no usable reason, so the note counts as not marked | `fix_mark` |
+| `index_note_not_linked` | A top-level note is marked as an [index note](#a-second-index) and no index line links it, so the notes it lists do not count as indexed | `add_index_line`, with a proposed line when the note has a description |
 
 Each finding carries its evidence: the note paths, the index lines with their
 numbers, and the marker or field that matched. The suggested survivor of a
@@ -113,6 +114,80 @@ top-level note left out is listed as `unindexed_note` while it has a
 `description`, unless it is
 [marked as left out on purpose](#leaving-a-note-out-on-purpose). Nothing
 shortens the index for you.
+
+## A second index
+
+When the index outgrows its size limit, some of its lines can move to a note
+that is itself a list of pointers. Mark that note in its own front matter, at
+the top level, and keep one index line that links it:
+
+```yaml
+---
+name: older-notes
+description: Second index of example notes, by date
+memory_index: true
+metadata:
+  type: reference
+---
+
+- [Spring results](spring-results.md) — example results from spring
+```
+
+A note such a marked index note links then counts as indexed, so it is not
+reported as `unindexed_note`. Supersession is checked the same way in both
+places: a superseded note an index note lists is reported as
+`superseded_still_indexed`, as it would be in `MEMORY.md`, and a superseding
+note an index note lists counts as indexed. The rules are narrow on purpose:
+
+- **The mark is exact.** Only `memory_index: true`, at the top level of the
+  front matter, counts. Any other value, or the key under `metadata`, is no
+  mark.
+- **`MEMORY.md` has to link the index note, and the note sits at the top
+  level.** A marked note that no index line links lists nothing, and is
+  reported as `index_note_not_linked`, with or without a description.
+- **Only list lines are pointers.** A line counts when it starts with `- `,
+  `* ` or `+ `, as an index line does. A link in a sentence of the note's text
+  lists nothing. A link back to `MEMORY.md`, or to the index note itself, is
+  ignored.
+- **One level only.** An index note listed by another index note is not
+  followed, so its notes still count as not indexed, and two index notes that
+  link each other cannot loop.
+- **Links are checked.** A pointer line that links a file that is not there is
+  a `missing_target` finding whose evidence names the index note and its line.
+- **Duplicate lines are checked.** Two pointer lines in one index note that
+  open with a link to the same file and section are a `duplicate_index_line`
+  finding. A note listed both in `MEMORY.md` and in an index note is not a
+  finding; it counts once, for `MEMORY.md`.
+- **Its size is not checked.** The [size limit](#index-size) is about what a
+  session loads, which is `MEMORY.md` only.
+
+A `missing_target`, `duplicate_index_line` or `superseded_still_indexed`
+finding says which index it is about: the report line ends with
+`origin=index_note` for an index note, and `--json` has `origin` as
+`main_index` or `index_note`. A missing file that both link is one finding,
+with `main_index`. Such a finding from an index note has no `indexLines`, which
+are lines of `MEMORY.md`; its evidence names the index note's line.
+
+The report says where the count came from:
+
+```text
+files indexed from MEMORY.md=150 index_note_1=60 index_notes=1
+```
+
+The first number is the files `MEMORY.md` links, not counting the index notes
+themselves; each index note follows, in the order the index links them, with
+the files only it lists. `--private` shows the
+index note's path in place of `index_note_1`; `--json` has the same values as
+`indexes`, a list of `path` and `targets`. The left-out findings still look at
+`MEMORY.md` alone, and a session still loads
+only `MEMORY.md`: a note listed in a second index is found by opening that
+index or by search, so keep rules and holds in `MEMORY.md` itself.
+[`cortex check`](cortex-safe-writes.md#cortex-check) counts a note an index
+note lists as indexed in the same way, and reports an index note that
+`MEMORY.md` does not link as `note_not_indexed`; it does not report a missing
+link inside an index note, which this check does. The
+[safe writes](cortex-safe-writes.md#cortex-index-line-add--replace--digest)
+count such a note as indexed too, so they add no `MEMORY.md` line for it.
 
 ## Leaving a note out on purpose
 
@@ -202,7 +277,7 @@ run, for example without `MEMORY.md`; `2` for wrong arguments. Findings,
 including those about marks, never change it, so a script must read the counts.
 
 Text and JSON give the [index size](#index-size) and the counts (index lines, links, links not checked, notes,
-each finding kind, pinned and superseded skips, notes left out on purpose, files skipped, whether the walk
+each finding kind, pinned and superseded skips, the files each index lists ([above](#a-second-index)), notes left out on purpose, files skipped, whether the walk
 was truncated at 4,096 files, and whether the records could not be read), then
 one line per finding with its kind, action and proposal file name. Note paths,
 index lines and evidence appear only with `--private`, except the list
@@ -290,6 +365,14 @@ still offered, with a `notice:` saying so. A second notice says when all the
 additions together would pass it. `--json` has the size now in `indexSize`,
 after each proposal in `indexSizeAfter`, and after all additions in
 `indexSizeAfterAdditions`.
+
+**Listed in a second index.** A note that a marked
+[index note](#a-second-index) lists is not proposed as an addition; the report
+counts it under `notes used enough but not proposed` as
+`listed_in_an_index_note`. The line that links a marked index note is never
+proposed for removal, and is counted as kept under `index_note`, while that
+note lists at least one file that exists. The mark on a note that lists nothing
+keeps no line.
 
 **Left out on purpose.** A note with a readable
 [`left_out_of_index`](#leaving-a-note-out-on-purpose) mark is not proposed as an

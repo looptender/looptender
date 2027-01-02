@@ -88,6 +88,7 @@ func cortexIndexCommand(e env, args []string) int {
 	}
 	if !*private {
 		redactIndexFindings(out.Findings)
+		redactIndexSources(out.Indexes)
 	}
 	if *asJSON {
 		b, err := json.MarshalIndent(out, "", "  ")
@@ -246,8 +247,24 @@ func cortexIndexStat(dir string) func(string) string {
 
 func redactIndexFindings(findings []cortexindex.Finding) {
 	for i, f := range findings {
-		findings[i] = cortexindex.Finding{File: f.File, Kind: f.Kind, Action: f.Action, Pinned: f.Pinned}
+		findings[i] = cortexindex.Finding{File: f.File, Kind: f.Kind, Action: f.Action, Pinned: f.Pinned, Origin: f.Origin}
 	}
+}
+
+func redactIndexSources(sources []cortexindex.IndexSource) {
+	for i := range sources {
+		if i > 0 {
+			sources[i].Path = fmt.Sprintf("index_note_%d", i)
+		}
+	}
+}
+
+func writeIndexSources(w io.Writer, sources []cortexindex.IndexSource) {
+	parts := make([]string, 0, len(sources))
+	for _, s := range sources {
+		parts = append(parts, fmt.Sprintf("%s=%d", s.Path, s.Targets))
+	}
+	fmt.Fprintf(w, "files indexed from %s index_notes=%d\n", strings.Join(parts, " "), max(len(sources)-1, 0))
 }
 
 func writeIndexSize(w io.Writer, s cortexindex.Size) {
@@ -268,6 +285,7 @@ func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 		out.IndexLines, out.Links, out.LinksNotChecked, out.Notes, len(out.Findings), strings.Join(counts, " "),
 		out.SkippedPinned, out.SkippedSuperseded, out.SkippedFiles, out.Truncated, out.RecordsUnread)
 	writeIndexSize(w, out.Size)
+	writeIndexSources(w, out.Indexes)
 	fmt.Fprintf(w, "notes left out on purpose=%d", out.LeftOut)
 	if out.LeftOut > 0 && len(out.LeftOutNotes) == 0 {
 		fmt.Fprint(w, "; add --left-out to list them with their reasons")
@@ -285,6 +303,9 @@ func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 		line := fmt.Sprintf("finding %d %s action=%s proposal=%s/%s", i+1, f.Kind, f.Action, cortexindex.ProposalDir, f.File)
 		if f.Pinned {
 			line += " pinned"
+		}
+		if f.Origin == cortexindex.OriginIndexNote {
+			line += " origin=" + f.Origin
 		}
 		fmt.Fprintln(w, line)
 		if !private {

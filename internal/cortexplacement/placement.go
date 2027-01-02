@@ -34,6 +34,8 @@ const (
 	ReasonUnreadLogLines  = "unread_log_lines"
 	ReasonScanIncomplete  = "memory_scan_incomplete"
 	ReasonOverBudget      = "over_budget_without_demotion"
+	ReasonInIndexNote     = "listed_in_an_index_note"
+	ReasonIndexNote       = "index_note"
 	ReasonOpened          = "opened_in_window"
 	ReasonChanged         = "changed_in_window"
 	ReasonLineShape       = "line_is_not_one_note"
@@ -318,6 +320,7 @@ func (p *planner) promotions(targets []cortexindex.Target) []promotion {
 	for _, t := range targets {
 		indexed[t.Path] = true
 	}
+	listed := cortexindex.ListedInIndexNotes(p.in.Index, p.indexFiles())
 	use := p.useSince(p.in.Now.Add(-PromoteDays * 24 * time.Hour))
 	var out []promotion
 	for _, f := range p.in.Files {
@@ -334,6 +337,10 @@ func (p *planner) promotions(targets []cortexindex.Target) []promotion {
 			evidence = append(evidence, "holds an active person decision whose appliesTo covers the whole project")
 		}
 		if len(evidence) == 0 {
+			continue
+		}
+		if listed[f.Path] != "" {
+			p.report.NotPromoted[ReasonInIndexNote]++
 			continue
 		}
 		line, reason := p.promotable(f)
@@ -409,10 +416,15 @@ func (p *planner) demotions(targets []cortexindex.Target, shapes map[int]cortexi
 		linesOf[t.Path]++
 	}
 	use := p.useSince(start)
+	listing := cortexindex.ListingIndexNotes(p.in.Index, p.indexFiles())
 	var out []demotion
 	for _, t := range targets {
 		f, ok := p.files[t.Path]
 		if !ok || t.Path == cortexindex.IndexName {
+			continue
+		}
+		if listing[t.Path] {
+			p.report.Kept[ReasonIndexNote]++
 			continue
 		}
 		shape := shapes[t.Line]
